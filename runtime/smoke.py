@@ -1,9 +1,10 @@
 """Checks the real chain: cameras, decoding, Triton, tracking, preview and reports. Needs a GPU.
 
     docker compose --profile gpu --profile demo up --build -d
-    docker compose exec runtime python3 smoke.py [MODEL]
+    docker compose exec runtime python3 smoke.py [MODEL [WIDTHxHEIGHT]]
 
-MODEL is a YOLOX model in Triton with the COCO classes, yolox_s if not given.
+MODEL is a YOLOX model in Triton with the COCO classes, yolox_s if not given. The size is
+that of the preview, 1280x720 if not given.
 
 It starts a second supervisor inside the container, with ports of its own, so the backend and its
 pipelines are not involved. Ports 8619 and 8620 must be free. Ends with code 0 when all is well.
@@ -28,6 +29,9 @@ from typing import Any
 PASSWORD = "Sm0keSecret"
 CAMERA = f"rtsp://smoke:{PASSWORD}@demo-camera:8554/"
 API_PORT, REPORT_PORT = 18080, 18081
+MODEL = sys.argv[1] if len(sys.argv) > 1 else "yolox_s"
+SIZE = sys.argv[2] if len(sys.argv) > 2 else "1280x720"
+WIDTH, HEIGHT = (int(number) for number in SIZE.split("x"))
 API = f"http://127.0.0.1:{API_PORT}"
 messages: list[dict[str, Any]] = []
 
@@ -69,8 +73,8 @@ def start(pipeline_id: int, run_id: int, port: int, cameras: list[str], model: s
                 "threshold": 0.5,
                 "tracker_enabled": True,
                 "output_rtsp_port": port,
-                "width": 1280,
-                "height": 720,
+                "width": WIDTH,
+                "height": HEIGHT,
             },
         },
     )
@@ -129,7 +133,7 @@ def preview_works(port: int) -> bool:
     Gst.init(None)
     pipe = Gst.parse_launch(
         f"rtspsrc location=rtsp://127.0.0.1:{port}/live protocols=tcp ! rtph264depay ! h264parse "
-        "! fakesink num-buffers=50"
+        f"! video/x-h264,width={WIDTH},height={HEIGHT} ! fakesink num-buffers=50"
     )
     pipe.set_state(Gst.State.PLAYING)
     ending = Gst.MessageType.EOS | Gst.MessageType.ERROR
@@ -175,7 +179,7 @@ def scenario(supervisor: subprocess.Popen[bytes], log: Path, model: str) -> None
         for b in boxes(901, 1)
     ]
     check(all(inside), "all boxes are inside the camera's frame", inside.count(False))
-    check(preview_works(8619), "the preview can be read over RTSP")
+    check(preview_works(8619), "the preview can be read over RTSP, in the right size")
     code, answer = call("/v1/pipelines/901/display", {"run_id": 1, "min_score": 0.9})
     check(
         (code, answer["display_min_score"]) == (200, 0.9), "the drawn boxes can be limited", answer
@@ -243,7 +247,7 @@ def main() -> None:
                 command, env=environment, stdout=output, stderr=subprocess.STDOUT
             )
         try:
-            scenario(supervisor, log, sys.argv[1] if len(sys.argv) > 1 else "yolox_s")
+            scenario(supervisor, log, MODEL)
         except SystemExit:
             print(log.read_text()[-5000:].replace(PASSWORD, "***"))
             raise

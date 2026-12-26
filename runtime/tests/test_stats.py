@@ -6,6 +6,7 @@ import pytest
 from nightglass_runtime.deepstream.stats import (
     CameraStats,
     InferenceTimer,
+    bitrate,
     detection_events,
     grid,
 )
@@ -140,8 +141,15 @@ def test_events() -> None:
 
 
 @pytest.mark.parametrize(
-    ("cameras", "rows_and_columns"),
-    [(1, (1, 1)), (2, (1, 2)), (3, (2, 2)), (4, (2, 2)), (5, (2, 3)), (7, (3, 3)), (64, (8, 8))],
+    ("cameras", "side"),
+    [(1, 1), (2, 2), (4, 2), (5, 3), (9, 3), (10, 4), (64, 8)],
 )
-def test_grid(cameras: int, rows_and_columns: tuple[int, int]) -> None:
-    assert grid(cameras) == rows_and_columns
+def test_grid(cameras: int, side: int) -> None:
+    assert grid(cameras) == side
+
+
+def test_a_larger_picture_gets_more_bits() -> None:
+    assert bitrate(1280, 720) == 4_000_000
+    assert bitrate(1920, 1080) == 9_000_000
+    assert bitrate(128, 128) == 1_000_000
+    assert bitrate(7680, 4320) == 40_000_000

@@ -128,7 +128,14 @@ def detection_events(
     ]
 
 
-def grid(cameras: int) -> tuple[int, int]:
-    """Rows and columns of the preview (docs/adr/0004)."""
-    columns = math.ceil(math.sqrt(cameras))
-    return math.ceil(cameras / columns), columns
+def grid(cameras: int) -> int:
+    """Tiles per row and per column of the preview (docs/adr/0004).
+
+    Always as many rows as columns, so that a tile has the shape of the whole picture.
+    """
+    return math.ceil(math.sqrt(cameras))
+
+
+def bitrate(width: int, height: int) -> int:
+    """Of the preview in bits per second: 4 million for 1280x720, and in step with the size."""
+    return min(max(width * height * 4_000_000 // (1280 * 720), 1_000_000), 40_000_000)

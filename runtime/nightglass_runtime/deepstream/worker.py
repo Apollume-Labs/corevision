@@ -27,6 +27,7 @@ from nightglass_runtime.deepstream.decoders import Decoders
 from nightglass_runtime.deepstream.stats import (
     CameraStats,
     InferenceTimer,
+    bitrate,
     detection_events,
     grid,
 )
@@ -174,14 +175,14 @@ class Worker:
         chain[-1].get_static_pad("src").add_probe(
             Gst.PadProbeType.BUFFER, self._probe(self._on_result)
         )
-        rows, columns = grid(cameras)
+        side = grid(cameras)
         chain += [
             self._make("queue", "qosd", max_size_buffers=4, max_size_bytes=0, max_size_time=0),
             self._make(
                 "nvmultistreamtiler",
                 "tiler",
-                rows=rows,
-                columns=columns,
+                rows=side,
+                columns=side,
                 width=width,
                 height=height,
             ),
@@ -191,7 +192,7 @@ class Worker:
             self._make(
                 "nvv4l2h264enc",
                 "encoder",
-                bitrate=4_000_000,
+                bitrate=bitrate(width, height),
                 insert_sps_pps=True,
                 iframeinterval=25,
                 idrinterval=25,
@@ -259,7 +260,7 @@ class Worker:
             self._settings.width,
             self._settings.height,
             self._min_score,
-            grid(len(self._stats))[1],
+            grid(len(self._stats)),
             self._json,
             len(self._json),
         )

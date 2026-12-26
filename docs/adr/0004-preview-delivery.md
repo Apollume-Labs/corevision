@@ -30,9 +30,13 @@ paths:
 | Browser, HLS as fallback | `http://127.0.0.1:8888/live/<port>/index.m3u8` |
 
 - The dashboard tries WebRTC first and uses HLS if no picture arrives within 5 s.
-- With several cameras the picture is a grid, in the order of the start request:
-  `columns = ceil(sqrt(n))`, `rows = ceil(n / columns)`, filled row by row. The dashboard uses this to
-  put "offline" over the tile of a camera whose status is offline. Each frame keeps its aspect ratio.
+- With several cameras the picture is a grid of `n` x `n` tiles, `n = ceil(sqrt(cameras))`: 1x1 for one
+  camera, 2x2 for 2 to 4, 3x3 for 5 to 9. It is filled row by row in the order of the start request,
+  and tiles without a camera stay empty. So every tile has the shape of the whole picture, and no
+  camera is stretched. The dashboard uses this to put "offline" over the tile of a camera whose status
+  is offline.
+- The picture is 1280x720 unless the pipeline sets another `width` and `height`. The bit rate follows
+  the size.
 - `runtime` publishes the output port range on 127.0.0.1. MediaMTX publishes 8888, 8889 and the WebRTC
   media port, also on 127.0.0.1. Its own RTSP port and its API are not published.
 
