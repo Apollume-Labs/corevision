@@ -1,30 +1,15 @@
-import re
 from datetime import datetime
 from typing import Annotated
-from urllib.parse import urlsplit
 
 from pydantic import AfterValidator, Field, field_serializer, field_validator
 
-from app.core.redact import mask_credentials
+from app.core.camera_url import mask_url, parse_camera_url
 from app.models.camera import CameraStatus
 from app.schemas.common import Name, Request, Response, Text, reject_null
 
 
 def _check_rtsp_url(url: str) -> str:
-    # Messages must not repeat the URL: it can hold a password.
-    if re.search(r'[^\x21-\x7e]|["<>\\]', url):
-        raise ValueError("must not contain spaces or special characters; percent-encode them")
-    try:
-        parts = urlsplit(url)
-        host, port = parts.hostname, parts.port
-    except ValueError:
-        raise ValueError("must have a valid host and a port from 1 to 65535") from None
-    if parts.scheme not in ("rtsp", "rtsps"):
-        raise ValueError("must start with rtsp:// or rtsps://")
-    if not host:
-        raise ValueError("must contain a host")
-    if port == 0:
-        raise ValueError("must have a port from 1 to 65535")
+    parse_camera_url(url)
     return url
 
 
@@ -63,4 +48,4 @@ class CameraResponse(Response):
 
     @field_serializer("rtsp_url")
     def _mask(self, url: str) -> str:
-        return mask_credentials(url)
+        return mask_url(url)

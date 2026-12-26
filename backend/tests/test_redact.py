@@ -4,8 +4,9 @@ import sys
 
 import pytest
 
+from app.core.camera_url import keep_stored_password, mask_url
 from app.core.logging import JsonFormatter
-from app.core.redact import keep_stored_password, mask_credentials
+from app.core.redact import mask_credentials
 
 STORED = "rtsp://user:S3cretX@host:554/live?pwd=S3cretX"
 
@@ -20,8 +21,15 @@ STORED = "rtsp://user:S3cretX@host:554/live?pwd=S3cretX"
         ("rtsp://host/a:b@c", "rtsp://host/a:b@c"),
         ("rtsp://host/?user=u&password=S3cretX&ch=1", "rtsp://host/?user=u&password=***&ch=1"),
         ("rtsp://host/user=u_password=S3cretX_ch=1", "rtsp://host/user=u_password=***"),
-        ("a rtsp://u:x@h/1 b rtsp://u:y@h/2", "a rtsp://u:***@h/1 b rtsp://u:***@h/2"),
+        ("a rtsp://u:x@h/1 b rtsp://u:y@h/2", "a rtsp://u:***@h/2"),
         ("nothing here", "nothing here"),
+        ("http://user:S3cretX@host/s", "http://user:***@host/s"),
+        ("saved rtsp://user:S3 cr/etX@host/s", "saved rtsp://user:***@host/s"),
+        ("rtsp://u:x@h/1,rtsp://u:S3cretX@h/2", "rtsp://u:***@h/2"),
+        ("rtsp://h/?password=ab/S3cretZ&c=1", "rtsp://h/?password=***&c=1"),
+        ("rtsp://h/?pw=S3cretX", "rtsp://h/?pw=***"),
+        ("rtsp://h/?secret=S3cretX", "rtsp://h/?secret=***"),
+        ("rtsp://h/?passphrase=S3cretX", "rtsp://h/?passphrase=***"),
     ],
 )
 def test_mask_credentials(text: str, masked: str) -> None:
@@ -29,7 +37,7 @@ def test_mask_credentials(text: str, masked: str) -> None:
 
 
 def test_masked_url_keeps_the_stored_password() -> None:
-    assert keep_stored_password(mask_credentials(STORED), STORED) == STORED
+    assert keep_stored_password(mask_url(STORED), STORED) == STORED
 
 
 def test_new_path_on_the_same_camera_keeps_the_stored_password() -> None:
