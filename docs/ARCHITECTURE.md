@@ -173,14 +173,14 @@ RTSP Sink (preview output)
 
    * cameras
    * model availability in Triton
-3. Backend generates:
-
-   * DeepStream app config
-   * `nvinferserver` config
-4. Runtime loads config and starts pipeline
+3. Backend sends the settings, camera addresses and model to the runtime
+4. Runtime renders the `nvinferserver` config and starts the pipeline in a process of its own. It
+   renders the config itself because the number of classes comes from the label file, which only the
+   runtime can read, and so that no configuration text or library path crosses its API
+   ([ADR 0003](adr/0003-process-model-and-runtime-api.md))
 5. Backend monitors pipeline state
 
-All generated configs are stored per pipeline for traceability.
+A generated config is removed when its run ends.
 
 ---
 

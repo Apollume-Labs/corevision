@@ -1,6 +1,7 @@
 # 0003. One runtime service, one process per pipeline, and its API
 
-Status: accepted, 2026-12-26
+Status: accepted, 2026-12-26. Changed the same day: `run_id` is a number, and the runtime writes the
+`nvinferserver` configuration itself.
 
 ## Context
 
@@ -12,59 +13,79 @@ messages can arrive late, so calls cannot be trusted to arrive in order.
 
 - One long-lived container, `runtime`, runs a supervisor with an internal HTTP API on port 8080. The
   port is not published. The supervisor starts one child process per pipeline and never touches video.
-- The backend owns the wanted state and the database. It renders the `nvinferserver` configuration from
-  the templates in `infra/deepstream/templates/` and sends it with the start request.
-- Every start has a **`run_id`**, a new UUID made by the backend. Every message about a run carries it.
+- The backend owns the wanted state and the database. It sends the pipeline's settings; the runtime
+  renders the `nvinferserver` configuration from the template in `infra/deepstream/templates/`. The
+  number of classes comes from the label file, which only the runtime can read, and this way no
+  configuration text or library path crosses the API.
+- Every start has a **`run_id`**, a number from 1 that the backend raises with each start of that
+  pipeline. Every message about a run carries it.
 - The runtime keeps its state in memory only. It never restarts a pipeline by itself.
 
 ## Rules for `run_id`
 
 1. A start with the `run_id` the runtime already has returns its status and starts nothing.
-2. A stop acts only if its `run_id` is the current run of that pipeline. Otherwise it changes nothing
+2. A start with a higher `run_id` than the current one ends that run first, and then starts. The old
+   run ends also when the new start is then refused for another reason, such as a busy port.
+3. A start with a lower `run_id` is refused with `run_stopped`.
+4. A stop acts only if its `run_id` is the current run of that pipeline. Otherwise it changes nothing
    and answers `STOPPED`, which is true for that run.
-3. A stop that arrives before its start wins: the later start is refused with `run_stopped`. The last
-   1000 such ids are remembered until the runtime restarts.
-4. The backend ignores every status or event whose `run_id` is not the pipeline's current one.
+5. A stop that arrives before its start wins: that start, and any older one, is refused with
+   `run_stopped`.
+6. `run_stopped` carries `"details": {"run_id": 7}`, the highest number the runtime knows for this
+   pipeline. After a reset of the database the numbers begin at 1 again while the runtime remembers
+   higher ones; the backend then continues above this number and those in `GET /v1/pipelines`.
+7. The backend ignores every status or event whose `run_id` is not the pipeline's current one.
    Do not show `run_id` in the public API.
 
 ## Runtime API
 
 Unknown request fields are refused. Errors from the rules below are `{"code": "...", "message": "..."}`
-with a message that is safe to show. Malformed requests give 422 in FastAPI's own format.
+with a message that is safe to show, and sometimes `details`. Malformed requests give 422
+`invalid_request` in the same form, and never repeat the input, which can hold a camera password.
+Requests above 256 kB give 413 `request_too_large`.
 
 ### `POST /v1/pipelines`: start
 
-Answers 202 with a status object in `STARTING`, without waiting for video.
+Answers 202 with a status object in `STARTING`, without waiting for video. If an older run has to end
+first, that can take 8 s, so allow 15 s in the client.
 
 ```json
 {
   "pipeline_id": 1,
-  "run_id": "8cb08b90-7e90-4e24-8333-2eb3864334f9",
-  "model_name": "yolox_s",
+  "run_id": 7,
+  "model": {
+    "triton_model_name": "yolox_s",
+    "triton_model_version": "1",
+    "parser_type": "yolox",
+    "labels_file": null,
+    "input_shape": "640x640"
+  },
   "cameras": [{"id": 3, "rtsp_url": "rtsp://user:password@192.168.1.20:554/stream"}],
   "settings": {
     "batch_size": 1,
     "infer_interval": 0,
+    "threshold": 0.5,
     "tracker_enabled": true,
     "tracker": "nvdcf",
     "output_rtsp_port": 8601,
     "width": 1280,
     "height": 720
-  },
-  "infer_config": "infer_config { ... }"
+  }
 }
 ```
 
 - The order of `cameras` is the order in the preview grid.
 - `tracker` is optional: `nvdcf` (default), `nvsort` or `iou`.
-- `model_name` is used in messages. The model that runs is the one in `infer_config`.
-- `infer_config` is `nvinferserver` text of at most 100 kB. The only library it may name is
-  `/app/libng_ds.so`; otherwise 422 `bad_config`.
-- 409 `pipeline_active` (with the active `run_id`), `port_in_use`, `run_stopped`.
+- `parser_type`, `labels_file` and `input_shape` are optional. Without them: `yolox`, the COCO names,
+  640x640. `input_shape` is height x width.
+- `labels_file` is the plain name of a file directly in `infra/labels`, which is mounted read-only into
+  the runtime. Paths, and links that lead out of that folder, are refused.
+- 409 `port_in_use`, `run_stopped`. 422 `unsupported_model` (parser type or input shape),
+  `labels_not_found`, `bad_labels`. 503 `shutting_down`. After a refusal nothing of an older run is left.
 
 ### `POST /v1/pipelines/{pipeline_id}/stop`
 
-Body `{"run_id": "..."}`. Answers 200 when nothing of that run is left. The process gets 8 s to end,
+Body `{"run_id": 7}`. Answers 200 when nothing of that run is left. The process gets 8 s to end,
 then it is killed. Allow 15 s in the client. A run that already failed stays `ERROR`.
 
 ### `GET /v1/pipelines`
@@ -73,7 +94,7 @@ then it is killed. Allow 15 s in the client. A run that already failed stays `ER
 {"runtime_instance": "5b0c...", "pipelines": [ <status>, ... ]}
 ```
 
-It lists the latest run of each pipeline since the runtime started. `runtime_instance` changes when the
+It lists the latest run of each pipeline since the runtime started, also when it has ended. `runtime_instance` changes when the
 runtime restarts.
 
 ### `GET /health`
@@ -85,7 +106,7 @@ runtime restarts.
 ```json
 {
   "pipeline_id": 1,
-  "run_id": "8cb08b90-7e90-4e24-8333-2eb3864334f9",
+  "run_id": 7,
   "state": "RUNNING",
   "last_error": null,
   "output_rtsp_port": 8601,
@@ -114,7 +135,7 @@ runtime restarts.
   "runtime_instance": "5b0c...",
   "messages": [
     {"type": "status", "status": { <status object> }},
-    {"type": "detections", "run_id": "8cb0...", "event": {
+    {"type": "detections", "run_id": 7, "event": {
       "pipeline_id": 1, "camera_id": 3, "ts": 1798319271.772, "frame_id": 884,
       "frame_width": 1280, "frame_height": 720,
       "detections": [{"xyxy": [225.5, 2.0, 1258.5, 706.4], "score": 0.95, "class": "bus", "track_id": 40}]
@@ -149,9 +170,10 @@ runtime restarts.
 | All cameras are lost while running | Stays `RUNNING`, all offline, retried without end. |
 | No camera at start | `ERROR`, `last_error` names each camera and its reason. |
 | Triton stops | `ERROR` naming the model. The user starts again. |
-| A child process dies | That pipeline becomes `ERROR`. Others are not affected. |
+| Triton takes a request but gives no answer for 15 s | The same. |
+| A child process dies, or reports nothing for 15 s | That pipeline becomes `ERROR`. Others are not affected. |
 | The backend restarts | Pipelines go on. Reports are lost until it is back; it then reconciles. |
-| The runtime restarts | All pipelines end. The runtime comes back empty; the backend sets them to `ERROR`. |
+| The runtime restarts or crashes | All pipelines end: a child stops when its supervisor is gone. The runtime comes back empty; the backend sets them to `ERROR`. |
 
 ## Reconciling
 
@@ -172,10 +194,14 @@ Camera URLs go to the child over standard input, never into a file or a command 
 
 ## Evidence
 
-Tried with a prototype of this API on the target PC: rules 1 to 3; ten starts and stops in a row; a
+Tried on the target PC with a prototype of this API, before the change above: the same start twice, a
+stop for another run, a stop before its start; ten starts and stops in a row; a
 killed child while another pipeline went on; Triton stopped while running and before a start; one camera
 lost and back, missing at start, and all missing. A search of the runtime's files for a test password
-found nothing. The backend's side, including reconciling, has not been built or tried.
+found nothing.
+
+The rules above are covered by unit tests with child processes that only pretend to handle video
+(`runtime/tests`). The changed runtime has not run with real video yet. The backend's side, including reconciling, has not been built or tried.
 
 ## Consequences
 

@@ -251,10 +251,10 @@ Expose:
 
 ## 8. Configuration Generation
 
-Backend generates:
-
-* DeepStream app config for each pipeline
-* `nvinferserver` config pointing to:
+The backend sends the settings of a pipeline to the runtime. The runtime renders the `nvinferserver`
+config itself, because the number of classes comes from the label file, which only the runtime can
+read, and so that no configuration text or library path crosses its API
+([ADR 0003](adr/0003-process-model-and-runtime-api.md)). The config points to:
 
   * Triton host/port
   * `triton_model_name` + version
@@ -264,9 +264,7 @@ Templates live in:
 
 * `infra/deepstream/templates/`
 
-Generated configs live in:
-
-* `runtime/deepstream_runner/pipelines/{pipeline_id}/`
+A generated config is a temporary file inside the runtime container and is removed when the run ends.
 
 ---
 
