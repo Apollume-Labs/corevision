@@ -70,7 +70,7 @@ export function formDialog({ title, intro = null, content, submitLabel, busyLabe
   async function onSubmit(event) {
     event.preventDefault();
     if (busy) return;
-    clearFieldErrors(form);
+    clearFieldErrors(...form.querySelectorAll("[data-field]"));
     problem.replaceChildren();
     if (!checkInputs(form)) return;
     busy = true;
@@ -89,6 +89,7 @@ export function formDialog({ title, intro = null, content, submitLabel, busyLabe
     }
   }
 
+  form.addEventListener("input", (event) => clearFieldErrors(event.target.closest("[data-field]")));
   dialog.addEventListener("click", (event) => {
     if (event.target.closest?.("a")) dialog.close(); // a link to a pipeline that is in the way
   });
@@ -142,8 +143,9 @@ function setFieldError(box, message) {
   }
 }
 
-function clearFieldErrors(form) {
-  for (const box of form.querySelectorAll("[data-field]")) {
+function clearFieldErrors(...boxes) {
+  for (const box of boxes) {
+    if (!box) continue;
     box.querySelector(".field-error").textContent = "";
     box.querySelector("[aria-invalid]")?.removeAttribute("aria-invalid");
   }
@@ -171,10 +173,12 @@ function checkInputs(form) {
   const wrong = {};
   for (const control of form.elements) {
     const box = control.closest("[data-field]");
-    if (!box || !control.willValidate || control.checkValidity()) continue;
+    // A list that could not be loaded is disabled, and browsers do not check it then.
+    const missing = control.required && control.value.trim() === "";
+    if (!box || (!missing && control.checkValidity())) continue;
     const label = box.querySelector("label").textContent;
     const { validity } = control;
-    wrong[box.dataset.field] ??= validity.valueMissing
+    wrong[box.dataset.field] ??= missing
       ? `${label} is needed.`
       : validity.rangeUnderflow || validity.rangeOverflow || validity.badInput || validity.stepMismatch
         ? `${label} must be a number from ${control.min} to ${control.max}${control.step === "2" ? ", and even" : ""}.`

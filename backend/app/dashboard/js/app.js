@@ -88,6 +88,7 @@ let current = null;
 
 function open() {
   current?.leave();
+  document.querySelectorAll("dialog").forEach((dialog) => dialog.close());
   const path = location.hash.replace(/^#/, "") || "/";
   const route = ROUTES.map(([pattern, view, title]) => ({ match: pattern.exec(path), view, title })).find(
     (r) => r.match,

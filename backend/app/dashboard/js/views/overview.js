@@ -103,7 +103,7 @@ function pipelineList(pipelines, cameraCount) {
     h(
       "p",
       { class: "more" },
-      h("a", { href: "#/pipelines" }, others > 0 ? `All pipelines, ${others} not running` : "All pipelines"),
+      h("a", { href: "#/pipelines" }, others > 0 ? `All pipelines, ${others} more` : "All pipelines"),
     ),
   ];
 }
