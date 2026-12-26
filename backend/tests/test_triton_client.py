@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from tritonclient.utils import InferenceServerException
 
 from app.core.errors import Unavailable
 from app.infrastructure.triton_client import TritonClient
@@ -13,31 +14,18 @@ def test_unreachable_server_is_reported_quickly() -> None:
     client = TritonClient("127.0.0.1:1", 1)
     started = time.monotonic()
     assert client.is_live() is False
-    assert client.model_status("detector", "1") is ModelStatus.ERROR
     with pytest.raises(Unavailable):
         client.server_info()
     with pytest.raises(Unavailable):
-        client.model_names()
+        client.model_statuses()
     assert time.monotonic() - started < 5
 
 
-@pytest.mark.parametrize(
-    ("name", "version", "status"),
-    [
-        ("good", "1", ModelStatus.AVAILABLE),
-        ("broken", "1", ModelStatus.ERROR),
-        ("broken", "2", ModelStatus.MISSING),
-        ("gone", "1", ModelStatus.MISSING),
-    ],
-)
-def test_model_status(
-    monkeypatch: pytest.MonkeyPatch, name: str, version: str, status: ModelStatus
-) -> None:
-    """The answers are those of Triton 25.12 with one good and one broken model."""
+def test_model_statuses(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The answer is that of Triton 25.12 with one good and one broken model."""
 
-    class Answers:
-        def is_model_ready(self, name: str, version: str, **_: Any) -> bool:
-            return (name, version) == ("good", "1")
+    class Connection:
+        def __init__(self, *_: Any, **__: Any) -> None: ...
 
         def get_model_repository_index(self, **_: Any) -> Any:
             return SimpleNamespace(
@@ -47,6 +35,29 @@ def test_model_status(
                 ]
             )
 
-    client = TritonClient("127.0.0.1:1", 1)
-    monkeypatch.setattr(client, "_client", Answers())
-    assert client.model_status(name, version) is status
+    monkeypatch.setattr("app.infrastructure.triton_client.InferenceServerClient", Connection)
+    assert TritonClient("triton:8001", 1).model_statuses() == {
+        ("broken", "1"): ModelStatus.ERROR,
+        ("good", "1"): ModelStatus.AVAILABLE,
+    }
+
+
+def test_a_failed_connection_is_replaced(monkeypatch: pytest.MonkeyPatch) -> None:
+    """gRPC can take two minutes to retry an old connection; a new one works at once."""
+    made: list[object] = []
+
+    class Connection:
+        def __init__(self, *_: Any, **__: Any) -> None:
+            made.append(self)
+
+        def is_server_live(self, **_: Any) -> bool:
+            if len(made) == 1:
+                raise InferenceServerException("down")
+            return True
+
+    monkeypatch.setattr("app.infrastructure.triton_client.InferenceServerClient", Connection)
+    client = TritonClient("triton:8001", 1)
+    assert client.is_live() is False
+    assert client.is_live() is True
+    assert client.is_live() is True
+    assert len(made) == 2

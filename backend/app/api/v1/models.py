@@ -21,7 +21,7 @@ def list_models(models: Models, limit: Limit = 100, offset: Offset = 0) -> list[
 @router.get("/triton")
 def list_triton_models(services: ServicesDep) -> list[str]:
     """Names in the Triton model repository. 503 when Triton does not answer."""
-    return services.triton.model_names()
+    return sorted({name for name, _ in services.triton.model_statuses()})
 
 
 @router.get("/{model_id}")

@@ -1,4 +1,5 @@
-from typing import Protocol
+from collections.abc import Callable
+from typing import Any, Protocol
 
 from tritonclient.grpc import InferenceServerClient
 from tritonclient.utils import InferenceServerException
@@ -13,57 +14,51 @@ class Triton(Protocol):
     def server_info(self) -> dict[str, str]:
         """Raises Unavailable."""
 
-    def model_names(self) -> list[str]:
-        """Every model in the repository, loaded or not. Raises Unavailable."""
-
-    def model_status(self, name: str, version: str) -> ModelStatus: ...
+    def model_statuses(self) -> dict[tuple[str, str], ModelStatus]:
+        """By name and version, everything in the repository, loaded or not. Raises Unavailable."""
 
 
 class TritonClient:
     def __init__(self, url: str, timeout: float) -> None:
+        self._url = url
         self._timeout = timeout
-        # gRPC waits up to two minutes between connection attempts by default. A Triton that
-        # comes back should be noticed within seconds.
-        self._client = InferenceServerClient(
-            url,
-            channel_args=[
-                ("grpc.initial_reconnect_backoff_ms", 500),
-                ("grpc.max_reconnect_backoff_ms", 3000),
-            ],
-        )
+        self._client: InferenceServerClient | None = None
 
     def is_live(self) -> bool:
         try:
-            return bool(self._client.is_server_live(client_timeout=self._timeout))
-        except InferenceServerException:
+            return bool(self._ask(lambda client, timeout: client.is_server_live(**timeout)))
+        except Unavailable:
             return False
 
     def server_info(self) -> dict[str, str]:
-        try:
-            info = self._client.get_server_metadata(client_timeout=self._timeout)
-        except InferenceServerException:
-            raise _unavailable() from None
+        info = self._ask(lambda client, timeout: client.get_server_metadata(**timeout))
         return {"server_name": info.name, "server_version": info.version}
 
-    def model_names(self) -> list[str]:
-        try:
-            index = self._client.get_model_repository_index(client_timeout=self._timeout)
-        except InferenceServerException:
-            raise _unavailable() from None
-        return sorted({model.name for model in index.models})
+    def model_statuses(self) -> dict[tuple[str, str], ModelStatus]:
+        index = self._ask(lambda client, timeout: client.get_model_repository_index(**timeout))
+        return {
+            (model.name, model.version): ModelStatus.AVAILABLE
+            if model.state == "READY"
+            else ModelStatus.ERROR
+            for model in index.models
+        }
 
-    def model_status(self, name: str, version: str) -> ModelStatus:
+    def _ask(self, question: Callable[[Any, dict[str, float]], Any]) -> Any:
+        client = self._client
+        if client is None:
+            # Its own connection pool, or gRPC would hand back the connection that just failed.
+            client = InferenceServerClient(
+                self._url, channel_args=[("grpc.use_local_subchannel_pool", 1)]
+            )
+            self._client = client
         try:
-            if self._client.is_model_ready(name, version, client_timeout=self._timeout):
-                return ModelStatus.AVAILABLE
+            return question(client, {"client_timeout": self._timeout})
         except InferenceServerException:
-            pass  # unknown, not loaded or unreachable: the repository index tells which
-        try:
-            index = self._client.get_model_repository_index(client_timeout=self._timeout)
-        except InferenceServerException:
-            return ModelStatus.ERROR
-        listed = any((model.name, model.version) == (name, version) for model in index.models)
-        return ModelStatus.ERROR if listed else ModelStatus.MISSING
+            # gRPC waits longer and longer between attempts, up to two minutes. A new client
+            # tries at once. Not closed here: another request may still be using it.
+            if self._client is client:
+                self._client = None
+            raise _unavailable() from None
 
 
 def _unavailable() -> Unavailable:

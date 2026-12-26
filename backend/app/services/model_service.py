@@ -18,14 +18,12 @@ class ModelService:
 
     def create(self, data: ModelCreate) -> ModelResponse:
         name, version = data.triton_model_name, data.triton_model_version
-        status = self.triton.model_status(name, version)
+        status = self.triton.model_statuses().get((name, version), ModelStatus.MISSING)
         if status is ModelStatus.MISSING:
             raise NotFound(
                 "triton_model_not_found", f"Triton has no model '{name}' with version {version}."
             )
         if status is ModelStatus.ERROR:
-            if not self.triton.is_live():
-                raise Unavailable("triton_unavailable", "Triton is not reachable.")
             raise Unavailable("triton_model_error", f"Triton could not load the model '{name}'.")
         model = Model(**data.model_dump())
         self.db.add(model)
@@ -64,17 +62,19 @@ class ModelService:
         return model
 
     def _with_status(self, models: list[Model]) -> list[ModelResponse]:
-        # Ask once whether Triton is up, or every model would wait for its own timeout.
-        live = bool(models) and self.triton.is_live()
-        return [
-            _response(
-                model,
-                self.triton.model_status(model.triton_model_name, model.triton_model_version)
-                if live
-                else ModelStatus.ERROR,
-            )
-            for model in models
-        ]
+        responses = [_response(model, ModelStatus.ERROR) for model in models]
+        # Give the connection back: a slow Triton must not block the rest of the API.
+        self.db.rollback()
+        if not responses:
+            return responses
+        try:
+            statuses = self.triton.model_statuses()
+        except Unavailable:
+            return responses
+        for model in responses:
+            key = (model.triton_model_name, model.triton_model_version)
+            model.status = statuses.get(key, ModelStatus.MISSING)
+        return responses
 
 
 def _response(model: Model, status: ModelStatus) -> ModelResponse:

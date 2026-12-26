@@ -1,6 +1,7 @@
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
 
@@ -93,3 +94,20 @@ def test_delete_rules(client: TestClient, engine: Engine) -> None:
     start = client.post(f"{API}/pipelines/{pipeline['id']}/start")
     assert error_code(start, 409) == "pipeline_incomplete"
     assert "model 'Entrance model'" in start.json()["error"]["message"]
+
+
+def test_reading_models_keeps_no_connection_and_asks_triton_once(
+    client: TestClient, triton: FakeTriton
+) -> None:
+    for name in "abc":
+        add_model(client, name)
+    app = client.app
+    assert isinstance(app, FastAPI)
+    pool = app.state.services.engine.pool
+    held: list[int] = []
+    triton.before_answer = lambda: held.append(pool.checkedout())
+    for path in (URL, f"{URL}/1"):
+        triton.calls = 0
+        assert client.get(path).status_code == 200
+        assert triton.calls == 1
+    assert held == [0, 0]
