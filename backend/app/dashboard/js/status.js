@@ -55,6 +55,8 @@ const CAMERA_HELP = [
   [/refused the user name|wrong user name/i, "It refuses the user name or password.", "Check both in the address of the camera."],
   [/stream not found|no stream at this path/i, "It answers, but not at this address.", "Check the last part of the address, after the host name."],
   [/no video received/i, "It answers, but sends no video.", "Restart the camera, then check again."],
+  [/model does not answer/i, "The camera works, but the detection does not answer.", "Look at Detection (Triton) on the System page."],
+  [/decoder stopped/i, "Its video cannot be read any more.", "Stop the pipeline, then start it again.", false],
   [/cannot be decoded/i, "Its video cannot be read.", "Set the camera to H.264 or H.265, then check again."],
   [/ended the stream/i, "It stopped sending video.", "Nightglass keeps trying. If it stays like this, restart the camera."],
   [/host name could not be found/i, "Its name is not known in your network.", CHECK_ADDRESS],
@@ -64,8 +66,8 @@ const CAMERA_HELP = [
 // What is wrong with an offline camera, and what to look at. Unknown reasons are shown as they are.
 export function cameraHelp(reason) {
   const known = CAMERA_HELP.find(([pattern]) => pattern.test(reason ?? ""));
-  if (known) return { wrong: known[1], check: known[2] };
-  return { wrong: reason ?? "It sends no video.", check: `${CHECK_POWER} Then check its address.` };
+  if (known) return { wrong: known[1], check: known[2], keepsTrying: known[3] ?? true };
+  return { wrong: reason ?? "It sends no video.", check: `${CHECK_POWER} Then check its address.`, keepsTrying: true };
 }
 
 const FEW = 6;

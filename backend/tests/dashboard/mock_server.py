@@ -5,7 +5,8 @@
 It keeps everything in memory and checks requests and answers with the real schemas. Nothing is
 detected: the objects are made up. Change what it does while it runs with POST /_mock and any of
     {"api": false, "database": false, "triton": false, "runtime": false}   parts that are down
-    {"camera": 2, "online": false}   {"drop_events": true}   {"frozen": true}
+    {"camera": 2, "online": false, "reason": "no video received"}   ("reason" can be left out)
+    {"drop_events": true}   {"frozen": true}
 For a moving preview, keep /publisher.html of the second port open in another tab. It plays
 one.mp4 or four.mp4 from the clips folder. /_repo/tests/dashboard/run.html runs the unit tests.
 """
@@ -476,6 +477,8 @@ class Api(Handler):
                     camera["id"]
                 )
                 world.probe(camera)
+                if not wanted["online"] and "reason" in wanted:
+                    camera["status_reason"] = wanted["reason"]
         self.send(204)
 
     def call(self, path: str, body: bytes) -> None:
@@ -605,7 +608,11 @@ class Api(Handler):
                     return
                 for event in self.world.events(pipeline):
                     self.frame(1, event.model_dump_json().encode())
-                time.sleep(0.1)
+                # Frames that infer_interval skips send no event.
+                pause = max(0.1, (pipeline["infer_interval"] + 1) / 25)
+                due = time.time() + pause
+                while time.time() < due and pipeline["run"] == run and self.world.up["api"]:
+                    time.sleep(0.1)
         except OSError:
             pass  # the page was closed
 

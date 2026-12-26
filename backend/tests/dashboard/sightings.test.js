@@ -65,6 +65,19 @@ test("nothing is in view without fresh events", () => {
   assert.equal(list.rows({ now: 9000 })[0].inView, false);
 });
 
+test("when frames are skipped, objects stay in view until the next check", () => {
+  const list = new Sightings();
+  list.skipsFrames = true;
+  list.add(seen(0, ["person", 0.6], ["dog", 0.6]), 0);
+  list.add(seen(12, ["person", 0.6], ["dog", 0.6]), 12000);
+  list.add(seen(24, ["person", 0.6]), 24000);
+  const view = (now) => list.rows({ now }).map((r) => [r.class, r.first, r.inView]);
+  assert.deepEqual(view(35000), [["dog", 0, false], ["person", 0, true]]);
+  assert.deepEqual(view(43000), [["dog", 0, false], ["person", 0, false]]);
+  list.add(seen(36, ["dog", 0.6]), 36000); // missing in the check before
+  assert.equal(list.rows().filter((r) => r.class === "dog").length, 2);
+});
+
 test("filters by class and by score", () => {
   const list = new Sightings();
   list.add(seen(10, ["car", 0.8, 1], ["bus", 0.6, 2]));

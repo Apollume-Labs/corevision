@@ -15,7 +15,7 @@ strict content security policy (`backend/app/api/dashboard.py`).
 | `views/` | One file per page |
 | `pipeline-form.js`, `pipeline-actions.js` | Shared by the pages that show pipelines |
 | `picture.js`, `player.js`, `preview.js` | The live picture: one connection per pipeline, WebRTC with HLS as fallback, and where each camera is in it |
-| `feed.js`, `stream.js`, `runs.js`, `sightings.js` | The event WebSockets, and events turned into a short list of what was seen |
+| `feed.js`, `stream.js`, `runs.js`, `silence.js`, `sightings.js` | The event WebSockets, and events turned into a short list of what was seen |
 | `dom.js`, `widgets.js`, `poll.js`, `format.js` | Small helpers |
 
 `fonts/` holds Hanken Grotesk under the SIL Open Font License 1.1: latin and latin-ext, weights 400 to
@@ -44,8 +44,8 @@ strict content security policy (`backend/app/api/dashboard.py`).
   opened, and keep 200 lines for each pipeline.
 - Track numbers start again with every run, so the page keeps runs apart. It notices a new run by the
   state of the pipeline, or when the event connection is closed with code 4001.
-- A camera's picture is covered when its status is offline, or when its events stop for 4 s while the
-  event connection is open.
+- A camera's picture is covered when its status is offline, or when its events stop while the event
+  connection is open: for 4 s, or longer when the pipeline skips frames (`silence.js`).
 - After 30 s in the background, the page closes its video and events. It opens them again when shown.
 - HLS needs a browser that plays it without help. In others, only WebRTC works.
 

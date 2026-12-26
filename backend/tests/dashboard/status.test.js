@@ -58,10 +58,14 @@ test("an offline camera says what is wrong and what to check", () => {
     "The camera answered, but has no stream at this path.": /last part of the address/,
     "no video received": /Restart/,
     "The connection was refused.": /port/,
+    "the model does not answer": /Triton/,
+    "the video decoder stopped, start the pipeline again": /start it again/,
   };
   for (const [reason, check] of Object.entries(checks)) assert.match(cameraHelp(reason).check, check, reason);
   assert.equal(cameraHelp("The secure connection (TLS) failed.").wrong, "The secure connection (TLS) failed.");
   assert.ok(cameraHelp(null).wrong);
+  assert.equal(cameraHelp("cannot connect").keepsTrying, true);
+  assert.equal(cameraHelp("the video decoder stopped, start the pipeline again").keepsTrying, false);
 });
 
 test("what a model looks for is only what the API says", () => {

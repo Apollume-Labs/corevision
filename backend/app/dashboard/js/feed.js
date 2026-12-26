@@ -1,5 +1,6 @@
 import { onReach } from "./api.js";
 import { Runs } from "./runs.js";
+import { silentAfter } from "./silence.js";
 import { Sightings } from "./sightings.js";
 import { store, subscribe } from "./store.js";
 import { openStream, streamUrl } from "./stream.js";
@@ -8,7 +9,7 @@ import { openStream, streamUrl } from "./stream.js";
 // screen is shown. There is no older history: the API does not keep any.
 
 const HIDDEN = 30000; // a page in the background stops listening after this long
-const SILENT = 4000; // no event of a camera for this long means that it sends nothing
+const RATES = 8000; // measured frame rates are old after this long
 
 const feeds = new Map(); // pipeline id -> feed
 export const openedAt = Date.now();
@@ -27,12 +28,15 @@ function follow() {
   for (const pipeline of store.pipelines) {
     const { id } = pipeline;
     if (!feeds.has(id)) {
-      feeds.set(id, { stream: null, state: { state: "closed" }, sightings: new Sightings(200), heard: new Map(), runs: new Runs(), gap: false });
+      feeds.set(id, { stream: null, state: { state: "closed" }, sightings: new Sightings(200), heard: new Map(), runs: new Runs(), gap: false, interval: 0, rates: null, ratesAt: 0 });
     }
     const feed = feeds.get(id);
+    feed.interval = pipeline.infer_interval;
+    feed.sightings.skipsFrames = feed.interval > 0;
     const newRun = () => {
       feed.sightings.newRun();
       feed.heard.clear();
+      feed.rates = null;
     };
     if (feed.runs.update(pipeline)) newRun();
     const wanted = (pipeline.state === "STARTING" || pipeline.state === "RUNNING") && !inBackground();
@@ -78,10 +82,19 @@ export function startFeed() {
 export const feedState = (id) => feeds.get(id)?.state ?? { state: "closed" };
 export const hadGap = (id) => feeds.get(id)?.gap ?? false;
 
+// The measured frame rates of the cameras, for isSilent.
+export function setRates(id, rates) {
+  const feed = feeds.get(id);
+  if (feed) Object.assign(feed, { rates, ratesAt: Date.now() });
+}
+
 export function isSilent(id, cameraId) {
   const feed = feeds.get(id);
   const last = feed?.heard.get(cameraId);
-  return feed?.state.state === "open" && last !== undefined && Date.now() - last > SILENT;
+  if (feed?.state.state !== "open" || last === undefined) return false;
+  const now = Date.now();
+  const fps = now - feed.ratesAt < RATES ? feed.rates?.[cameraId] : null;
+  return now - last > silentAfter(feed.interval, fps);
 }
 
 // Seen objects of these pipelines, newest first.

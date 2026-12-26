@@ -1,7 +1,7 @@
 import { api } from "../api.js";
 import { h, memo, setText } from "../dom.js";
 import { capital, clock, percent } from "../format.js";
-import { feedState, inBackground, isSilent, seen } from "../feed.js";
+import { feedState, inBackground, isSilent, seen, setRates } from "../feed.js";
 import { createPicture } from "../picture.js";
 import { pipelineControls } from "../pipeline-actions.js";
 import { lowestPercent, previewView, tiles, toScore } from "../preview.js";
@@ -176,7 +176,7 @@ export default function live(root, page) {
       const help = out && isCurrent() && pipeline.state === "RUNNING" ? cameraHelp(camera.status === "offline" ? camera.status_reason : "no video received") : null;
       return [
         h("p", { class: "screen-title" }, view.title),
-        help && [h("p", {}, help.wrong), h("p", {}, help.check), h("p", {}, "Nightglass keeps trying.")],
+        help && [h("p", {}, help.wrong), h("p", {}, help.check), help.keepsTrying && h("p", {}, "Nightglass keeps trying.")],
         view.text && h("p", {}, view.text),
         pipeline.state !== "RUNNING" && controls.main(pipeline, "primary"),
       ];
@@ -372,6 +372,7 @@ export default function live(root, page) {
     if (pipeline?.state !== "RUNNING") return;
     const { id } = pipeline;
     const metrics = await api.metrics(id, page.signal);
+    setRates(id, metrics.fps_per_camera);
     if (id === pipelineId) slider.adopt(metrics.display_min_score);
   }, 2000);
   const painter = setInterval(paint, 125);

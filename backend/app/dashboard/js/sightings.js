@@ -9,6 +9,8 @@ export class Sightings {
   #entries = new Map(); // key -> entry, oldest first
   #run = 0;
   #nextId = 1;
+  #latest = new Map(); // camera -> { ts, before }, its last two events
+  skipsFrames = false; // events come seconds apart, because the pipeline checks only some frames
 
   constructor(limit = 200) {
     this.limit = limit;
@@ -23,6 +25,8 @@ export class Sightings {
   add(event, now = Date.now()) {
     if (!event || !Array.isArray(event.detections) || !Number.isFinite(event.ts)) return false;
     const groups = new Map();
+    const before = this.#latest.get(event.camera_id)?.ts ?? null;
+    if (before === null || event.ts > before) this.#latest.set(event.camera_id, { ts: event.ts, before });
     for (const d of event.detections) {
       if (typeof d?.class !== "string" || !Number.isFinite(d.score)) continue;
       const tracked = Number.isInteger(d.track_id);
@@ -41,7 +45,7 @@ export class Sightings {
 
   #merge(key, group, event, now) {
     const entry = this.#entries.get(key);
-    if (entry && (group.track !== null || event.ts - entry.last <= GAP)) {
+    if (entry && (group.track !== null || event.ts - entry.last <= GAP || this.#isNext(entry, event))) {
       if (event.ts < entry.last) return; // came late
       entry.last = event.ts;
       entry.heard = now;
@@ -77,6 +81,19 @@ export class Sightings {
     }
   }
 
+  // Without a tracker: seen in the check just before this one.
+  #isNext(entry, event) {
+    return this.skipsFrames && entry.last === this.#latest.get(event.camera_id).before;
+  }
+
+  // Between two checks, what the last one saw counts as in view. Late by half: the next one is missing.
+  #inView(entry, now) {
+    const age = now - entry.heard;
+    if (age < GAP * 1000) return true;
+    const { ts, before } = this.#latest.get(entry.camera);
+    return this.skipsFrames && entry.last === ts && before !== null && age < (ts - before) * 1500;
+  }
+
   // Map has no rename that keeps the order, so build it again. This is rare.
   #rekey(from, to) {
     this.#entries = new Map([...this.#entries].map(([key, entry]) => [key === from ? to : key, entry]));
@@ -85,6 +102,7 @@ export class Sightings {
   // Track numbers begin again with every start of a pipeline.
   newRun() {
     this.#run += 1;
+    this.#latest.clear();
   }
 
   // Newest first. `live` says whether events arrive now: without them nothing counts as in view.
@@ -94,7 +112,7 @@ export class Sightings {
       if (camera !== null && entry.camera !== camera) continue;
       if (name !== null && entry.class !== name) continue;
       if (entry.score < min) continue;
-      rows.push({ ...entry, inView: live && entry.run === this.#run && now - entry.heard < GAP * 1000 });
+      rows.push({ ...entry, inView: live && entry.run === this.#run && this.#inView(entry, now) });
     }
     return rows.reverse();
   }

@@ -7,7 +7,7 @@
 <body><h1 tabindex="-1">Tests</h1><div id="announce"></div><pre id="report"></pre>
 <script type="module">
 import { report } from "./browser.js";
-for (const name of ["status", "errors", "sightings", "runs", "stream", "lists", "measures", "page", "preview", "poll"]) await import(`./${name}.test.js`);
+for (const name of ["status", "errors", "sightings", "runs", "silence", "stream", "lists", "measures", "page", "preview", "poll"]) await import(`./${name}.test.js`);
 await import("./elements.browser.js"); // needs a real page, so Node does not run it
 await report();
 </script>
