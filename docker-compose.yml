@@ -60,7 +60,8 @@ services:
   # Needs an NVIDIA GPU. The rest of the stack works without it.
   triton:
     image: nvcr.io/nvidia/tritonserver:25.12-py3
-    command: tritonserver --model-repository=/models
+    # Without the second option, one model that fails to load stops all of Triton.
+    command: tritonserver --model-repository=/models --exit-on-error=false
     ports:
       - "127.0.0.1:8001:8001" # gRPC
       - "127.0.0.1:8002:8000" # HTTP
