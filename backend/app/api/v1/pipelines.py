@@ -78,5 +78,5 @@ def set_display(
 
     Events are not affected. 409 while the pipeline is not running.
     """
-    service.set_display(pipeline_id, data.min_score)
+    pipelines.set_display(pipeline_id, data.min_score)
     return data
