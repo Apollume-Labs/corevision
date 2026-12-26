@@ -75,6 +75,7 @@ def test_requests_have_the_agreed_form(server: Server) -> None:
     client = HttpRuntimeClient(server.url)
     client.start(SPEC)
     client.stop(1, 7)
+    client.set_display(1, 7, 0.7)
     assert server.requests == [
         (
             "POST",
@@ -102,6 +103,7 @@ def test_requests_have_the_agreed_form(server: Server) -> None:
             },
         ),
         ("POST", "/v1/pipelines/1/stop", {"run_id": 7}),
+        ("POST", "/v1/pipelines/1/display", {"run_id": 7, "min_score": 0.7}),
     ]
 
 

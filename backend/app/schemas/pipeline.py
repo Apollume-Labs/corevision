@@ -63,6 +63,10 @@ class PipelineUpdate(Request):
     )(reject_null)
 
 
+class PipelineDisplay(Request):
+    min_score: Threshold = Field(description="At least the threshold of the pipeline")
+
+
 class PipelineMetrics(BaseModel):
     """All but last_error are null while the pipeline is not running."""
 
@@ -72,6 +76,9 @@ class PipelineMetrics(BaseModel):
     avg_inference_latency_ms: float | None = Field(default=None, description="Average of 10 s")
     frames_dropped: int | None = Field(default=None, description="Since the start")
     pipeline_uptime_seconds: float | None = None
+    display_min_score: float | None = Field(
+        default=None, description="The preview shows boxes from this score on"
+    )
     last_error: str | None
 
 

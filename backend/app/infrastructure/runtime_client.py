@@ -63,6 +63,9 @@ class RuntimeClient(Protocol):
     def stop(self, pipeline_id: int, run_id: int) -> None:
         """Return once nothing of this run is left running. Fine if nothing was."""
 
+    def set_display(self, pipeline_id: int, run_id: int, min_score: float) -> None:
+        """Draw only boxes from this score on into the preview, until the run ends."""
+
     def pipelines(self) -> list[RunStatus]:
         """The latest run of each pipeline since the runtime started."""
 
@@ -102,6 +105,10 @@ class HttpRuntimeClient:
 
     def stop(self, pipeline_id: int, run_id: int) -> None:
         self._call("POST", f"/v1/pipelines/{pipeline_id}/stop", {"run_id": run_id})
+
+    def set_display(self, pipeline_id: int, run_id: int, min_score: float) -> None:
+        body = {"run_id": run_id, "min_score": min_score}
+        self._call("POST", f"/v1/pipelines/{pipeline_id}/display", body)
 
     def pipelines(self) -> list[RunStatus]:
         response = self._call("GET", "/v1/pipelines", timeout=5)

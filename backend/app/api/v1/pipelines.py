@@ -3,7 +3,13 @@ from fastapi import APIRouter
 from app.api.deps import Pipelines
 from app.models.pipeline import Pipeline
 from app.schemas.common import Limit, Offset, PathId
-from app.schemas.pipeline import PipelineCreate, PipelineMetrics, PipelineResponse, PipelineUpdate
+from app.schemas.pipeline import (
+    PipelineCreate,
+    PipelineDisplay,
+    PipelineMetrics,
+    PipelineResponse,
+    PipelineUpdate,
+)
 from app.schemas.runtime import DetectionEvent
 
 router = APIRouter(prefix="/api/v1/pipelines", tags=["pipelines"])
@@ -62,3 +68,15 @@ def latest_detections(pipeline_id: PathId, pipelines: Pipelines) -> list[Detecti
 @router.get("/{pipeline_id}/metrics")
 def pipeline_metrics(pipeline_id: PathId, pipelines: Pipelines) -> PipelineMetrics:
     return pipelines.metrics(pipeline_id)
+
+
+@router.put("/{pipeline_id}/display")
+def set_display(
+    pipeline_id: PathId, data: PipelineDisplay, pipelines: Pipelines
+) -> PipelineDisplay:
+    """Which boxes the preview shows, for everyone who watches it, until the pipeline stops.
+
+    Events are not affected. 409 while the pipeline is not running.
+    """
+    service.set_display(pipeline_id, data.min_score)
+    return data

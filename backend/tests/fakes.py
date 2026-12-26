@@ -54,11 +54,17 @@ class FakeRuntime:
         self.stopped_runs: list[int] = []
         self.error: Exception | None = None
         self.listed: list[RunStatus] = []
+        self.displays: list[tuple[int, int, float]] = []
 
     def start(self, spec: PipelineSpec) -> None:
         self.started.append(spec)
         if self.error:
             raise self.error
+
+    def set_display(self, pipeline_id: int, run_id: int, min_score: float) -> None:
+        if self.error:
+            raise self.error
+        self.displays.append((pipeline_id, run_id, min_score))
 
     def pipelines(self) -> list[RunStatus]:
         if self.error:

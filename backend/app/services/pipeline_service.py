@@ -6,7 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.core.errors import BadGateway, Conflict, NotFound, Unavailable
+from app.core.errors import BadGateway, Conflict, Invalid, NotFound, Unavailable
 from app.core.redact import mask_credentials
 from app.infrastructure.database import lock_configuration, violated_constraint
 from app.infrastructure.runtime_client import (
@@ -133,8 +133,29 @@ class PipelineService:
             avg_inference_latency_ms=status.metrics.avg_inference_latency_ms,
             frames_dropped=status.metrics.frames_dropped,
             pipeline_uptime_seconds=status.metrics.pipeline_uptime_seconds,
+            display_min_score=status.display_min_score,
             last_error=pipeline.last_error,
         )
+
+    def set_display(self, pipeline_id: int, min_score: float) -> None:
+        pipeline = self.get(pipeline_id)
+        run_id = pipeline.run_id
+        if pipeline.state is not PipelineState.RUNNING:
+            raise _invalid_state(pipeline, "displayed differently")
+        if min_score < pipeline.threshold:
+            raise Invalid(
+                "below_threshold",
+                f"min_score must be at least {pipeline.threshold}, the threshold of the pipeline. "
+                "Objects with a lower score are not detected at all.",
+            )
+        self.db.commit()  # free the connection while the runtime answers
+        try:
+            self.runtime.set_display(pipeline_id, run_id, min_score)
+        except (RuntimeUnavailable, RuntimeFailed) as error:
+            raise _api_error(error) from error
+        # The next status of the runtime says the same. Until then, answer with the new value.
+        if (status := self.live.running(pipeline_id)) and status.run_id == run_id:
+            status.display_min_score = min_score
 
     def _is_wanted(self, pipeline_id: int, run_id: int) -> bool:
         now = self.db.execute(

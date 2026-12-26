@@ -27,6 +27,7 @@ class RunStatus(BaseModel):
     state: PipelineState
     last_error: str | None = None
     cameras: list[CameraState] = []
+    display_min_score: float | None = None
     metrics: RunMetrics = RunMetrics()
 
 

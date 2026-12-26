@@ -10,8 +10,10 @@ from prometheus_client.parser import text_string_to_metric_families
 from starlette.websockets import WebSocketDisconnect
 
 from app.api.origin import INTERNAL_PORT
+from app.infrastructure.runtime_client import RuntimeFailed
 from app.schemas.runtime import DetectionEvent
 from app.services.live import MAX_WAITING, Live
+from tests.fakes import FakeRuntime
 from tests.helpers import API, REPORTS, add_camera, add_pipeline, error_code, report, status_of
 
 URL = f"{API}/pipelines"
@@ -123,6 +125,7 @@ def test_metrics(client: TestClient) -> None:
         "avg_inference_latency_ms": None,
         "frames_dropped": None,
         "pipeline_uptime_seconds": None,
+        "display_min_score": None,
         "last_error": None,
     }
     assert client.get(path).json() == nothing
@@ -140,6 +143,7 @@ def test_metrics(client: TestClient) -> None:
             "frames_dropped": 4,
             "pipeline_uptime_seconds": 61,
         },
+        display_min_score=0.5,
     )
     report(client, running)
     assert client.get(path).json() == {
@@ -147,6 +151,7 @@ def test_metrics(client: TestClient) -> None:
         "avg_inference_latency_ms": 23.5,
         "frames_dropped": 4,
         "pipeline_uptime_seconds": 61,
+        "display_min_score": 0.5,
         "last_error": None,
     }
     assert samples(client) >= {
@@ -161,6 +166,25 @@ def test_metrics(client: TestClient) -> None:
     report(client, status_of(pipeline_id, 1, "ERROR", last_error="Triton stopped."))
     assert client.get(path).json() == nothing | {"last_error": "Triton stopped."}
     assert {name for name, *_ in samples(client)} == {"nightglass_pipeline_state"}
+
+
+def test_display_threshold(client: TestClient, runtime: FakeRuntime) -> None:
+    pipeline_id = int(add_pipeline(client, threshold=0.4)["id"])
+    path = f"{URL}/{pipeline_id}/display"
+    assert error_code(client.put(f"{URL}/9/display", json={"min_score": 0.7}), 404)
+    client.post(f"{URL}/{pipeline_id}/start")
+    assert error_code(client.put(path, json={"min_score": 0.7}), 409) == "invalid_state"
+    report(client, status_of(pipeline_id, 1, "RUNNING", display_min_score=0.4))
+    for score in (0.39, 1.01, -1, None, "NaN"):
+        assert client.put(path, json={"min_score": score}).status_code == 422
+    assert runtime.displays == []
+    assert client.put(path, json={"min_score": 0.4}).status_code == 200
+    assert client.put(path, json={"min_score": 0.7}).json() == {"min_score": 0.7}
+    assert runtime.displays == [(pipeline_id, 1, 0.4), (pipeline_id, 1, 0.7)]
+    assert client.get(f"{URL}/{pipeline_id}/metrics").json()["display_min_score"] == 0.7
+    runtime.error = RuntimeFailed("no")
+    assert error_code(client.put(path, json={"min_score": 0.8}), 502) == "runtime_failed"
+    assert client.get(f"{URL}/{pipeline_id}/metrics").json()["display_min_score"] == 0.7
 
 
 def samples(client: TestClient) -> set[tuple[str, str | None, float]]:
