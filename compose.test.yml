@@ -10,6 +10,8 @@ services:
     environment:
       # Throwaway database: not published, stored in memory, gone after the run.
       DATABASE_URL: postgresql://test:test@postgres:5432/test
+    volumes:
+      - ./runtime/labels:/runtime/labels:ro # a dashboard test reads the class names
     depends_on:
       postgres:
         condition: service_healthy
