@@ -62,9 +62,8 @@ class TritonClient:
             index = self._client.get_model_repository_index(client_timeout=self._timeout)
         except InferenceServerException:
             return ModelStatus.ERROR
-        # A model that failed to load is listed without a version.
-        listed = {model.version for model in index.models if model.name == name}
-        return ModelStatus.ERROR if listed & {0, int(version)} else ModelStatus.MISSING
+        listed = any((model.name, model.version) == (name, version) for model in index.models)
+        return ModelStatus.ERROR if listed else ModelStatus.MISSING
 
 
 def _unavailable() -> Unavailable:
