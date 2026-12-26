@@ -21,11 +21,12 @@ async def live() -> dict[str, str]:
 
 @router.get("/ready")
 def ready(db: DbDep, services: ServicesDep) -> dict[str, str]:
-    """The API can do its work: 503 without the database. Triton is only reported."""
+    """The API can do its work: 503 without the database. The other two are only reported."""
     db.execute(text("SELECT 1"))
     db.rollback()
     triton = "available" if services.triton.is_live() else "unavailable"
-    return {"status": "ready", "database": "available", "triton": triton}
+    runtime = "available" if services.live.runtime_answers else "unavailable"
+    return {"status": "ready", "database": "available", "triton": triton, "runtime": runtime}
 
 
 @router.get("/triton")

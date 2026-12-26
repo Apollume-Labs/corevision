@@ -133,11 +133,11 @@ class Reconciler:
         except (RuntimeUnavailable, RuntimeFailed) as error:
             if self._reachable:
                 logger.warning("No answer from the video runtime: %s", error)
-            self._reachable = False
+            self._reachable = self._live.runtime_answers = False
             return None
         if not self._reachable:
             logger.info("The video runtime answers")
-        self._reachable = True
+        self._reachable = self._live.runtime_answers = True
         self._last_answer = time.monotonic()
         return listed
 

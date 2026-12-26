@@ -1,7 +1,12 @@
+import time
+
 from fastapi.testclient import TestClient
 
-from tests.fakes import FakeTriton
-from tests.helpers import error_code
+from app.core.config import Settings
+from app.infrastructure.runtime_client import RuntimeUnavailable
+from app.main import create_app
+from tests.fakes import FakeRuntime, FakeTriton
+from tests.helpers import BASE_URL, error_code
 
 
 def test_health(client: TestClient) -> None:
@@ -11,14 +16,36 @@ def test_health(client: TestClient) -> None:
 
 
 def test_triton_down_is_reported_and_does_not_block(client: TestClient, triton: FakeTriton) -> None:
-    assert client.get("/health/ready").json() == {
+    ready = client.get("/health/ready").json()
+    assert ready.pop("runtime") in ("available", "unavailable")
+    assert ready == {
         "status": "ready",
         "database": "available",
         "triton": "available",
     }
     triton.up = False
-    ready = client.get("/health/ready")
-    assert ready.status_code == 200
-    assert ready.json()["triton"] == "unavailable"
+    without = client.get("/health/ready")
+    assert without.status_code == 200
+    assert without.json()["triton"] == "unavailable"
     assert client.get("/health").status_code == 200
     assert error_code(client.get("/health/triton"), 503) == "triton_unavailable"
+
+
+def test_the_runtime_is_reported_and_does_not_block(
+    settings: Settings, client: TestClient, runtime: FakeRuntime
+) -> None:
+    def ready_until(expected: str) -> bool:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            response = other.get("/health/ready")
+            assert response.status_code == 200
+            if response.json()["runtime"] == expected:
+                return True
+            time.sleep(0.02)
+        return False
+
+    app = create_app(settings, triton=FakeTriton(), runtime=runtime, poll_seconds=0.02)
+    with TestClient(app, base_url=BASE_URL) as other:
+        assert ready_until("available")
+        runtime.error = RuntimeUnavailable("gone")
+        assert ready_until("unavailable")

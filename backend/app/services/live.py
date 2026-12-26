@@ -28,6 +28,7 @@ class Live:
     """
 
     def __init__(self) -> None:
+        self.runtime_answers = False  # as of the last comparison with it
         self._lock = threading.Lock()
         self._runs: dict[int, _Run] = {}
         self._highest: dict[int, int] = {}
