@@ -2,8 +2,8 @@
 
 ## The video runtime
 
-> The supervisor is covered by unit tests, and a prototype of the video part has run on a real GPU. The
-> services below have not been run together yet.
+> The runtime, Triton and the demo camera have run together on a real GPU, with the check below. They
+> have not been run together with the backend yet, nor for many hours.
 
 It needs a 64-bit x86 computer with an NVIDIA GPU, a current driver, and Docker with access to the GPU:
 Docker Desktop on Windows, or the NVIDIA Container Toolkit on Linux. It was developed on Windows 11
@@ -54,6 +54,8 @@ Open `http://127.0.0.1:8889/live/8601/` in a browser to watch the pipeline with 
 docker compose --profile gpu --profile demo up --build -d
 docker compose exec runtime python3 smoke.py
 ```
+
+Add the name of another YOLOX model in Triton to check that one, for example `yolox_s_trt`.
 
 This runs two pipelines on the real GPU, beside the backend's own, and checks detections, previews, a
 missing camera, a killed process, an unknown model, replacement, stop, and that no password gets into
