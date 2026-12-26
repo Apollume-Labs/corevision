@@ -1,46 +1,80 @@
-from pydantic import BaseModel, Field
 from datetime import datetime
-from typing import Optional
+from typing import Annotated
+
+from pydantic import AfterValidator, Field, field_validator
+
 from app.models.pipeline import PipelineState
+from app.schemas.common import Id, Name, Request, Response, reject_null
 
 
-class PipelineBase(BaseModel):
-    name: str = Field(..., min_length=1, max_length=100, description="Pipeline name")
-    camera_ids: list[int] = Field(..., description="List of camera IDs associated with the pipeline")
-    model_id: int = Field(..., description="ID of the model used in the pipeline")
-    batch_size: Optional[int] = Field(None, description="Batch size for inference")
-    infer_interval: int = Field(0, description="Inference interval in frames")
-    threshold: float = Field(0.5, description="Confidence threshold for detections")
-    width: int = Field(1280, description="Width of the input frames")
-    height: int = Field(720, description="Height of the input frames")
-    tracker_enabled: bool = Field(True, description="Whether object tracker is enabled")
-    output_rtsp_port: Optional[int] = Field(None, description="RTSP port for output stream")
+def _no_duplicates(ids: list[int]) -> list[int]:
+    if len(set(ids)) != len(ids):
+        raise ValueError("must not contain the same camera twice")
+    return ids
 
 
-class PipelineCreate(PipelineBase):
-    pass
+CameraIds = Annotated[list[Id], Field(min_length=1, max_length=64), AfterValidator(_no_duplicates)]
+BatchSize = Annotated[int, Field(ge=1, le=64)]
+InferInterval = Annotated[int, Field(ge=0, le=300, description="Frames to skip between detections")]
+Threshold = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+Width = Annotated[int, Field(ge=128, le=7680, multiple_of=2)]
+Height = Annotated[int, Field(ge=128, le=4320, multiple_of=2)]
+OutputPort = Annotated[int, Field(ge=1024, le=65535)]
 
 
-class PipelineUpdate(BaseModel):
-    name: Optional[str] = Field(None, min_length=1, max_length=100)
-    camera_ids: Optional[list[int]] = None
-    model_id: Optional[int] = None
-    batch_size: Optional[int] = None
-    infer_interval: Optional[int] = None
-    threshold: Optional[float] = None
-    width: Optional[int] = None
-    height: Optional[int] = None
-    tracker_enabled: Optional[bool] = None
-    output_rtsp_port: Optional[int] = None
+class PipelineCreate(Request):
+    name: Name
+    camera_ids: CameraIds
+    model_id: Id
+    batch_size: BatchSize | None = Field(default=None, description="null: one frame per camera")
+    infer_interval: InferInterval = 0
+    threshold: Threshold = 0.5
+    tracker_enabled: bool = True
+    output_rtsp_port: OutputPort | None = Field(
+        default=None, description="null: the lowest free port of the configured range"
+    )
+    width: Width = 1280
+    height: Height = 720
 
 
-class PipelineResponse(PipelineBase):
-    id: int
+class PipelineUpdate(Request):
+    name: Name | None = None
+    camera_ids: CameraIds | None = None
+    model_id: Id | None = None
+    batch_size: BatchSize | None = Field(default=None, description="null: one frame per camera")
+    infer_interval: InferInterval | None = None
+    threshold: Threshold | None = None
+    tracker_enabled: bool | None = None
+    output_rtsp_port: OutputPort | None = None
+    width: Width | None = None
+    height: Height | None = None
+
+    _no_null = field_validator(
+        "name",
+        "camera_ids",
+        "model_id",
+        "infer_interval",
+        "threshold",
+        "tracker_enabled",
+        "output_rtsp_port",
+        "width",
+        "height",
+        mode="before",
+    )(reject_null)
+
+
+class PipelineResponse(Response):
+    camera_ids: list[int]
+    model_id: int | None
+    missing: list[str] = Field(description="Deleted cameras or model that must be replaced")
+    batch_size: int
+    infer_interval: int
+    threshold: float
+    tracker_enabled: bool
+    output_rtsp_port: int
+    width: int
+    height: int
     state: PipelineState
-    created_at: datetime
-    updated_at: Optional[datetime] = None
-    started_at: Optional[datetime] = None
-    stopped_at: Optional[datetime] = None
-
-    class Config:
-        from_attributes = True
+    last_error: str | None
+    started_at: datetime | None
+    stopped_at: datetime | None

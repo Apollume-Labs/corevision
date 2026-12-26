@@ -1,0 +1,33 @@
+from fastapi import APIRouter
+from sqlalchemy import text
+
+from app import __version__
+from app.api.deps import DbDep, ServicesDep
+
+router = APIRouter(prefix="/health", tags=["health"])
+
+
+@router.get("")
+def health() -> dict[str, str]:
+    return {"status": "healthy", "service": "nightglass-backend", "version": __version__}
+
+
+@router.get("/live")
+def live() -> dict[str, str]:
+    """The process answers."""
+    return {"status": "alive"}
+
+
+@router.get("/ready")
+def ready(db: DbDep, services: ServicesDep) -> dict[str, str]:
+    """The API can do its work: 503 without the database. Triton is only reported."""
+    db.execute(text("SELECT 1"))
+    db.rollback()
+    triton = "available" if services.triton.is_live() else "unavailable"
+    return {"status": "ready", "database": "available", "triton": triton}
+
+
+@router.get("/triton")
+def triton(services: ServicesDep) -> dict[str, str]:
+    """503 when Triton does not answer."""
+    return {"status": "healthy", **services.triton.server_info()}

@@ -1,11 +1,58 @@
-from typing import Generator
-from app.infrastructure.database import SessionLocal
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import Annotated, cast
+
+from fastapi import Depends, Request
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings
+from app.infrastructure.camera_checker import CameraChecker
+from app.infrastructure.runtime_client import RuntimeClient
+from app.infrastructure.triton_client import Triton
+from app.services.camera_service import CameraService
+from app.services.model_service import ModelService
+from app.services.pipeline_service import PipelineService
 
 
-def get_db() -> Generator:
-    """Dependency for database session"""
-    db = SessionLocal()
-    try:
+@dataclass(frozen=True)
+class Services:
+    """What one running app is connected to. Built in app.main."""
+
+    settings: Settings
+    engine: Engine
+    checker: CameraChecker
+    triton: Triton
+    runtime: RuntimeClient
+
+
+def get_services(request: Request) -> Services:
+    return cast(Services, request.app.state.services)
+
+
+ServicesDep = Annotated[Services, Depends(get_services)]
+
+
+def get_db(services: ServicesDep) -> Iterator[Session]:
+    with Session(services.engine) as db:
         yield db
-    finally:
-        db.close()
+
+
+DbDep = Annotated[Session, Depends(get_db)]
+
+
+def camera_service(db: DbDep, services: ServicesDep) -> CameraService:
+    return CameraService(db, services.checker)
+
+
+def model_service(db: DbDep, services: ServicesDep) -> ModelService:
+    return ModelService(db, services.triton)
+
+
+def pipeline_service(db: DbDep, services: ServicesDep) -> PipelineService:
+    return PipelineService(db, services.runtime, services.settings)
+
+
+Cameras = Annotated[CameraService, Depends(camera_service)]
+Models = Annotated[ModelService, Depends(model_service)]
+Pipelines = Annotated[PipelineService, Depends(pipeline_service)]

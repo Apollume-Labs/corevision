@@ -1,51 +1,58 @@
-from tritonclient.utils import InferenceServerException
-from tritonclient.grpc import InferenceServerClient
-from fastapi import FastAPI, HTTPException
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from app import __version__
+from app.api import health
+from app.api.deps import Services
+from app.api.errors import ErrorResponse, add_error_handlers
+from app.api.middleware import RequestContextMiddleware
 from app.api.v1 import cameras, models, pipelines
-import os
-
-TRITON_HOST = os.getenv("TRITON_HOST", "triton")
-TRITON_GRPC_PORT = os.getenv("TRITON_GRPC_PORT", "8001")
-
-app = FastAPI(
-    title="Nightglass Backend API",
-    description="API for Nightglass application backend services.",
-    version="1.0.0",
-)
-
-app.include_router(cameras.router, prefix="/api/v1")
-app.include_router(models.router, prefix="/api/v1")
-app.include_router(pipelines.router, prefix="/api/v1")
+from app.core.config import Settings, load_settings
+from app.core.logging import configure_logging
+from app.infrastructure.camera_checker import CameraChecker, RtspCameraChecker
+from app.infrastructure.database import make_engine
+from app.infrastructure.runtime_client import NoRuntime, RuntimeClient
+from app.infrastructure.triton_client import Triton, TritonClient
 
 
-@app.get("/health")
-async def health():
-    return {
-        "status": "healthy",
-        "service": "nightglass-backend",
-        "version": "0.1.0"
-    }
+def create_app(
+    settings: Settings | None = None,
+    *,
+    checker: CameraChecker | None = None,
+    triton: Triton | None = None,
+    runtime: RuntimeClient | None = None,
+) -> FastAPI:
+    settings = settings or load_settings()
+    configure_logging(settings.log_level, sql=settings.sql_echo)
+    engine = make_engine(settings)
 
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        engine.dispose()
 
-@app.get("/health/triton")
-async def triton_health():
-    try:
-        triton_client = InferenceServerClient(url=f"{TRITON_HOST}:{TRITON_GRPC_PORT}")
-
-        if triton_client.is_server_live():
-            metadata = triton_client.get_server_metadata()
-            return {
-                "status": "healthy",
-                "triton_host": TRITON_HOST,
-                "triton_port": TRITON_GRPC_PORT,
-                "server_name": metadata.name,
-                "server_version": metadata.version,
-                "connected": True
-            }
-        else:
-            raise HTTPException(status_code=503, detail="Triton server is not live")
-
-    except InferenceServerException as e:
-        raise HTTPException(status_code=503, detail=f"Triton connection failed: {str(e)}")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Unexpected error: {str(e)}")
+    app = FastAPI(
+        title="Nightglass API",
+        description="Cameras, models and pipelines for real-time AI on live video.",
+        version=__version__,
+        lifespan=lifespan,
+        responses={"4XX": {"model": ErrorResponse}, "5XX": {"model": ErrorResponse}},
+    )
+    app.state.services = Services(
+        settings=settings,
+        engine=engine,
+        checker=checker
+        or RtspCameraChecker(
+            settings.camera_check_timeout_seconds, settings.camera_allowed_networks
+        ),
+        triton=triton or TritonClient(settings.triton_url, settings.triton_timeout_seconds),
+        runtime=runtime or NoRuntime(),
+    )
+    add_error_handlers(app)
+    app.add_middleware(RequestContextMiddleware)
+    app.include_router(health.router)
+    for router in (cameras.router, models.router, pipelines.router):
+        app.include_router(router, prefix="/api/v1")
+    return app

@@ -1,34 +1,35 @@
-from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
-from typing import List
+from fastapi import APIRouter
 
-from app.api.deps import get_db
-from app.services.model_service import ModelService
+from app.api.deps import Models, ServicesDep
+from app.schemas.common import Limit, Offset, PathId
 from app.schemas.model import ModelCreate, ModelResponse
 
 router = APIRouter(prefix="/models", tags=["models"])
 
 
-@router.post("", response_model=ModelResponse, status_code=201)
-def create_model(model_create: ModelCreate, db: Session = Depends(get_db)):
-    return ModelService(db).create_model(model_create)
+@router.post("", status_code=201)
+def create_model(data: ModelCreate, models: Models) -> ModelResponse:
+    """Register a model that Triton serves."""
+    return models.create(data)
 
 
-@router.get("", response_model=List[ModelResponse])
-def list_models(db: Session = Depends(get_db)):
-    return ModelService(db).list_models()
+@router.get("")
+def list_models(models: Models, limit: Limit = 100, offset: Offset = 0) -> list[ModelResponse]:
+    return models.list_all(limit, offset)
 
 
-@router.get("/triton", response_model=List[str])
-def list_triton_models(db: Session = Depends(get_db)):
-    return ModelService(db).list_triton_models()
+@router.get("/triton")
+def list_triton_models(services: ServicesDep) -> list[str]:
+    """Names in the Triton model repository. 503 when Triton does not answer."""
+    return services.triton.model_names()
 
 
-@router.get("/{model_id}", response_model=ModelResponse)
-def get_model(model_id: int, db: Session = Depends(get_db)):
-    return ModelService(db).get_model(model_id)
+@router.get("/{model_id}")
+def get_model(model_id: PathId, models: Models) -> ModelResponse:
+    return models.get(model_id)
 
 
 @router.delete("/{model_id}", status_code=204)
-def delete_model(model_id: int, db: Session = Depends(get_db)):
-    ModelService(db).delete_model(model_id)
+def delete_model(model_id: PathId, models: Models) -> None:
+    """409 while an active pipeline uses the model."""
+    models.delete(model_id)

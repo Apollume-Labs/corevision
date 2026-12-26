@@ -1,26 +1,37 @@
-from pydantic import BaseModel, Field
-from datetime import datetime
-from typing import Optional
+from typing import Annotated, Literal
+
+from pydantic import Field, StringConstraints
+
+from app.models.model import ModelStatus
+from app.schemas.common import Name, Request, Response
+
+# A relative path without "..": it will be opened below the model folder.
+RelativePath = Annotated[
+    str, StringConstraints(max_length=255, pattern=r"^[\w-][\w.-]*(/[\w-][\w.-]*)*$")
+]
 
 
-class ModelBase(BaseModel):
-    name: str = Field(..., min_length=1, max_length=100, description="Display name for the model")
-    triton_model_name: str = Field(..., description="Model name in Triton repository")
-    triton_model_version: str = Field(default="1", description="Model version in Triton")
-    task: str = Field(default="detector", description="Model task type (detector, classifier, etc.)")
-    labels_file: Optional[str] = Field(None, description="Path to labels file")
-    input_shape: Optional[str] = Field(None, description="Input shape (e.g., '640x640')")
-    parser_type: Optional[str] = Field(None, description="Parser type (e.g., 'yolo', 'ssd')")
+class ModelCreate(Request):
+    name: Name
+    triton_model_name: Annotated[
+        str, StringConstraints(max_length=255, pattern=r"^[A-Za-z0-9_-][A-Za-z0-9_.-]*$")
+    ] = Field(description="Folder name in the Triton model repository")
+    triton_model_version: Annotated[str, StringConstraints(pattern=r"^[1-9][0-9]{0,17}$")] = "1"
+    task: Literal["detector"] = "detector"
+    labels_file: RelativePath | None = None
+    input_shape: (
+        Annotated[str, StringConstraints(pattern=r"^[1-9]\d{0,4}x[1-9]\d{0,4}$")] | None
+    ) = Field(default=None, examples=["640x640"])
+    parser_type: Annotated[str, StringConstraints(pattern=r"^[a-z0-9_-]{1,50}$")] | None = Field(
+        default=None, examples=["yolo"]
+    )
 
 
-class ModelCreate(ModelBase):
-    pass
-
-
-class ModelResponse(ModelBase):
-    id: int
-    created_at: datetime
-    updated_at: Optional[datetime] = None
-
-    class Config:
-        from_attributes = True
+class ModelResponse(Response):
+    triton_model_name: str
+    triton_model_version: str
+    task: str
+    labels_file: str | None
+    input_shape: str | None
+    parser_type: str | None
+    status: ModelStatus = Field(description="Whether Triton can serve the model right now")

@@ -1,78 +1,82 @@
-from sqlalchemy.orm import Session
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
-from fastapi import HTTPException, status
-from typing import List
+from sqlalchemy.orm import Session
 
-from app.models.model import Model
-from app.schemas.model import ModelCreate
-from app.infrastructure.triton_client import TritonClient
+from app.core.errors import Conflict, NotFound, Unavailable
+from app.infrastructure.database import lock_configuration, violated_constraint
+from app.infrastructure.triton_client import Triton
+from app.models.model import Model, ModelStatus
+from app.models.pipeline import Pipeline
+from app.schemas.model import ModelCreate, ModelResponse
+from app.services.pipeline_state import refuse_if_in_use
 
 
 class ModelService:
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, triton: Triton) -> None:
         self.db = db
-        self.triton_client = TritonClient()
+        self.triton = triton
 
-    def create_model(self, model_data: ModelCreate) -> Model:
-        if not self.triton_client.is_server_ready():
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Triton server is not ready"
+    def create(self, data: ModelCreate) -> ModelResponse:
+        name, version = data.triton_model_name, data.triton_model_version
+        status = self.triton.model_status(name, version)
+        if status is ModelStatus.MISSING:
+            raise NotFound(
+                "triton_model_not_found", f"Triton has no model '{name}' with version {version}."
             )
-
-        if not self.triton_client.model_exists(
-            model_data.triton_model_name,
-            model_data.triton_model_version
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Model '{model_data.triton_model_name}' version '{model_data.triton_model_version}' not found in Triton"
-            )
-
-        model = Model(
-            name=model_data.name,
-            triton_model_name=model_data.triton_model_name,
-            triton_model_version=model_data.triton_model_version,
-            task=model_data.task,
-            labels_file=model_data.labels_file,
-            input_shape=model_data.input_shape,
-            parser_type=model_data.parser_type
-        )
-
+        if status is ModelStatus.ERROR:
+            if not self.triton.is_live():
+                raise Unavailable("triton_unavailable", "Triton is not reachable.")
+            raise Unavailable("triton_model_error", f"Triton could not load the model '{name}'.")
+        model = Model(**data.model_dump())
+        self.db.add(model)
         try:
-            self.db.add(model)
             self.db.commit()
-            self.db.refresh(model)
-            return model
-        except IntegrityError:
+        except IntegrityError as error:
             self.db.rollback()
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"Model with name '{model_data.name}' already exists"
-            )
+            if violated_constraint(error) != "ix_models_name":
+                raise
+            raise Conflict("name_taken", f"A model named '{data.name}' already exists.") from None
+        return _response(model, status)
 
-    def get_model(self, model_id: int) -> Model:
-        model = self.db.query(Model).filter(Model.id == model_id).first()
-        if not model:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Model with id {model_id} not found"
-            )
-        return model
+    def get(self, model_id: int) -> ModelResponse:
+        return self._with_status([self._find(model_id)])[0]
 
-    def list_models(self) -> List[Model]:
-        return self.db.query(Model).all()
+    def list_all(self, limit: int, offset: int) -> list[ModelResponse]:
+        query = select(Model).order_by(Model.id).limit(limit).offset(offset)
+        return self._with_status([*self.db.scalars(query)])
 
-    def delete_model(self, model_id: int) -> None:
-        model = self.get_model(model_id)
+    def delete(self, model_id: int) -> None:
+        lock_configuration(self.db)
+        model = self._find(model_id)
+        refuse_if_in_use(self.db, "model", model.name, Pipeline.model_id == model_id)
+        self.db.execute(
+            update(Pipeline)
+            .where(Pipeline.model_id == model_id)
+            .values(model_id=None, missing_model=model.name)
+        )
         self.db.delete(model)
         self.db.commit()
 
-    def list_triton_models(self) -> List[str]:
-        try:
-            return self.triton_client.list_models()
-        except Exception as e:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=f"Failed to list Triton models: {str(e)}"
+    def _find(self, model_id: int) -> Model:
+        model = self.db.get(Model, model_id)
+        if model is None:
+            raise NotFound("model_not_found", f"Model {model_id} does not exist.")
+        return model
+
+    def _with_status(self, models: list[Model]) -> list[ModelResponse]:
+        # Ask once whether Triton is up, or every model would wait for its own timeout.
+        live = bool(models) and self.triton.is_live()
+        return [
+            _response(
+                model,
+                self.triton.model_status(model.triton_model_name, model.triton_model_version)
+                if live
+                else ModelStatus.ERROR,
             )
+            for model in models
+        ]
+
+
+def _response(model: Model, status: ModelStatus) -> ModelResponse:
+    columns = {column.key: getattr(model, column.key) for column in Model.__table__.columns}
+    return ModelResponse(**columns, status=status)

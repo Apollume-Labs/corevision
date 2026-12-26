@@ -1,0 +1,95 @@
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.engine import Engine
+
+from app.models.model import ModelStatus
+from app.models.pipeline import PipelineState
+from tests.fakes import FakeTriton
+from tests.helpers import API, add_model, add_pipeline, error_code, set_state
+
+URL = f"{API}/models"
+
+
+def test_status_follows_triton(client: TestClient, triton: FakeTriton) -> None:
+    model = add_model(client)
+    assert model["status"] == "available"
+    triton.models = {}
+    assert client.get(URL).json()[0]["status"] == "missing"
+    triton.models = {("detector", "1"): ModelStatus.ERROR}
+    assert client.get(f"{URL}/{model['id']}").json()["status"] == "error"
+    triton.up = False
+    response = client.get(URL)
+    assert response.status_code == 200
+    assert response.json()[0]["status"] == "error"
+
+
+def test_registering_needs_the_model_in_triton(client: TestClient, triton: FakeTriton) -> None:
+    unknown = client.post(URL, json={"name": "x", "triton_model_name": "nope"})
+    assert error_code(unknown, 404) == "triton_model_not_found"
+    triton.up = False
+    down = client.post(URL, json={"name": "x", "triton_model_name": "detector"})
+    assert error_code(down, 503) == "triton_unavailable"
+    assert client.get(URL).json() == []
+
+
+def test_names_in_triton(client: TestClient, triton: FakeTriton) -> None:
+    assert client.get(f"{URL}/triton").json() == ["detector"]
+    triton.up = False
+    assert error_code(client.get(f"{URL}/triton"), 503) == "triton_unavailable"
+
+
+def test_names_are_unique(client: TestClient) -> None:
+    add_model(client, "a")
+    again = client.post(URL, json={"name": "a", "triton_model_name": "detector"})
+    assert error_code(again, 409) == "name_taken"
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"task": "classifier"},
+        {"input_shape": "640"},
+        {"input_shape": "0x640"},
+        {"input_shape": "640x640x3"},
+        {"triton_model_name": "../secret"},
+        {"triton_model_version": "one"},
+        {"triton_model_version": "0"},
+        {"labels_file": "/etc/passwd"},
+        {"labels_file": "../labels.txt"},
+        {"name": ""},
+        {"unknown": 1},
+    ],
+)
+def test_bad_fields(client: TestClient, fields: dict[str, Any]) -> None:
+    body = {"name": "a", "triton_model_name": "detector", **fields}
+    assert error_code(client.post(URL, json=body), 422) == "validation_error"
+
+
+def test_good_fields(client: TestClient) -> None:
+    body = {
+        "name": "a",
+        "triton_model_name": "detector",
+        "input_shape": "640x480",
+        "labels_file": "coco/labels.txt",
+        "parser_type": "yolo",
+    }
+    assert body.items() <= client.post(URL, json=body).json().items()
+
+
+def test_delete_rules(client: TestClient, engine: Engine) -> None:
+    pipeline = add_pipeline(client)
+    path = f"{URL}/{pipeline['model_id']}"
+    set_state(engine, pipeline["id"], PipelineState.STARTING)
+    refused = client.delete(path)
+    assert error_code(refused, 409) == "model_in_use"
+    assert "Entrance" in refused.json()["error"]["message"]
+    set_state(engine, pipeline["id"], PipelineState.ERROR)
+    assert client.delete(path).status_code == 204
+    after = client.get(f"{API}/pipelines/{pipeline['id']}").json()
+    assert after["model_id"] is None
+    assert after["missing"] == ["model 'Entrance model'"]
+    start = client.post(f"{API}/pipelines/{pipeline['id']}/start")
+    assert error_code(start, 409) == "pipeline_incomplete"
+    assert "model 'Entrance model'" in start.json()["error"]["message"]

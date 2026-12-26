@@ -1,0 +1,49 @@
+from typing import Any
+
+from fastapi.testclient import TestClient
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
+
+from app.models.pipeline import PipelineState
+from app.services.pipeline_state import transition
+
+API = "/api/v1"
+
+
+def add_camera(client: TestClient, name: str = "Gate", **fields: Any) -> dict[str, Any]:
+    body = {"name": name, "rtsp_url": "rtsp://192.168.1.10/live", **fields}
+    response = client.post(f"{API}/cameras", json=body)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def add_model(client: TestClient, name: str = "People") -> dict[str, Any]:
+    response = client.post(f"{API}/models", json={"name": name, "triton_model_name": "detector"})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def add_pipeline(client: TestClient, name: str = "Entrance", **fields: Any) -> dict[str, Any]:
+    if "camera_ids" not in fields:
+        fields["camera_ids"] = [add_camera(client, f"{name} camera")["id"]]
+    if "model_id" not in fields:
+        fields["model_id"] = add_model(client, f"{name} model")["id"]
+    response = client.post(f"{API}/pipelines", json={"name": name, **fields})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def set_state(engine: Engine, pipeline_id: int, state: PipelineState) -> None:
+    """What the runtime will report, or a state left by an earlier run."""
+    with Session(engine) as db:
+        assert transition(db, pipeline_id, state)
+        db.commit()
+
+
+def error_code(response: Any, status: int) -> str:
+    assert response.status_code == status, response.text
+    body = response.json()
+    assert set(body) == {"error", "request_id"}
+    assert set(body["error"]) == {"code", "message", "details"}
+    assert body["request_id"] == response.headers["X-Request-ID"]
+    return str(body["error"]["code"])
