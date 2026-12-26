@@ -3,7 +3,8 @@ from fastapi import APIRouter
 from app.api.deps import Pipelines
 from app.models.pipeline import Pipeline
 from app.schemas.common import Limit, Offset, PathId
-from app.schemas.pipeline import PipelineCreate, PipelineResponse, PipelineUpdate
+from app.schemas.pipeline import PipelineCreate, PipelineMetrics, PipelineResponse, PipelineUpdate
+from app.schemas.runtime import DetectionEvent
 
 router = APIRouter(prefix="/api/v1/pipelines", tags=["pipelines"])
 
@@ -37,7 +38,7 @@ def delete_pipeline(pipeline_id: PathId, pipelines: Pipelines) -> None:
 
 @router.post("/{pipeline_id}/start", response_model=PipelineResponse)
 def start_pipeline(pipeline_id: PathId, pipelines: Pipelines) -> Pipeline:
-    """Returns with state STARTING. 503 when no video runtime is installed."""
+    """Returns with state STARTING. 503 when the video runtime cannot be reached."""
     return pipelines.start(pipeline_id)
 
 
@@ -50,3 +51,14 @@ def stop_pipeline(pipeline_id: PathId, pipelines: Pipelines) -> Pipeline:
 def restart_pipeline(pipeline_id: PathId, pipelines: Pipelines) -> Pipeline:
     """Stop if active, then start with the same settings."""
     return pipelines.restart(pipeline_id)
+
+
+@router.get("/{pipeline_id}/detections/latest")
+def latest_detections(pipeline_id: PathId, pipelines: Pipelines) -> list[DetectionEvent]:
+    """The last event of each camera in the latest run. Live: /ws/pipelines/{pipeline_id}/events"""
+    return pipelines.latest_events(pipeline_id)
+
+
+@router.get("/{pipeline_id}/metrics")
+def pipeline_metrics(pipeline_id: PathId, pipelines: Pipelines) -> PipelineMetrics:
+    return pipelines.metrics(pipeline_id)

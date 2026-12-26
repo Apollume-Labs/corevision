@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from sqlalchemy.engine import make_url
 
 from app import __version__
-from app.api import health, internal
+from app.api import events, health, internal, metrics
 from app.api.deps import Services
 from app.api.errors import ErrorResponse, add_error_handlers
 from app.api.middleware import RequestContextMiddleware
@@ -72,9 +72,11 @@ def create_app(
     # The routers hold their full prefix, so that the log can show it.
     for router in (
         health.router,
+        metrics.router,
         cameras.router,
         models.router,
         pipelines.router,
+        events.router,
         internal.router,
     ):
         app.include_router(router)
