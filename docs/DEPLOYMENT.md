@@ -1,0 +1,66 @@
+# Deployment
+
+## The video runtime
+
+> The supervisor is covered by unit tests, and a prototype of the video part has run on a real GPU. The
+> services below have not been run together yet.
+
+It needs a 64-bit x86 computer with an NVIDIA GPU, a current driver, and Docker with access to the GPU:
+Docker Desktop on Windows, or the NVIDIA Container Toolkit on Linux. It was developed on Windows 11
+with an RTX 3060; native Linux has not been tried. The images contain
+[software under NVIDIA's own terms](THIRD_PARTY.md) and are large downloads.
+
+```
+docker compose -f compose.assets.yml run --rm model
+docker compose --profile gpu up --build -d
+```
+
+To try it without a camera, add the sample clip and the demo camera:
+
+```
+docker compose -f compose.assets.yml run --rm clip
+docker compose --profile gpu --profile demo up --build -d
+```
+
+and use `rtsp://demo-camera:8554/cam-1`, up to `cam-8`, as camera addresses.
+
+| Service | Profile | Published on 127.0.0.1 |
+|---|---|---|
+| `runtime` | `gpu` | 8601-8620, `rtsp://127.0.0.1:<port>/live`, one port per pipeline |
+| `media` | `gpu` | 8889 WebRTC, 8189 its video, 8888 HLS |
+| `triton` | `gpu` | 8001 gRPC, 8002 HTTP |
+| `demo-camera` | `demo` | nothing |
+
+Open `http://127.0.0.1:8889/live/8601/` in a browser to watch the pipeline with output port 8601.
+
+- The runtime's own API on port 8080 has no login. **Do not publish it.** The backend reaches it inside
+  the Compose network.
+- Previews have no login either. Everyone who reaches the ports sees the cameras.
+- Web pages other than `http://localhost:8000` and `http://127.0.0.1:8000` cannot read previews. Set
+  `PREVIEW_ORIGINS` in `.env` to a comma-separated list to change that.
+- Port 8189 must have the same number inside and outside the container, because the browser is told
+  the inside one.
+- Logs are JSON, one object per line: `docker compose logs runtime`. What a video process prints is in
+  there with its `pipeline_id` and `run_id`, without camera passwords, at most 200 lines per run and
+  the last 20 when it fails.
+- When the runtime restarts, all its pipelines end and have to be started again.
+
+### Check it
+
+```
+docker compose --profile gpu --profile demo up --build -d
+docker compose exec runtime python3 smoke.py
+```
+
+This runs two pipelines on the real GPU, beside the backend's own, and checks detections, previews, a
+missing camera, a killed process, an unknown model, replacement, stop, and that no password gets into
+logs. It needs the model, the clip, and ports 8619 and 8620 free.
+
+The unit tests need no GPU:
+
+```
+python -m venv runtime/.venv
+```
+
+Install the versions listed in `runtime/pyproject.toml` into it, and run `sh runtime/check.sh` with
+that environment active.

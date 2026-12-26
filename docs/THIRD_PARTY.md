@@ -22,17 +22,37 @@ The image is based on Debian, whose packages have their own licences.
 
 ## Services that Compose downloads
 
-Triton is only downloaded when you ask for it with `--profile gpu`.
+PostgreSQL is always used. `demo-camera` comes with `--profile demo`, the others with `--profile gpu`.
 
 | Service | Licence |
 |---|---|
 | PostgreSQL | PostgreSQL License |
 | NVIDIA Triton Inference Server | BSD-3-Clause. **Its container image also holds NVIDIA software, such as CUDA, under NVIDIA's own terms, which are not open source.** |
+| NVIDIA DeepStream 9.1, the base of the `runtime` image | **NVIDIA's own licence, not open source. NVIDIA GPUs only. Not for uses where a failure could cause injury or death. Speed figures may not be published (section 4(g)).** The image also holds GStreamer (LGPL-2.1-or-later), FastAPI and pydantic (MIT), and Ubuntu packages |
+| uvicorn, click, h11, PyGObject, added to the `runtime` image | BSD-3-Clause, BSD-3-Clause, MIT, LGPL-2.1-or-later |
+| MediaMTX, service `media` | MIT |
+| MediaMTX with FFmpeg, service `demo-camera` and the clip script | MIT, and **GPL for its FFmpeg**. Only for the demo, not needed by the product |
 
-Nightglass does not redistribute these images. The API works without Triton, but models can only be
-registered and used with it.
+Nightglass does not redistribute these images. The `runtime` image is built on your computer and
+contains NVIDIA software: do not push it to a registry. The API works without the `gpu` profile, but
+models can only be registered and pipelines only started with it.
 
 ## Models
 
 No model is included. Each has its own licence, and some popular detectors are AGPL-3.0: check
 before you use one.
+
+`scripts/prepare_model.py` downloads **YOLOX-S** by Megvii Inc., Apache-2.0, from the
+[YOLOX releases](https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0) and changes the
+file: free batch size, unused values removed. The weights have no licence of their own and are treated
+as Apache-2.0. They were trained on COCO, whose images have their own terms. The script uses onnx
+(Apache-2.0), onnxruntime (MIT) and numpy (BSD-3-Clause) in a container.
+
+`runtime/labels/coco80.txt` holds the 80 class names of COCO.
+
+## Sample clip
+
+No video is included. `scripts/prepare_clip.sh` downloads
+["Traffic on Slovenska street"](https://commons.wikimedia.org/wiki/File:Traffic_on_Slovenska_street.webm)
+by Sounds of Changes, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Changes: resized to
+1280x720, 25 frames per second, sound removed. Credit the author when you show it.
