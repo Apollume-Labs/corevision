@@ -151,6 +151,7 @@ input[type="range"]:focus-visible { outline-offset: -4px; border-radius: 22px; }
 .page-head > :first-child { flex: 1 1 auto; min-width: 0; }
 .lead { color: var(--quiet); max-width: 65ch; margin-bottom: 20px; text-wrap: pretty; }
 h1 + .lead { margin-top: 8px; }
+.start h1 { margin-bottom: 16px; }
 .back { margin-bottom: 8px; }
 .quiet { color: var(--quiet); overflow-wrap: anywhere; }
 .reason { color: var(--problem); overflow-wrap: anywhere; }

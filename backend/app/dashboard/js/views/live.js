@@ -54,7 +54,7 @@ export default function live(root, page) {
     ),
   );
   const firstTitle = h("h1", { tabindex: "-1" }, "Live");
-  const start = h("div", {}, firstTitle, other);
+  const start = h("div", { class: "start" }, firstTitle, other);
   root.append(start, layout);
 
   const controls = pipelineControls({ changed: (p) => put("pipelines", p), redraw: update });
@@ -172,13 +172,13 @@ export default function live(root, page) {
     setText(title, camera?.name ?? pipeline.name);
     page.title(camera ? `${camera.name}, live` : "Live");
 
-    rebuildMessage([view, out && isCurrent() && camera, controls.busy.get(pipeline.id)], () => {
+    rebuildMessage([view, pipeline.state, out && isCurrent() && camera, controls.busy.get(pipeline.id)], () => {
       const help = out && isCurrent() && pipeline.state === "RUNNING" ? cameraHelp(camera.status === "offline" ? camera.status_reason : "no video received") : null;
       return [
         h("p", { class: "screen-title" }, view.title),
         help && [h("p", {}, help.wrong), h("p", {}, help.check), h("p", {}, "Nightglass keeps trying.")],
         view.text && h("p", {}, view.text),
-        !ACTIVE.has(pipeline.state) && controls.main(pipeline, "primary"),
+        pipeline.state !== "RUNNING" && controls.main(pipeline, "primary"),
       ];
     });
     const label = view.picture ? { tone: "ok", label: "Live" } : pipeline.state === "RUNNING" ? { tone: !isCurrent() ? "idle" : out ? "bad" : "busy", label: view.title } : controls.status(pipeline);
