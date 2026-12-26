@@ -1,5 +1,4 @@
 import logging
-from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy import select
@@ -21,7 +20,7 @@ from app.models.camera import Camera
 from app.models.model import Model
 from app.models.pipeline import Pipeline, PipelineCamera, PipelineState
 from app.schemas.pipeline import PipelineCreate, PipelineUpdate
-from app.services.pipeline_state import ACTIVE_STATES, transition
+from app.services.pipeline_state import ACTIVE_STATES, begin_run, report_failure, transition
 
 logger = logging.getLogger(__name__)
 
@@ -71,26 +70,40 @@ class PipelineService:
         pipeline = self.get(pipeline_id)
         if pipeline.state not in ACTIVE_STATES:
             _refuse_if_incomplete(pipeline)
-        self._move(pipeline, PipelineState.STARTING, "started")
+        run_id = begin_run(self.db, pipeline_id)
+        if run_id is None:
+            raise _invalid_state(pipeline, "started")
         spec = _spec(pipeline)
         self.db.commit()
 
-        self._call_runtime(pipeline_id, lambda: self.runtime.start(spec))
-        logger.info("Pipeline is starting", extra={"pipeline_id": pipeline_id})
+        log = {"pipeline_id": pipeline_id, "run_id": run_id}
+        try:
+            self.runtime.start(spec)
+        except Exception as error:
+            failed = report_failure(self.db, pipeline_id, run_id, _message(error))
+            self.db.commit()
+            logger.warning("Pipeline did not start: %s", _message(error), extra=log)
+            if failed or not isinstance(error, RuntimeUnavailable | RuntimeFailed):
+                raise _api_error(error) from error
+            # Otherwise this run was stopped while it was launching: that is why it failed.
+        else:
+            logger.info("Pipeline is starting", extra=log)
+            if not self._is_wanted(pipeline_id, run_id):
+                # The stop may have come before there was anything to stop.
+                self._stop_run(pipeline_id, run_id)
         self.db.expire_all()
-        now = self.db.scalar(select(Pipeline.state).where(Pipeline.id == pipeline_id))
-        if now in (None, PipelineState.STOPPING, PipelineState.STOPPED):
-            # Stopped or deleted while it was launching: that stop may have come too early.
-            self._call_runtime(pipeline_id, lambda: self.runtime.stop(pipeline_id))
         return self.get(pipeline_id)
 
     def stop(self, pipeline_id: int) -> Pipeline:
-        self._move(self.get(pipeline_id), PipelineState.STOPPING, "stopped")
+        pipeline = self.get(pipeline_id)
+        run_id = pipeline.run_id
+        if not transition(self.db, pipeline_id, run_id, PipelineState.STOPPING):
+            raise _invalid_state(pipeline, "stopped")
         self.db.commit()
-        self._call_runtime(pipeline_id, lambda: self.runtime.stop(pipeline_id))
-        transition(self.db, pipeline_id, PipelineState.STOPPED)
+        self._stop_run(pipeline_id, run_id)
+        transition(self.db, pipeline_id, run_id, PipelineState.STOPPED)
         self.db.commit()
-        logger.info("Pipeline stopped", extra={"pipeline_id": pipeline_id})
+        logger.info("Pipeline stopped", extra={"pipeline_id": pipeline_id, "run_id": run_id})
         return self.get(pipeline_id)
 
     def restart(self, pipeline_id: int) -> Pipeline:
@@ -98,29 +111,30 @@ class PipelineService:
             self.stop(pipeline_id)
         return self.start(pipeline_id)
 
-    def _move(self, pipeline: Pipeline, target: PipelineState, verb: str) -> None:
-        if not transition(self.db, pipeline.id, target):
-            raise Conflict(
-                "invalid_state",
-                f"Pipeline '{pipeline.name}' is {pipeline.state} and cannot be {verb} now.",
-                state=pipeline.state,
-            )
+    def _is_wanted(self, pipeline_id: int, run_id: int) -> bool:
+        now = self.db.execute(
+            select(Pipeline.run_id, Pipeline.state).where(Pipeline.id == pipeline_id)
+        ).one_or_none()
+        self.db.commit()
+        return (
+            now is not None
+            and now.run_id == run_id
+            and now.state not in (PipelineState.STOPPING, PipelineState.STOPPED)
+        )
 
-    def _call_runtime(self, pipeline_id: int, call: Callable[[], None]) -> None:
-        """Whatever goes wrong, the pipeline ends in ERROR with a reason."""
+    def _stop_run(self, pipeline_id: int, run_id: int) -> None:
         try:
-            call()
+            self.runtime.stop(pipeline_id, run_id)
         except Exception as error:
-            known = isinstance(error, RuntimeUnavailable | RuntimeFailed)
-            message = mask_credentials(str(error)) if known else "Unexpected error, see the log."
-            transition(self.db, pipeline_id, PipelineState.ERROR, error=message)
+            message = _message(error)
+            transition(self.db, pipeline_id, run_id, PipelineState.ERROR, error=message)
             self.db.commit()
-            logger.warning("Pipeline failed: %s", message, extra={"pipeline_id": pipeline_id})
-            if isinstance(error, RuntimeUnavailable):
-                raise Unavailable("runtime_unavailable", message) from error
-            if isinstance(error, RuntimeFailed):
-                raise BadGateway("runtime_failed", message) from error
-            raise
+            logger.warning(
+                "Pipeline did not stop: %s",
+                message,
+                extra={"pipeline_id": pipeline_id, "run_id": run_id},
+            )
+            raise _api_error(error) from error
 
     def _apply(self, pipeline: Pipeline, values: dict[str, Any]) -> None:
         """Set the given fields. The configuration lock must be held."""
@@ -184,6 +198,29 @@ class PipelineService:
             raise Conflict("name_taken", f"A pipeline named '{name}' already exists.") from None
 
 
+def _message(error: Exception) -> str:
+    """For users: only the messages of known errors."""
+    if isinstance(error, RuntimeUnavailable | RuntimeFailed):
+        return mask_credentials(str(error))
+    return "Unexpected error, see the log."
+
+
+def _api_error(error: Exception) -> Exception:
+    if isinstance(error, RuntimeUnavailable):
+        return Unavailable("runtime_unavailable", _message(error))
+    if isinstance(error, RuntimeFailed):
+        return BadGateway("runtime_failed", _message(error))
+    return error
+
+
+def _invalid_state(pipeline: Pipeline, verb: str) -> Conflict:
+    return Conflict(
+        "invalid_state",
+        f"Pipeline '{pipeline.name}' is {pipeline.state} and cannot be {verb} now.",
+        state=pipeline.state,
+    )
+
+
 def _refuse_if_active(pipeline: Pipeline) -> None:
     if pipeline.state in ACTIVE_STATES:
         raise Conflict(
@@ -214,6 +251,7 @@ def _spec(pipeline: Pipeline) -> PipelineSpec:
     assert model is not None  # noqa: S101 - _refuse_if_incomplete checked it
     return PipelineSpec(
         pipeline_id=pipeline.id,
+        run_id=pipeline.run_id,
         name=pipeline.name,
         cameras=tuple(CameraSource(c.id, c.name, c.rtsp_url) for c in pipeline.cameras),
         triton_model_name=model.triton_model_name,

@@ -68,6 +68,8 @@ class Pipeline(Base):
     state: Mapped[PipelineState] = mapped_column(
         Enum(PipelineState, name="pipelinestate"), default=PipelineState.CREATED
     )
+    # Counts the starts, so that news about an earlier run is not taken for the current one.
+    run_id: Mapped[int] = mapped_column(default=0, server_default="0")
     last_error: Mapped[str | None]
 
     container_id: Mapped[str | None]

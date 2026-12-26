@@ -1,13 +1,15 @@
 from typing import Any
 
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from app.models.pipeline import PipelineState
-from app.services.pipeline_state import transition
+from app.models.pipeline import Pipeline, PipelineState
+from app.services.pipeline_state import begin_run, transition
 
 API = "/api/v1"
+BASE_URL = "http://localhost"
 
 
 def add_camera(client: TestClient, name: str = "Gate", **fields: Any) -> dict[str, Any]:
@@ -34,9 +36,13 @@ def add_pipeline(client: TestClient, name: str = "Entrance", **fields: Any) -> d
 
 
 def set_state(engine: Engine, pipeline_id: int, state: PipelineState) -> None:
-    """What the runtime will report, or a state left by an earlier run."""
+    """What the runtime reports about the current run, or a state left by an earlier one."""
     with Session(engine) as db:
-        assert transition(db, pipeline_id, state)
+        if state is PipelineState.STARTING:
+            assert begin_run(db, pipeline_id)
+        else:
+            run_id = db.scalars(select(Pipeline.run_id).where(Pipeline.id == pipeline_id)).one()
+            assert transition(db, pipeline_id, run_id, state)
         db.commit()
 
 

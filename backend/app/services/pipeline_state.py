@@ -1,10 +1,10 @@
-"""The states of a pipeline, the only function that changes them, and what an active one blocks."""
+"""The states of a pipeline, the only functions that change them, and what an active one blocks."""
 
+from collections.abc import Set
 from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select, update
-from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from app.core.errors import Conflict
@@ -26,33 +26,72 @@ TRANSITIONS: dict[PipelineState, frozenset[PipelineState]] = {
 }
 
 
-def transition(
-    db: Session, pipeline_id: int, target: PipelineState, *, error: str | None = None
-) -> bool:
-    """Move a pipeline to `target`, or return False if its current state does not allow that.
+def begin_run(db: Session, pipeline_id: int) -> int | None:
+    """Move a pipeline to STARTING and number the new run. None if its state does not allow that.
 
     The state is tested and changed by one UPDATE, so of two simultaneous callers one wins.
     The caller commits.
     """
+    run_id = db.scalar(
+        update(Pipeline)
+        .where(Pipeline.id == pipeline_id, Pipeline.state.in_(TRANSITIONS[S.STARTING]))
+        .values(
+            state=S.STARTING,
+            run_id=Pipeline.run_id + 1,
+            last_error=None,
+            started_at=None,
+            stopped_at=None,
+        )
+        .returning(Pipeline.run_id)
+        .execution_options(synchronize_session=False)
+    )
+    db.expire_all()
+    return run_id
+
+
+def transition(
+    db: Session,
+    pipeline_id: int,
+    run_id: int,
+    target: PipelineState,
+    *,
+    error: str | None = None,
+    sources: Set[PipelineState] | None = None,
+) -> bool:
+    """Move one run to `target`. False if that run is over or its state does not allow it.
+
+    `sources` narrows the states to start from. The caller commits. To start, use `begin_run`.
+    """
+    if target is S.STARTING:
+        raise ValueError("begin_run starts a pipeline")
     values: dict[str, Any] = {"state": target}
     now = datetime.now(UTC)
-    if target is S.STARTING:
-        values |= {"last_error": None, "started_at": None, "stopped_at": None}
-    elif target is S.RUNNING:
+    if target is S.RUNNING:
         values["started_at"] = now
     elif target is S.STOPPED:
         values["stopped_at"] = now
     elif target is S.ERROR:
         values |= {"last_error": mask_credentials(error or "Unknown error"), "stopped_at": now}
-    result = db.execute(
+    changed = db.scalar(
         update(Pipeline)
-        .where(Pipeline.id == pipeline_id, Pipeline.state.in_(TRANSITIONS[target]))
+        .where(
+            Pipeline.id == pipeline_id,
+            Pipeline.run_id == run_id,
+            Pipeline.state.in_(TRANSITIONS[target] & (sources or TRANSITIONS[target])),
+        )
         .values(**values)
+        .returning(Pipeline.id)
         .execution_options(synchronize_session=False)
     )
     db.expire_all()
-    assert isinstance(result, CursorResult)  # noqa: S101
-    return result.rowcount == 1
+    return changed is not None
+
+
+def report_failure(db: Session, pipeline_id: int, run_id: int, error: str) -> bool:
+    """A run broke by itself. Ignored once it is being stopped: its end is then expected."""
+    return transition(
+        db, pipeline_id, run_id, S.ERROR, error=error, sources={S.STARTING, S.RUNNING}
+    )
 
 
 def refuse_if_in_use(db: Session, kind: str, name: str, uses_it: Any) -> None:

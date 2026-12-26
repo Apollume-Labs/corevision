@@ -16,6 +16,7 @@ class PipelineSpec:
     """Everything the runtime needs to run one pipeline."""
 
     pipeline_id: int
+    run_id: int  # counts the starts of this pipeline
     name: str
     cameras: tuple[CameraSource, ...]
     triton_model_name: str
@@ -43,18 +44,20 @@ class RuntimeFailed(Exception):
 class RuntimeClient(Protocol):
     """Raises RuntimeUnavailable or RuntimeFailed, and then leaves nothing running.
 
-    Calls for the same pipeline can overlap: implementations put them in order.
+    Every start is a new run with its own number, and a stop concerns only the run it names. Calls
+    for one pipeline can overlap: a new run can start while an older one is still being launched.
     """
 
     def start(self, spec: PipelineSpec) -> None:
         """Launch the pipeline and return without waiting for video.
 
         The pipeline stays STARTING. Once a first frame has been processed, or on a later
-        failure, the runtime side reports it with `pipeline_state.transition`.
+        failure, the runtime side reports it with `transition` or `report_failure` from
+        app.services.pipeline_state, with the same `run_id`.
         """
 
-    def stop(self, pipeline_id: int) -> None:
-        """Return once nothing of the pipeline is left running. Fine if nothing was."""
+    def stop(self, pipeline_id: int, run_id: int) -> None:
+        """Return once nothing of this run is left running. Fine if nothing was."""
 
 
 class NoRuntime:
@@ -63,5 +66,5 @@ class NoRuntime:
     def start(self, spec: PipelineSpec) -> None:
         raise RuntimeUnavailable("No video runtime is installed, so pipelines cannot run yet.")
 
-    def stop(self, pipeline_id: int) -> None:
+    def stop(self, pipeline_id: int, run_id: int) -> None:
         raise RuntimeUnavailable("No video runtime is installed.")

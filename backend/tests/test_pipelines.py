@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from threading import Barrier
 from typing import Any
 
@@ -11,9 +12,9 @@ from app.core.config import Settings
 from app.infrastructure.runtime_client import RuntimeFailed
 from app.main import create_app
 from app.models.pipeline import PipelineState
-from app.services.pipeline_state import ACTIVE_STATES, TRANSITIONS, transition
+from app.services.pipeline_state import ACTIVE_STATES, TRANSITIONS, report_failure, transition
 from tests.fakes import FakeRuntime
-from tests.helpers import API, add_camera, add_model, add_pipeline, error_code, set_state
+from tests.helpers import API, BASE_URL, add_camera, add_model, add_pipeline, error_code, set_state
 
 URL = f"{API}/pipelines"
 S = PipelineState
@@ -154,7 +155,7 @@ def test_full_port_range(client: TestClient, settings: Settings) -> None:
     small = settings.model_copy(update={"output_rtsp_port_max": settings.output_rtsp_port_min})
     first = add_pipeline(client, "a")
     body = {"name": "b", "camera_ids": first["camera_ids"], "model_id": first["model_id"]}
-    with TestClient(create_app(small)) as limited:
+    with TestClient(create_app(small), base_url=BASE_URL) as limited:
         assert error_code(limited.post(URL, json=body), 409) == "no_free_port"
 
 
@@ -196,7 +197,9 @@ def test_restart(client: TestClient, engine: Engine, runtime: FakeRuntime) -> No
     set_state(engine, pipeline_id, S.RUNNING)
     assert client.post(f"{path}/restart").json()["state"] == "STARTING"
     assert runtime.stopped == [pipeline_id]
-    assert runtime.started[0] == runtime.started[1]
+    first, second = runtime.started
+    assert replace(first, run_id=second.run_id) == second
+    assert runtime.stopped_runs == [first.run_id] != [second.run_id]
     set_state(engine, pipeline_id, S.STOPPING)
     assert error_code(client.post(f"{path}/restart"), 409) == "invalid_state"
     set_state(engine, pipeline_id, S.STOPPED)
@@ -206,7 +209,7 @@ def test_restart(client: TestClient, engine: Engine, runtime: FakeRuntime) -> No
 
 def test_without_a_runtime_start_fails_honestly(client: TestClient, settings: Settings) -> None:
     pipeline_id = add_pipeline(client)["id"]
-    with TestClient(create_app(settings)) as real:
+    with TestClient(create_app(settings), base_url=BASE_URL) as real:
         response = real.post(f"{URL}/{pipeline_id}/start")
     assert error_code(response, 503) == "runtime_unavailable"
     after = client.get(f"{URL}/{pipeline_id}").json()
@@ -301,8 +304,10 @@ def test_transition_table(client: TestClient, engine: Engine) -> None:
     }
     pipeline_id = add_pipeline(client)["id"]
     with Session(engine) as db:
-        assert not transition(db, pipeline_id, S.RUNNING)
-        assert transition(db, pipeline_id, S.ERROR, error="lost rtsp://u:S3cretX@h/x")
+        assert not transition(db, pipeline_id, 0, S.RUNNING)
+        assert not transition(db, pipeline_id, 1, S.ERROR)
+        assert not report_failure(db, pipeline_id, 0, "only a started run can fail")
+        assert transition(db, pipeline_id, 0, S.ERROR, error="lost rtsp://u:S3cretX@h/x")
         db.commit()
     assert client.get(f"{URL}/{pipeline_id}").json()["last_error"] == "lost rtsp://u:***@h/x"
 
@@ -336,3 +341,45 @@ def test_start_against_a_conflicting_change(client: TestClient, target: str, _ro
         assert change.status_code in (200, 409)
     else:
         assert (start.status_code, change.status_code // 100) in {(200, 4), (409, 2), (404, 2)}
+
+
+@pytest.mark.parametrize("fails", [True, False])
+def test_a_late_first_run_does_not_touch_the_second(
+    client: TestClient, engine: Engine, runtime: FakeRuntime, fails: bool
+) -> None:
+    pipeline = add_pipeline(client)
+    path = f"{URL}/{pipeline['id']}"
+    launch = runtime.start
+
+    def slow_first_start(spec: Any) -> None:
+        launch(spec)
+        if len(runtime.started) > 1:
+            return
+        assert client.post(f"{path}/stop").json()["state"] == "STOPPED"
+        assert client.post(f"{path}/start").json()["state"] == "STARTING"
+        set_state(engine, pipeline["id"], S.RUNNING)
+        if fails:
+            raise RuntimeFailed("the first run was interrupted")
+
+    runtime.start = slow_first_start  # type: ignore[method-assign]
+    client.post(f"{path}/start")
+    after = client.get(path).json()
+    assert (after["state"], after["last_error"]) == ("RUNNING", None)
+    first, second = (spec.run_id for spec in runtime.started)
+    assert first != second
+    assert second not in runtime.stopped_runs
+    camera = f"{API}/cameras/{pipeline['camera_ids'][0]}"
+    assert error_code(client.delete(camera), 409) == "camera_in_use"
+
+
+def test_stop_during_launch_is_not_a_failure(client: TestClient, runtime: FakeRuntime) -> None:
+    path = f"{URL}/{add_pipeline(client)['id']}"
+
+    def interrupted_start(_: Any) -> None:
+        assert client.post(f"{path}/stop").json()["state"] == "STOPPED"
+        raise RuntimeFailed("interrupted by stop")
+
+    runtime.start = interrupted_start  # type: ignore[method-assign]
+    response = client.post(f"{path}/start")
+    assert (response.status_code, response.json()["state"]) == (200, "STOPPED")
+    assert client.get(path).json()["last_error"] is None

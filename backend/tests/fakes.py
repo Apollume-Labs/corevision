@@ -1,5 +1,7 @@
 """Stand-ins for the three things outside the API: cameras, Triton and the video runtime."""
 
+from collections.abc import Callable
+
 from app.core.errors import Unavailable
 from app.infrastructure.camera_checker import CheckResult
 from app.infrastructure.runtime_client import PipelineSpec
@@ -14,15 +16,19 @@ class FakeChecker:
     def __init__(self) -> None:
         self.result = ONLINE
         self.checked: list[str] = []
+        self.before_answer: Callable[[str], object] = lambda _: None
 
     def check(self, url: str) -> CheckResult:
         self.checked.append(url)
+        self.before_answer(url)
         return self.result
 
 
 class FakeTriton:
     def __init__(self) -> None:
         self.up = True
+        self.calls = 0
+        self.before_answer: Callable[[], object] = lambda: None
         self.models = {("detector", "1"): ModelStatus.AVAILABLE}
 
     def is_live(self) -> bool:
@@ -33,20 +39,18 @@ class FakeTriton:
             raise Unavailable("triton_unavailable", "Triton is not reachable.")
         return {"server_name": "triton", "server_version": "0"}
 
-    def model_names(self) -> list[str]:
+    def model_statuses(self) -> dict[tuple[str, str], ModelStatus]:
+        self.calls += 1
+        self.before_answer()
         self.server_info()
-        return [name for name, _ in self.models]
-
-    def model_status(self, name: str, version: str) -> ModelStatus:
-        if not self.up:
-            return ModelStatus.ERROR
-        return self.models.get((name, version), ModelStatus.MISSING)
+        return self.models
 
 
 class FakeRuntime:
     def __init__(self) -> None:
         self.started: list[PipelineSpec] = []
         self.stopped: list[int] = []
+        self.stopped_runs: list[int] = []
         self.error: Exception | None = None
 
     def start(self, spec: PipelineSpec) -> None:
@@ -54,7 +58,8 @@ class FakeRuntime:
         if self.error:
             raise self.error
 
-    def stop(self, pipeline_id: int) -> None:
+    def stop(self, pipeline_id: int, run_id: int) -> None:
         self.stopped.append(pipeline_id)
+        self.stopped_runs.append(run_id)
         if self.error:
             raise self.error

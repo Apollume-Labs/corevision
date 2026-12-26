@@ -11,7 +11,7 @@ from app.core.redact import mask_credentials
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
 
 # Attributes passed with `extra=` that belong in the output.
-_EXTRA = ("pipeline_id", "method", "path", "status", "duration_ms")
+_EXTRA = ("pipeline_id", "run_id", "method", "path", "status", "duration_ms")
 
 
 class JsonFormatter(logging.Formatter):
