@@ -45,7 +45,10 @@ def error_response(
 
 
 def _field_name(part: str | int) -> str:
-    """Names of unknown fields come from the request, and can be anything."""
+    """Names of unknown fields come from the request, and can be anything.
+
+    One that looks like a name is repeated, because that is how a typing error is found.
+    """
     plain = isinstance(part, int) or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", part)
     return str(part) if plain else "(unknown)"
 

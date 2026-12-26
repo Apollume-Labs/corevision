@@ -24,8 +24,9 @@ Only the latest version gets fixes.
   private ranges; public and link-local (cloud metadata) addresses are refused. The name is looked up
   once and the connection goes to the address that was checked. What this does not prevent:
   - Someone with access to the API can find out which hosts and ports answer inside these networks.
-  - The backend's own database, Triton and the video runtime are refused, but other containers on the same Docker
-    network are inside the private ranges, so they can be reached.
+  - The backend's own database, Triton and the video runtime are refused, but other
+    containers on the same Docker network are inside the private ranges, so they can be reached. In the
+    first seconds after a start, before the refused addresses are known, no camera is contacted.
   - Loopback addresses are refused, but they mean the container. Docker Desktop also gives your
     computer a private address (`host.docker.internal`), and through it the backend can reach
     programs that listen on 127.0.0.1 on your computer.
@@ -33,9 +34,13 @@ Only the latest version gets fixes.
   Set `CAMERA_ALLOWED_NETWORKS` to just your camera network to close these.
 - **Camera passwords are stored in clear text** in the database, because the cameras need them.
   They are masked in API responses, errors and logs, also when they are a parameter with a usual
-  name such as `password=` or `pwd=`. A secret that is an ordinary part of the path cannot be
-  recognised and is shown. The stored password is never sent to another
-  host, port or user than the one it was saved for.
+  name such as `password=`, `pwd=` or `p=`. The stored password is never sent to another host or port
+  than the one it was saved for. What cannot be recognised, and is shown:
+  - a secret that is an ordinary part of the path, or a parameter with an unusual name
+  - a secret typed as the user name, without a colon, when it has only letters, digits, `.`, `-` and `_`
+  - in a password parameter, what follows a `&` when it contains a `=`. Write `&` as `%26`
+  - a secret sent as the name of a JSON field, when it looks like a name. Only the sender sees it, in
+    the error message, and it is not logged
 - **RTSP is not encrypted.** With `rtsps://` the connection is encrypted but the certificate is not
   verified, as cameras use self-signed ones. The connection check prefers digest login, which does
   not send the password; a camera that only offers basic login receives it.
