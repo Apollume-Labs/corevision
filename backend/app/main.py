@@ -6,7 +6,8 @@ from fastapi import FastAPI
 from sqlalchemy.engine import make_url
 
 from app import __version__
-from app.api import events, health, internal, metrics
+from app.api import dashboard, events, health, internal, metrics
+from app.api.dashboard import Dashboard
 from app.api.deps import Services
 from app.api.errors import ErrorResponse, add_error_handlers
 from app.api.middleware import RequestContextMiddleware
@@ -73,6 +74,7 @@ def create_app(
     for router in (
         health.router,
         metrics.router,
+        dashboard.router,
         cameras.router,
         models.router,
         pipelines.router,
@@ -80,6 +82,7 @@ def create_app(
         internal.router,
     ):
         app.include_router(router)
+    app.router.routes.append(Dashboard(settings))
     return app
 
 
