@@ -1,56 +1,85 @@
+name: nightglass
+
+x-backend: &backend
+  build:
+    context: ./backend
+  image: nightglass-backend
+  environment: &backend-env
+    DATABASE_URL: "postgresql://nightglass:${POSTGRES_PASSWORD:?is not set. Copy .env.example to .env and choose a password}@postgres:5432/nightglass"
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    SQL_ECHO: ${SQL_ECHO:-false}
+    TRITON_HOST: ${TRITON_HOST:-triton}
+    TRITON_GRPC_PORT: ${TRITON_GRPC_PORT:-8001}
+    TRITON_TIMEOUT_SECONDS: ${TRITON_TIMEOUT_SECONDS:-3}
+    CAMERA_CHECK_TIMEOUT_SECONDS: ${CAMERA_CHECK_TIMEOUT_SECONDS:-5}
+    CAMERA_ALLOWED_NETWORKS: ${CAMERA_ALLOWED_NETWORKS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7}
+    OUTPUT_RTSP_PORT_MIN: ${OUTPUT_RTSP_PORT_MIN:-8554}
+    OUTPUT_RTSP_PORT_MAX: ${OUTPUT_RTSP_PORT_MAX:-8653}
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
 services:
   backend:
-    container_name: nightglass-backend
-    build:
-      context: ./backend
-      dockerfile: dockerfile
+    <<: *backend
     ports:
-      - "8000:8000"
-    volumes:
-      - ./backend/app:/app/app
-    environment:
-      - TRITON_HOST=triton
-      - TRITON_GRPC_PORT=8001
-    networks:
-      - nightglass-network
-  
-  triton:
-    container_name: nightglass-triton
-    image: nvcr.io/nvidia/tritonserver:25.12-py3
-    command: tritonserver --model-repository=/models --log-verbose=1
-    ports:
-      - "8001:8001"  # gRPC
-      - "8002:8000"  # HTTP (avoiding conflict with backend:8000)
-    volumes:
-      - ./infra/triton/model_repo:/models
-    networks:
-      - nightglass-network
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
-  
+
+  migrate:
+    <<: *backend
+    command: python -m app.migrate
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   postgres:
-    container_name: nightglass-postgres
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     environment:
-      - POSTGRES_USER=nightglass
-      - POSTGRES_PASSWORD=nightglass123
-      - POSTGRES_DB=nightglass
+      POSTGRES_USER: nightglass
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?is not set. Copy .env.example to .env and choose a password}
+      POSTGRES_DB: nightglass
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    networks:
-      - nightglass-network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U nightglass"]
+      # Over TCP: the socket already answers during first-time setup, before the server is ready.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "nightglass"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 12
     restart: unless-stopped
-  
-networks:
-  nightglass-network:
-    driver: bridge
+
+  # Needs an NVIDIA GPU. The rest of the stack works without it.
+  triton:
+    image: nvcr.io/nvidia/tritonserver:25.12-py3
+    command: tritonserver --model-repository=/models
+    ports:
+      - "127.0.0.1:8001:8001" # gRPC
+      - "127.0.0.1:8002:8000" # HTTP
+    volumes:
+      - ./infra/triton/model_repo:/models:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/v2/health/live"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 6
+    restart: unless-stopped
 
 volumes:
   postgres_data:
-    driver: local
