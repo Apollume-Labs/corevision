@@ -30,10 +30,12 @@ docker compose -f compose.test.yml run --rm -v ./backend:/app checks pytest test
 - Write a test that fails without your change.
 - Change the database only through a new Alembic migration in `backend/alembic/versions`,
   and keep existing data. A test compares the migrations with the models.
-- Only `transition` in `app/services/pipeline_state.py` changes a pipeline's state.
+- Only `begin_run`, `transition` and `report_failure` in `app/services/pipeline_state.py` change a
+  pipeline's state.
 - Call `lock_configuration` before reading what you check when you change what pipelines use.
 - Report problems with the exceptions in `app/core/errors.py`. Their codes are part of the API.
-- Never log or return a camera address without `mask_credentials`.
+- Return camera addresses through `mask_url`, and put text that can contain one through
+  `mask_credentials`. The log does the latter by itself.
 - Add a setting in `app/core/config.py`, `.env.example` and `docker-compose.yml`.
 - Add a dependency only when it is really needed and its licence is compatible with MIT, and list
   it in [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md). After editing `pyproject.toml`, update the lock:
