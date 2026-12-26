@@ -1,6 +1,7 @@
 # Nightglass v1 roadmap
 
-Ordered backlog for v1. Every item is **planned**: nothing here claims to work yet.
+Ordered backlog for v1. An item marked **planned** does not work yet. An item marked **done** was
+run and seen working, by its tests or on the real Compose stack.
 "§" refers to [SPEC.md](SPEC.md), "Arch §" to [ARCHITECTURE.md](ARCHITECTURE.md).
 API paths are relative to `/api/v1` unless noted. "Active" means a pipeline in
 `STARTING`, `RUNNING` or `STOPPING`. Time limits are v1 targets, not measurements.
@@ -28,53 +29,53 @@ API paths are relative to `/api/v1` unless noted. "Active" means a pipeline in
 
 ## A. Solid base
 
-- **A1. Typed settings from the environment** (planned; §10). One documented place to configure Nightglass, with clear errors.
+- **A1. Typed settings from the environment** (done; §10). One documented place to configure Nightglass, with clear errors.
   - With `DATABASE_URL` unset, the backend exits non-zero and names the variable.
   - An invalid value (for example `TRITON_GRPC_PORT=abc`) stops startup and names the variable.
   - `.env.example` lists every setting; a search for `os.getenv` in `backend/app` finds nothing outside the settings module.
-- **A2. No hard-coded secrets, local ports only** (planned; §10). A default install does not expose cameras or the database.
+- **A2. No hard-coded secrets, local ports only** (done; §10). A default install does not expose cameras or the database.
   - No password is present in tracked files, including `docker-compose.yml` and `alembic.ini`; `git ls-files .env` prints nothing.
   - Compose without a database password fails with a message naming the variable.
   - `docker compose ps` shows every published port on 127.0.0.1.
-- **A3. Migrations run in the container** (planned; §10). `docker compose up` is enough, with no manual database step.
+- **A3. Migrations run in the container** (done; §10). `docker compose up` is enough, with no manual database step.
   - From an empty volume, `GET /cameras` returns 200 and `[]` with no other command.
   - A second start applies nothing and keeps existing data.
   - If the database is not ready, the backend waits up to 60 s; if a migration fails, it exits non-zero and does not serve the API.
-- **A4. Structured errors** (planned; §7.1). Users and the dashboard see what went wrong and what to do.
+- **A4. Structured errors** (done; §7.1). Users and the dashboard see what went wrong and what to do.
   - Every 4xx/5xx has the same JSON shape: `code`, `message`, `details`, `request_id`.
   - With Postgres stopped, API calls return 503, without a stack trace or SQL.
   - With Triton stopped, `GET /health/triton` returns 503 and `GET /health` still returns 200.
-- **A5. Structured logs without credentials** (planned; §5.1, §7.1). Problems can be traced without leaking camera passwords.
+- **A5. Structured logs without credentials** (done; §5.1, §7.1). Problems can be traced without leaking camera passwords.
   - Logs are one JSON object per line with time, level and message, plus `request_id` or `pipeline_id` when relevant.
   - After creating, probing, starting and failing a camera with `rtsp://user:S3cretX@host/s`, `docker compose logs | grep S3cretX` finds nothing. SQL parameter logging is off by default.
   - API responses, including 422 errors and `last_error`, show `rtsp://user:***@host/s`.
   - Sending the masked URL back in a PATCH keeps the stored password.
   - Generated files that hold credentials are git-ignored.
-- **A6. Input validation** (planned; §5.1, §5.2, §5.3). Mistakes are caught when typed, not when a pipeline starts.
+- **A6. Input validation** (done; §5.1, §5.2, §5.3). Mistakes are caught when typed, not when a pipeline starts.
   - Camera URL: `http://x`, `rtsp://` and an empty string return 422 naming `rtsp_url`.
   - Pipeline: empty or duplicate `camera_ids`, `threshold` outside 0..1, `batch_size` < 1, `infer_interval` < 0, a non-positive size or a port outside 1024..65535 return 422, on create and on PATCH.
   - Model: a `task` other than `detector`, or an `input_shape` not like `640x640`, returns 422.
-- **A7. Camera connection check** (planned; §5.1, D3). Users know at once whether a camera can be reached.
+- **A7. Camera connection check** (done; §5.1, D3). Users know at once whether a camera can be reached.
   - A reachable test stream is saved with status `online`.
   - An unreachable host is saved with status `offline`; the request ends within 10 s.
   - Wrong credentials give a reason different from an unreachable host.
   - Changing `rtsp_url` checks again; changing only the name does not.
-- **A8. Delete and edit rules** (planned; §5.1, §5.2, D6, D7). Nobody breaks a running pipeline by accident.
+- **A8. Delete and edit rules** (done; §5.1, §5.2, D6, D7). Nobody breaks a running pipeline by accident.
   - Deleting a camera, model or pipeline that is active or in use by an active pipeline returns 409 naming the pipeline.
   - The same delete returns 204 once the pipeline is stopped.
   - PATCH on an active pipeline returns 409 and changes nothing.
-- **A9. Model status** (planned; §5.2). Users see which models are usable before starting.
+- **A9. Model status** (done; §5.2). Users see which models are usable before starting.
   - `GET /models` gives each model a status: `available`, `missing` or `error`.
   - Removing a model from Triton changes it to `missing`; stopping Triton changes it to `error`, and the list still returns 200.
   - Registering an unknown model returns 404; with Triton down it returns 503.
-- **A10. Tests on real Postgres** (planned; §5). Changes do not silently break the API.
+- **A10. Tests on real Postgres** (done; §5). Changes do not silently break the API.
   - One documented command runs the suite in containers, on Postgres with the real migrations, not SQLite.
   - Tests cover each rule in A4 to A9, and run without a GPU.
   - A test fails if the models and the migrations differ.
-- **A11. Lint, types and CI** (planned; no spec section). Contributors get the same checks locally and on a pull request.
+- **A11. Lint, types and CI** (planned: the checks pass locally, CI has not run on a pull request yet; no spec section). Contributors get the same checks locally and on a pull request.
   - Documented commands for lint, format and type checks exit 0.
   - CI runs these, the tests and the image build on each pull request; a failing test fails the job.
-- **A12. Community files** (planned; §1). People know how to use, contribute and report a security problem.
+- **A12. Community files** (done; §1). People know how to use, contribute and report a security problem.
   - `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, and issue and pull request templates exist.
   - Following the README on a clean clone gives a working API.
   - Third-party licences are listed, with those that are not MIT-compatible marked. No such component or model is shipped or required by default.
