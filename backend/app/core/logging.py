@@ -55,4 +55,5 @@ def configure_logging(level: str, *, sql: bool = False) -> None:
         logger.handlers.clear()
         logger.propagate = True
     # Our own middleware logs requests, without the query string.
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # each call to the runtime
     logging.getLogger("uvicorn.access").disabled = True

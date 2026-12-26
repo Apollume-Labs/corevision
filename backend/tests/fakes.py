@@ -7,6 +7,7 @@ from app.infrastructure.camera_checker import CheckResult
 from app.infrastructure.runtime_client import PipelineSpec
 from app.models.camera import CameraStatus
 from app.models.model import ModelStatus
+from app.schemas.runtime import RunStatus
 
 ONLINE = CheckResult(CameraStatus.ONLINE)
 OFFLINE = CheckResult(CameraStatus.OFFLINE, "The connection was refused.")
@@ -52,11 +53,17 @@ class FakeRuntime:
         self.stopped: list[int] = []
         self.stopped_runs: list[int] = []
         self.error: Exception | None = None
+        self.listed: list[RunStatus] = []
 
     def start(self, spec: PipelineSpec) -> None:
         self.started.append(spec)
         if self.error:
             raise self.error
+
+    def pipelines(self) -> list[RunStatus]:
+        if self.error:
+            raise self.error
+        return self.listed
 
     def stop(self, pipeline_id: int, run_id: int) -> None:
         self.stopped.append(pipeline_id)

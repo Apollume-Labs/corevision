@@ -45,7 +45,7 @@ def test_defaults(client: TestClient) -> None:
         "infer_interval": 0,
         "threshold": 0.5,
         "tracker_enabled": True,
-        "output_rtsp_port": 8554,
+        "output_rtsp_port": 8601,
         "width": 1280,
         "height": 720,
         "state": "CREATED",
@@ -136,18 +136,18 @@ def test_names_are_unique(client: TestClient) -> None:
 
 
 def test_ports(client: TestClient) -> None:
-    add_pipeline(client, "a", output_rtsp_port=8555)
-    assert add_pipeline(client, "b")["output_rtsp_port"] == 8554
+    add_pipeline(client, "a", output_rtsp_port=8602)
+    assert add_pipeline(client, "b")["output_rtsp_port"] == 8601
     third = add_pipeline(client, "c")
-    assert third["output_rtsp_port"] == 8556
+    assert third["output_rtsp_port"] == 8603
     body = {"name": "d", "camera_ids": third["camera_ids"], "model_id": third["model_id"]}
     for response in (
-        client.post(URL, json=body | {"output_rtsp_port": 8555}),
-        client.patch(f"{URL}/{third['id']}", json={"output_rtsp_port": 8555}),
+        client.post(URL, json=body | {"output_rtsp_port": 8602}),
+        client.patch(f"{URL}/{third['id']}", json={"output_rtsp_port": 8602}),
     ):
         assert error_code(response, 409) == "port_taken"
         assert "'a'" in response.json()["error"]["message"]
-    kept = client.patch(f"{URL}/{third['id']}", json={"output_rtsp_port": 8556})
+    kept = client.patch(f"{URL}/{third['id']}", json={"output_rtsp_port": 8603})
     assert kept.status_code == 200
 
 
@@ -163,7 +163,7 @@ def test_simultaneous_creates_get_different_ports(client: TestClient) -> None:
     ids = {"camera_ids": [add_camera(client)["id"]], "model_id": add_model(client)["id"]}
     calls = [lambda i=i: client.post(URL, json={"name": f"p{i}", **ids}) for i in range(8)]
     ports = [response.json()["output_rtsp_port"] for response in together(*calls)]
-    assert sorted(ports) == list(range(8554, 8562))
+    assert sorted(ports) == list(range(8601, 8609))
 
 
 def test_lifecycle(client: TestClient, engine: Engine, runtime: FakeRuntime) -> None:
@@ -177,7 +177,7 @@ def test_lifecycle(client: TestClient, engine: Engine, runtime: FakeRuntime) -> 
     spec = runtime.started[0]
     assert spec.cameras[0].rtsp_url == "rtsp://user:S3cretX@192.168.1.10/live"
     assert "S3cretX" not in repr(spec)
-    assert (spec.triton_model_name, spec.output_rtsp_port) == ("detector", 8554)
+    assert (spec.triton_model_name, spec.output_rtsp_port) == ("detector", 8601)
     assert error_code(client.post(f"{path}/start"), 409) == "invalid_state"
 
     set_state(engine, pipeline_id, S.RUNNING)

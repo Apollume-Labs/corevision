@@ -19,17 +19,20 @@ from app.infrastructure.runtime_client import (
 from app.models.camera import Camera
 from app.models.model import Model
 from app.models.pipeline import Pipeline, PipelineCamera, PipelineState
-from app.schemas.pipeline import PipelineCreate, PipelineUpdate
+from app.schemas.pipeline import PipelineCreate, PipelineMetrics, PipelineUpdate
+from app.schemas.runtime import DetectionEvent
+from app.services.live import Live
 from app.services.pipeline_state import ACTIVE_STATES, begin_run, report_failure, transition
 
 logger = logging.getLogger(__name__)
 
 
 class PipelineService:
-    def __init__(self, db: Session, runtime: RuntimeClient, settings: Settings) -> None:
+    def __init__(self, db: Session, runtime: RuntimeClient, settings: Settings, live: Live) -> None:
         self.db = db
         self.runtime = runtime
         self.settings = settings
+        self.live = live
 
     def create(self, data: PipelineCreate) -> Pipeline:
         lock_configuration(self.db)
@@ -64,22 +67,26 @@ class PipelineService:
         _refuse_if_active(pipeline)
         self.db.delete(pipeline)
         self.db.commit()
+        self.live.forget(pipeline_id)
 
     def start(self, pipeline_id: int) -> Pipeline:
         lock_configuration(self.db)
         pipeline = self.get(pipeline_id)
         if pipeline.state not in ACTIVE_STATES:
             _refuse_if_incomplete(pipeline)
-        run_id = begin_run(self.db, pipeline_id)
+        run_id = begin_run(self.db, pipeline_id, above=self.live.highest_run(pipeline_id))
         if run_id is None:
             raise _invalid_state(pipeline, "started")
         spec = _spec(pipeline)
         self.db.commit()
+        self.live.set_current(pipeline_id, run_id)
 
         log = {"pipeline_id": pipeline_id, "run_id": run_id}
         try:
             self.runtime.start(spec)
         except Exception as error:
+            if isinstance(error, RuntimeFailed):
+                self.live.saw_run(pipeline_id, error.known_run)
             failed = report_failure(self.db, pipeline_id, run_id, _message(error))
             self.db.commit()
             logger.warning("Pipeline did not start: %s", _message(error), extra=log)
@@ -110,6 +117,24 @@ class PipelineService:
         if self.get(pipeline_id).state in (PipelineState.STARTING, PipelineState.RUNNING):
             self.stop(pipeline_id)
         return self.start(pipeline_id)
+
+    def latest_events(self, pipeline_id: int) -> list[DetectionEvent]:
+        self.get(pipeline_id)
+        return self.live.latest_events(pipeline_id)
+
+    def metrics(self, pipeline_id: int) -> PipelineMetrics:
+        pipeline = self.get(pipeline_id)
+        running = pipeline.state is PipelineState.RUNNING
+        status = self.live.running(pipeline_id) if running else None
+        if status is None:
+            return PipelineMetrics(last_error=pipeline.last_error)
+        return PipelineMetrics(
+            fps_per_camera={camera.camera_id: camera.fps or 0 for camera in status.cameras},
+            avg_inference_latency_ms=status.metrics.avg_inference_latency_ms,
+            frames_dropped=status.metrics.frames_dropped,
+            pipeline_uptime_seconds=status.metrics.pipeline_uptime_seconds,
+            last_error=pipeline.last_error,
+        )
 
     def _is_wanted(self, pipeline_id: int, run_id: int) -> bool:
         now = self.db.execute(

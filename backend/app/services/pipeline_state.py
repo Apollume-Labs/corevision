@@ -4,7 +4,7 @@ from collections.abc import Set
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.errors import Conflict
@@ -26,18 +26,18 @@ TRANSITIONS: dict[PipelineState, frozenset[PipelineState]] = {
 }
 
 
-def begin_run(db: Session, pipeline_id: int) -> int | None:
+def begin_run(db: Session, pipeline_id: int, *, above: int = 0) -> int | None:
     """Move a pipeline to STARTING and number the new run. None if its state does not allow that.
 
     The state is tested and changed by one UPDATE, so of two simultaneous callers one wins.
-    The caller commits.
+    `above` is a number that is known to be used already. The caller commits.
     """
     run_id = db.scalar(
         update(Pipeline)
         .where(Pipeline.id == pipeline_id, Pipeline.state.in_(TRANSITIONS[S.STARTING]))
         .values(
             state=S.STARTING,
-            run_id=Pipeline.run_id + 1,
+            run_id=func.greatest(Pipeline.run_id, above) + 1,
             last_error=None,
             started_at=None,
             stopped_at=None,

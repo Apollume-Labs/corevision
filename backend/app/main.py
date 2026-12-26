@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -5,7 +6,7 @@ from fastapi import FastAPI
 from sqlalchemy.engine import make_url
 
 from app import __version__
-from app.api import health
+from app.api import health, internal
 from app.api.deps import Services
 from app.api.errors import ErrorResponse, add_error_handlers
 from app.api.middleware import RequestContextMiddleware
@@ -15,8 +16,10 @@ from app.core.config import Settings, load_settings
 from app.core.logging import configure_logging
 from app.infrastructure.camera_checker import CameraChecker, RtspCameraChecker
 from app.infrastructure.database import make_engine
-from app.infrastructure.runtime_client import NoRuntime, RuntimeClient
+from app.infrastructure.runtime_client import HttpRuntimeClient, RuntimeClient
 from app.infrastructure.triton_client import Triton, TritonClient
+from app.services.live import Live
+from app.services.runtime_sync import POLL_SECONDS, Reconciler
 
 
 def create_app(
@@ -25,14 +28,20 @@ def create_app(
     checker: CameraChecker | None = None,
     triton: Triton | None = None,
     runtime: RuntimeClient | None = None,
+    poll_seconds: float = POLL_SECONDS,
 ) -> FastAPI:
     settings = settings or load_settings()
     configure_logging(settings.log_level, sql=settings.sql_echo)
     engine = make_engine(settings)
+    runtime = runtime or HttpRuntimeClient(str(settings.runtime_url))
+    live = Live()
+    reconciler = Reconciler(engine, runtime, live)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        task = asyncio.create_task(reconciler.run(poll_seconds))
         yield
+        task.cancel()
         engine.dispose()
 
     app = FastAPI(
@@ -52,7 +61,8 @@ def create_app(
             own_hosts=_own_hosts(settings),
         ),
         triton=triton or TritonClient(settings.triton_url, settings.triton_timeout_seconds),
-        runtime=runtime or NoRuntime(),
+        runtime=runtime,
+        live=live,
     )
     add_error_handlers(app)
     app.add_middleware(
@@ -60,7 +70,13 @@ def create_app(
     )
     app.add_middleware(RequestContextMiddleware)  # added last, so it runs first
     # The routers hold their full prefix, so that the log can show it.
-    for router in (health.router, cameras.router, models.router, pipelines.router):
+    for router in (
+        health.router,
+        cameras.router,
+        models.router,
+        pipelines.router,
+        internal.router,
+    ):
         app.include_router(router)
     return app
 
@@ -68,4 +84,5 @@ def create_app(
 def _own_hosts(settings: Settings) -> tuple[str, ...]:
     """Services of the stack itself: never cameras. The checker recognises the backend by itself."""
     database = make_url(settings.database_url.get_secret_value()).host
-    return tuple(host for host in (database, settings.triton_host) if host)
+    hosts = (database, settings.triton_host, settings.runtime_url.host)
+    return tuple(host for host in hosts if host)

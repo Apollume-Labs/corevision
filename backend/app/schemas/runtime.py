@@ -1,0 +1,74 @@
+"""What the video runtime tells the backend, see docs/adr/0003. Unknown fields are ignored."""
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.models.pipeline import PipelineState
+
+
+class CameraState(BaseModel):
+    camera_id: int
+    online: bool
+    reason: str | None = None
+    fps: float | None = None
+    frames_dropped: int = 0
+
+
+class RunMetrics(BaseModel):
+    avg_inference_latency_ms: float | None = None
+    frames_dropped: int = 0
+    pipeline_uptime_seconds: float | None = None
+
+
+class RunStatus(BaseModel):
+    pipeline_id: int
+    run_id: int
+    state: PipelineState
+    last_error: str | None = None
+    cameras: list[CameraState] = []
+    metrics: RunMetrics = RunMetrics()
+
+
+class Listing(BaseModel):
+    pipelines: list[RunStatus]
+
+
+class Detection(BaseModel):
+    model_config = ConfigDict(serialize_by_alias=True, validate_by_name=True)
+
+    xyxy: tuple[float, float, float, float] = Field(
+        description="Left, top, right, bottom, in pixels of the camera's own frame"
+    )
+    score: float
+    class_name: str = Field(alias="class")
+    track_id: int | None = Field(default=None, description="null without a tracker")
+
+
+class DetectionEvent(BaseModel):
+    """What one camera shows in one frame."""
+
+    pipeline_id: int
+    camera_id: int
+    ts: float = Field(description="Unix seconds, taken when detection was done")
+    frame_id: int
+    frame_width: int
+    frame_height: int
+    detections: list[Detection]
+
+
+class StatusMessage(BaseModel):
+    type: Literal["status"]
+    status: RunStatus
+
+
+class DetectionsMessage(BaseModel):
+    type: Literal["detections"]
+    run_id: int
+    event: DetectionEvent
+
+
+class Reports(BaseModel):
+    messages: list[Annotated[StatusMessage | DetectionsMessage, Field(discriminator="type")]] = (
+        Field(max_length=500)
+    )

@@ -71,12 +71,12 @@ def test_unhandled_error_hides_the_cause_and_logs_it(client: TestClient) -> None
     app = client.app
     assert isinstance(app, FastAPI)
 
-    @app.get("/boom")
+    @app.get("/api/boom")
     def boom() -> None:
         raise RuntimeError(f"secret detail {SECRET_URL}")
 
     logs = capture_logs()
-    response = client.get("/boom")
+    response = client.get("/api/boom")
     assert error_code(response, 500) == "internal_error"
     assert "secret detail" not in response.text
     entries = [json.loads(line) for line in logs.getvalue().splitlines()]

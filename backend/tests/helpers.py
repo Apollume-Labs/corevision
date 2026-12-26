@@ -5,11 +5,13 @@ from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
+from app.api.origin import INTERNAL_PORT
 from app.models.pipeline import Pipeline, PipelineState
 from app.services.pipeline_state import begin_run, transition
 
 API = "/api/v1"
 BASE_URL = "http://localhost"
+REPORTS = f"http://backend:{INTERNAL_PORT}/internal/runtime/reports"
 
 
 def add_camera(client: TestClient, name: str = "Gate", **fields: Any) -> dict[str, Any]:
@@ -53,3 +55,27 @@ def error_code(response: Any, status: int) -> str:
     assert set(body["error"]) == {"code", "message", "details"}
     assert body["request_id"] == response.headers["X-Request-ID"]
     return str(body["error"]["code"])
+
+
+def status_of(pipeline_id: int, run_id: int, state: str, **fields: Any) -> dict[str, Any]:
+    """A status message of the runtime, see docs/adr/0003."""
+    status = {
+        "pipeline_id": pipeline_id,
+        "run_id": run_id,
+        "state": state,
+        "last_error": None,
+        "output_rtsp_port": 8601,
+        "cameras": [],
+        "metrics": {
+            "avg_inference_latency_ms": None,
+            "frames_dropped": 0,
+            "pipeline_uptime_seconds": None,
+        },
+    }
+    return {"type": "status", "status": status | fields}
+
+
+def report(client: TestClient, *messages: dict[str, Any], expect: int = 204) -> None:
+    body = {"runtime_instance": "5b0c", "messages": messages}
+    response = client.post(REPORTS, json=body)
+    assert response.status_code == expect, response.text

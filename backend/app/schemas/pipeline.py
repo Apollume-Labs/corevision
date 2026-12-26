@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import AfterValidator, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator
 
 from app.models.pipeline import PipelineState
 from app.schemas.common import Id, Name, Request, Response, reject_null
@@ -61,6 +61,18 @@ class PipelineUpdate(Request):
         "height",
         mode="before",
     )(reject_null)
+
+
+class PipelineMetrics(BaseModel):
+    """All but last_error are null while the pipeline is not running."""
+
+    fps_per_camera: dict[int, float] | None = Field(
+        default=None, description="By camera id, average of 10 s. 0 for an offline camera"
+    )
+    avg_inference_latency_ms: float | None = Field(default=None, description="Average of 10 s")
+    frames_dropped: int | None = Field(default=None, description="Since the start")
+    pipeline_uptime_seconds: float | None = None
+    last_error: str | None
 
 
 class PipelineResponse(Response):

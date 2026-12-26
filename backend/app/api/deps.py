@@ -2,15 +2,17 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Annotated, cast
 
-from fastapi import Depends, Request
+from fastapi import Depends
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
+from starlette.requests import HTTPConnection
 
 from app.core.config import Settings
 from app.infrastructure.camera_checker import CameraChecker
 from app.infrastructure.runtime_client import RuntimeClient
 from app.infrastructure.triton_client import Triton
 from app.services.camera_service import CameraService
+from app.services.live import Live
 from app.services.model_service import ModelService
 from app.services.pipeline_service import PipelineService
 
@@ -24,10 +26,11 @@ class Services:
     checker: CameraChecker
     triton: Triton
     runtime: RuntimeClient
+    live: Live
 
 
-async def get_services(request: Request) -> Services:
-    return cast(Services, request.app.state.services)
+async def get_services(connection: HTTPConnection) -> Services:
+    return cast(Services, connection.app.state.services)
 
 
 ServicesDep = Annotated[Services, Depends(get_services)]
@@ -50,7 +53,7 @@ def model_service(db: DbDep, services: ServicesDep) -> ModelService:
 
 
 def pipeline_service(db: DbDep, services: ServicesDep) -> PipelineService:
-    return PipelineService(db, services.runtime, services.settings)
+    return PipelineService(db, services.runtime, services.settings, services.live)
 
 
 Cameras = Annotated[CameraService, Depends(camera_service)]

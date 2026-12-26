@@ -56,6 +56,6 @@ def client(
         connection.execute(
             text("TRUNCATE cameras, models, pipelines, pipeline_cameras RESTART IDENTITY CASCADE")
         )
-    app = create_app(settings, checker=checker, triton=triton, runtime=runtime)
+    app = create_app(settings, checker=checker, triton=triton, runtime=runtime, poll_seconds=3600)
     with TestClient(app, base_url=BASE_URL) as client:
         yield client

@@ -53,8 +53,9 @@ class RequestContextMiddleware:
         finally:
             # The route, not the address: a wrong address can hold anything, also a password.
             path = getattr(scope.get("route"), "path", "(unknown)")
-            # The container health check asks every few seconds.
-            level = logging.DEBUG if path == "/health/live" else logging.INFO
+            # Programs ask for these all the time.
+            quiet = path in ("/health/live", "/metrics", "/internal/runtime/reports")
+            level = logging.DEBUG if quiet and status < 400 else logging.INFO
             logger.log(
                 level,
                 "Request",
