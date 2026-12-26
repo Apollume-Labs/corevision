@@ -1,4 +1,4 @@
-// What the states of the API mean to a person. `tone` is ok, busy, bad or idle.
+// What the API says, in words for a person. `tone` is ok, busy, bad or idle.
 
 export const ACTIVE = new Set(["STARTING", "RUNNING", "STOPPING"]);
 
@@ -11,7 +11,11 @@ const PIPELINE = {
   ERROR: ["bad", "Failed"],
 };
 
-export function pipelineStatus(state) {
+// `current` is false while the API does not answer: then nobody knows what is going on.
+const UNKNOWN = { tone: "idle", label: "Unknown" };
+
+export function pipelineStatus(state, current = true) {
+  if (!current) return UNKNOWN;
   const [tone, label] = PIPELINE[state] ?? ["idle", "Unknown state"];
   return { tone, label };
 }
@@ -36,16 +40,44 @@ export function sortPipelines(pipelines) {
   return [...pipelines].sort((a, b) => place(a) - place(b) || a.name.localeCompare(b.name));
 }
 
-export function cameraStatus(camera) {
-  if (!camera.enabled) return { tone: "idle", label: "Disabled", reason: null };
-  if (camera.status === "online") return { tone: "ok", label: "Online", reason: null };
-  if (camera.status === "offline") {
-    return { tone: "bad", label: "Offline", reason: camera.status_reason ?? "The camera does not answer." };
-  }
-  return { tone: "idle", label: "Not checked", reason: camera.status_reason ?? null };
+export function cameraStatus(camera, current = true) {
+  if (!camera.enabled) return { tone: "idle", label: "Switched off" };
+  if (!current) return UNKNOWN;
+  if (camera.status === "online") return { tone: "ok", label: "Online" };
+  if (camera.status === "offline") return { tone: "bad", label: "No signal" };
+  return { tone: "idle", label: "Not checked yet" };
 }
 
-export function modelStatus(status) {
+const CHECK_POWER = "Check that the camera has power and is connected to the network.";
+const CHECK_ADDRESS = "Check the address of the camera.";
+const CAMERA_HELP = [
+  [/did not answer|cannot connect|connection failed/i, "It does not answer.", CHECK_POWER],
+  [/refused the user name|wrong user name/i, "It refuses the user name or password.", "Check both in the address of the camera."],
+  [/stream not found|no stream at this path/i, "It answers, but not at this address.", "Check the last part of the address, after the host name."],
+  [/no video received/i, "It answers, but sends no video.", "Restart the camera, then check again."],
+  [/cannot be decoded/i, "Its video cannot be read.", "Set the camera to H.264 or H.265, then check again."],
+  [/ended the stream/i, "It stopped sending video.", "Nightglass keeps trying. If it stays like this, restart the camera."],
+  [/host name could not be found/i, "Its name is not known in your network.", CHECK_ADDRESS],
+  [/connection was refused|not RTSP/i, "Something answers there, but not a camera stream.", "Check the address and its port. Cameras often use 554."],
+];
+
+// What is wrong with an offline camera, and what to look at. Unknown reasons are shown as they are.
+export function cameraHelp(reason) {
+  const known = CAMERA_HELP.find(([pattern]) => pattern.test(reason ?? ""));
+  if (known) return { wrong: known[1], check: known[2] };
+  return { wrong: reason ?? "It sends no video.", check: `${CHECK_POWER} Then check its address.` };
+}
+
+// The API does not list the classes of a model. It only says which list of names is used, and that
+// none means the 80 names of COCO.
+export function looksFor(model) {
+  if (!model) return null;
+  if (model.labels_file) return `Objects named in ${model.labels_file}`;
+  return "80 everyday kinds of objects, such as people, animals and furniture";
+}
+
+export function modelStatus(status, current = true) {
+  if (!current) return { ...UNKNOWN, reason: null };
   if (status === "available") return { tone: "ok", label: "Ready", reason: null };
   if (status === "missing") {
     return { tone: "bad", label: "Missing", reason: "Triton does not have this model." };
@@ -64,20 +96,20 @@ export function systemHealth({ ready = null, error = null, reachable = null }) {
   const unknown = (name) => item(name, "idle", reachable === null ? "Checking" : "Unknown");
   if (reachable === false) {
     return [
-      item("Nightglass API", "bad", "Not answering", "Start Nightglass. This page reconnects by itself."),
+      item("Nightglass", "bad", "Not answering", "Check that it is running. This page connects again by itself."),
       unknown("Database"),
-      unknown("Triton"),
-      unknown("Video runtime"),
+      unknown("Detection (Triton)"),
+      unknown("Video"),
     ];
   }
-  if (!ready && !error) return ["Nightglass API", "Database", "Triton", "Video runtime"].map(unknown);
-  const apiItem = item("Nightglass API", "ok", "Working");
+  if (!ready && !error) return ["Nightglass", "Database", "Detection (Triton)", "Video"].map(unknown);
+  const apiItem = item("Nightglass", "ok", "Working");
   if (!ready) {
     const database =
       error.code === "database_unavailable"
         ? item("Database", "bad", "Not answering", "Cameras, models and pipelines cannot be read now.")
         : unknown("Database");
-    return [apiItem, database, unknown("Triton"), unknown("Video runtime")];
+    return [apiItem, database, unknown("Detection (Triton)"), unknown("Video")];
   }
   const part = (name, value, note) => {
     if (value === "available") return item(name, "ok", "Working");
@@ -87,7 +119,7 @@ export function systemHealth({ ready = null, error = null, reachable = null }) {
   return [
     apiItem,
     part("Database", ready.database, "Cameras, models and pipelines cannot be read now."),
-    part("Triton", ready.triton, "Pipelines cannot detect anything without it."),
-    part("Video runtime", ready.runtime, "Pipelines cannot run without it."),
+    part("Detection (Triton)", ready.triton, "Nothing can be detected without it."),
+    part("Video", ready.runtime, "Pipelines cannot run without it."),
   ];
 }

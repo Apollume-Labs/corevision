@@ -1,19 +1,18 @@
 import { api } from "../api.js";
 import { h, memo, replace } from "../dom.js";
-import { modelStatus } from "../status.js";
+import { looksFor, modelStatus } from "../status.js";
+import { drop, isCurrent, put, readModels, store, subscribe } from "../store.js";
 import { announce, button, confirmDialog, empty, errorNote, field, formDialog, loading, statusLabel } from "../widgets.js";
 
 export default function models(root, page) {
-  let list = null;
   const body = h("div", {}, loading("Asking Triton for the state of the models"));
   const rebuild = memo(body);
   const refresh = button("Check again", async () => {
-    refresh.disabled = true;
+    refresh.setAttribute("aria-disabled", "true");
     refresh.textContent = "Checking";
     await poll.now();
-    refresh.disabled = false;
+    refresh.removeAttribute("aria-disabled");
     refresh.textContent = "Check again";
-    refresh.focus();
   });
   root.append(
     h(
@@ -23,39 +22,43 @@ export default function models(root, page) {
       refresh,
       button("Register model", register, { kind: "primary", "data-key": "add" }),
     ),
+    h("p", { class: "lead" }, "A model decides what Nightglass can recognise. Triton, the detection server, runs it."),
     body,
   );
 
   // Slowly: each time Triton is asked, and without it that takes seconds.
   const poll = page.poll(async () => {
     try {
-      list = await api.models(page.signal);
+      await readModels({ force: true });
       draw();
     } catch (error) {
-      if (page.signal.aborted || (list && error.code === "network")) return;
-      list = null;
+      if (page.signal.aborted || (store.models && error.code === "network")) return;
       rebuild(["error", error.message], () => errorNote(error, { retry: () => poll.now() }));
     }
   }, 30000);
 
   function draw() {
+    const list = store.models;
     if (!list) return;
-    rebuild(list, () =>
+    rebuild([list, isCurrent()], () =>
       list.length === 0
         ? empty("No models yet", "Register a model that Triton offers. Pipelines use it to detect objects.")
         : h("ul", { class: "rows" }, list.map(row)),
     );
   }
 
+  page.onLeave(subscribe(draw));
+
   function row(model) {
-    const status = modelStatus(model.status);
+    const status = modelStatus(model.status, isCurrent());
     return h(
       "li",
       { class: "row" },
       h(
         "div",
         { class: "row-main" },
-        h("h2", { class: "row-title" }, model.name),
+        h("h2", {}, model.name),
+        h("p", {}, looksFor(model)),
         h("p", { class: "quiet" }, `${model.triton_model_name}, version ${model.triton_model_version}, input ${model.input_shape ?? "640x640"}`),
         status.reason && h("p", { class: "reason" }, status.reason),
       ),
@@ -64,7 +67,6 @@ export default function models(root, page) {
         "div",
         { class: "actions" },
         button("Delete", () => remove(model), {
-          kind: "quiet-danger",
           "data-key": `m:${model.id}:delete`,
           "aria-label": `Delete ${model.name}`,
         }),
@@ -80,8 +82,7 @@ export default function models(root, page) {
       busyLabel: "Deleting",
       async action() {
         await api.deleteModel(model.id);
-        list = list?.filter((m) => m.id !== model.id) ?? null;
-        draw();
+        drop("models", model.id);
         announce(`${model.name} is deleted`);
       },
     });
@@ -106,7 +107,7 @@ export default function models(root, page) {
       replace(offer, h("option", { value: "" }, "Asking Triton"));
       try {
         const names = await api.tritonModels(page.signal);
-        const known = new Set((list ?? []).map((m) => m.triton_model_name));
+        const known = new Set((store.models ?? []).map((m) => m.triton_model_name));
         replace(
           offer,
           h("option", { value: "" }, names.length > 0 ? "Choose a model" : "Triton has no models"),
@@ -150,8 +151,7 @@ export default function models(root, page) {
           input_shape: shape.value.trim() || null,
           parser_type: parser.value.trim() || null,
         });
-        list = [...(list ?? []), saved];
-        draw();
+        put("models", saved);
         announce(`${saved.name} is registered`);
       },
     });

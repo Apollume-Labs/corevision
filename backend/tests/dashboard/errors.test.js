@@ -4,10 +4,10 @@ import { test } from "node:test";
 import { ApiError, describe } from "../../app/dashboard/js/errors.js";
 
 test("a refused delete names the pipelines in the way", () => {
-  const pipelines = [{ id: 3, name: "Street" }, { id: "x", name: "bad" }];
+  const pipelines = [{ id: 3, name: "Front" }, { id: "x", name: "bad" }];
   const { message, links } = describe(new ApiError(409, "camera_in_use", "In use.", { pipelines }));
   assert.equal(message, "In use.");
-  assert.deepEqual(links, [{ id: 3, name: "Street" }]);
+  assert.deepEqual(links, [{ id: 3, name: "Front" }]);
 });
 
 test("validation errors go to their fields, in words", () => {
@@ -19,8 +19,8 @@ test("validation errors go to their fields, in words", () => {
   ];
   assert.deepEqual(describe(new ApiError(422, "validation_error", "x", { fields })).fields, {
     rtsp_url: "Address must start with rtsp:// or rtsps://.",
-    camera_ids: "Cameras must have at least 1 item after validation, not 0.",
-    threshold: "Minimum score must be at most 1.",
+    camera_ids: "Choose at least one camera.",
+    threshold: "How sure must be at most 1.",
   });
 });
 

@@ -1,0 +1,96 @@
+import { onReach } from "./api.js";
+import { Runs } from "./runs.js";
+import { Sightings } from "./sightings.js";
+import { store, subscribe } from "./store.js";
+import { openStream, streamUrl } from "./stream.js";
+
+// Listens to the detections of every active pipeline from the moment this page is opened, whichever
+// screen is shown. There is no older history: the API does not keep any.
+
+const HIDDEN = 30000; // a page in the background stops listening after this long
+const SILENT = 4000; // no event of a camera for this long means that it sends nothing
+
+const feeds = new Map(); // pipeline id -> feed
+export const openedAt = Date.now();
+let hiddenSince = document.hidden ? Date.now() : null;
+
+export const inBackground = () => hiddenSince !== null && Date.now() - hiddenSince >= HIDDEN;
+
+function follow() {
+  if (!store.pipelines) return;
+  const ids = new Set(store.pipelines.map((p) => p.id));
+  for (const [id, feed] of feeds) {
+    if (ids.has(id)) continue;
+    feed.stream?.close();
+    feeds.delete(id);
+  }
+  for (const pipeline of store.pipelines) {
+    const { id } = pipeline;
+    if (!feeds.has(id)) {
+      feeds.set(id, { stream: null, state: { state: "closed" }, sightings: new Sightings(200), heard: new Map(), runs: new Runs(), gap: false });
+    }
+    const feed = feeds.get(id);
+    const newRun = () => {
+      feed.sightings.newRun();
+      feed.heard.clear();
+    };
+    if (feed.runs.update(pipeline)) newRun();
+    const wanted = (pipeline.state === "STARTING" || pipeline.state === "RUNNING") && !inBackground();
+    if (wanted && !feed.stream) {
+      feed.stream = openStream(streamUrl(id), {
+        onEvent(event) {
+          if (event?.pipeline_id !== id) return;
+          feed.heard.set(event.camera_id, Date.now());
+          feed.sightings.add(event);
+        },
+        onNewRun() {
+          feed.runs.begin();
+          newRun();
+        },
+        onState(next) {
+          if (next.state === "waiting" && feed.state.state === "open") feed.gap = true;
+          feed.state = next;
+        },
+      });
+    } else if (!wanted && feed.stream) {
+      if (inBackground()) feed.gap = true;
+      feed.stream.close();
+      feed.stream = null;
+    }
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
+  hiddenSince = document.hidden ? Date.now() : null;
+  if (document.hidden) setTimeout(follow, HIDDEN + 100);
+  else {
+    // Timers were slow in the background, so do not call the cameras silent at once.
+    for (const { heard } of feeds.values()) for (const camera of heard.keys()) heard.set(camera, Date.now());
+    follow();
+  }
+});
+
+export function startFeed() {
+  subscribe(follow);
+  onReach((ok) => ok && feeds.forEach((feed) => feed.stream?.now()));
+}
+
+export const feedState = (id) => feeds.get(id)?.state ?? { state: "closed" };
+export const hadGap = (id) => feeds.get(id)?.gap ?? false;
+
+export function isSilent(id, cameraId) {
+  const feed = feeds.get(id);
+  const last = feed?.heard.get(cameraId);
+  return feed?.state.state === "open" && last !== undefined && Date.now() - last > SILENT;
+}
+
+// Seen objects of these pipelines, newest first.
+export function seen(pipelines, filter = {}) {
+  return pipelines
+    .flatMap(({ id, state }) => {
+      const feed = feeds.get(id);
+      const live = state === "RUNNING" && feed?.state.state === "open";
+      return feed ? feed.sightings.rows({ ...filter, live }).map((row) => ({ ...row, key: `${id}-${row.id}`, pipeline: id })) : [];
+    })
+    .sort((a, b) => b.first - a.first);
+}

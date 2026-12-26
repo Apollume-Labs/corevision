@@ -71,6 +71,6 @@ test("asking during a request asks once more afterwards", async () => {
 
 test("numbers and times", () => {
   assert.deepEqual([0, 61, 3661, 200000, NaN].map(duration), ["0 s", "1 min 01 s", "1 h 01 min", "2 days 7 h", "–"]);
-  assert.equal(percent(0.916), "92 %");
+  assert.equal(percent(0.916), "92%");
   assert.equal(clock(NaN), "–");
 });

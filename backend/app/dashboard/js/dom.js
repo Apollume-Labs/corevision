@@ -45,7 +45,12 @@ export function focusKey(key, container = document) {
   const near = container.querySelector(
     `[data-key^="${CSS.escape(row)}:"]:not(:disabled), [data-key="${CSS.escape(row)}"]`,
   );
-  (near ?? document.querySelector("h1"))?.focus({ preventScroll: true });
+  (near ?? [...document.querySelectorAll("h1")].find((title) => title.offsetParent))?.focus({ preventScroll: true });
+}
+
+// Leaves the text alone when it is the same, so that it stays selected.
+export function setText(element, text) {
+  if (element.textContent !== text) element.textContent = text;
 }
 
 // Rebuild only when the data has changed, so that a refresh does not disturb the reader.

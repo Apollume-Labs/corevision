@@ -59,10 +59,10 @@ export async function request(method, path, { body, signal, timeout = 40000 } = 
   );
 }
 
-async function all(path, signal) {
+async function all(path, signal, timeout) {
   const items = [];
   for (;;) {
-    const page = await request("GET", `${PREFIX}${path}?limit=${PAGE}&offset=${items.length}`, { signal });
+    const page = await request("GET", `${PREFIX}${path}?limit=${PAGE}&offset=${items.length}`, { signal, timeout });
     items.push(...page);
     if (page.length < PAGE) return items;
   }
@@ -75,7 +75,7 @@ export const api = {
   ready: (signal) => request("GET", "/health/ready", { signal, timeout: 15000 }),
   config: (signal) => call("GET", "/config", undefined, { signal }),
 
-  cameras: (signal) => all("/cameras", signal),
+  cameras: (signal) => all("/cameras", signal, 10000),
   createCamera: (data) => call("POST", "/cameras", data),
   updateCamera: (id, data) => call("PATCH", `/cameras/${id}`, data),
   checkCamera: (id) => call("POST", `/cameras/${id}/check`),
@@ -86,7 +86,7 @@ export const api = {
   createModel: (data) => call("POST", "/models", data),
   deleteModel: (id) => call("DELETE", `/models/${id}`),
 
-  pipelines: (signal) => all("/pipelines", signal),
+  pipelines: (signal) => all("/pipelines", signal, 10000),
   pipeline: (id, signal) => call("GET", `/pipelines/${id}`, undefined, { signal }),
   createPipeline: (data) => call("POST", "/pipelines", data),
   updatePipeline: (id, data) => call("PATCH", `/pipelines/${id}`, data),
@@ -94,5 +94,6 @@ export const api = {
   startPipeline: (id) => call("POST", `/pipelines/${id}/start`),
   stopPipeline: (id) => call("POST", `/pipelines/${id}/stop`),
   restartPipeline: (id) => call("POST", `/pipelines/${id}/restart`),
-  metrics: (id, signal) => call("GET", `/pipelines/${id}/metrics`, undefined, { signal }),
+  setDisplay: (id, minScore) => call("PUT", `/pipelines/${id}/display`, { min_score: minScore }),
+  metrics: (id, signal) => call("GET", `/pipelines/${id}/metrics`, undefined, { signal, timeout: 10000 }),
 };

@@ -6,13 +6,14 @@ const STEADY = 10000; // a connection that lasted this long was a good one
 // onState gets { state: "connecting" | "open" | "waiting" | "refused" | "closed", retryAt, reason }
 export function openStream(
   url,
-  { onEvent, onState },
+  { onEvent, onState, onNewRun = () => {} },
   { Socket = globalThis.WebSocket, setTimer = setTimeout, clearTimer = clearTimeout, now = Date.now, random = Math.random } = {},
 ) {
   let socket = null;
   let timer = null;
   let failures = 0;
   let closed = false;
+  let newRunAt = -Infinity;
 
   const report = (state, extra = {}) => onState({ state, retryAt: null, reason: null, ...extra });
 
@@ -52,6 +53,17 @@ export function openStream(
         report("refused", { reason: reason || "The server refused the connection." });
         return;
       }
+      // The pipeline begins a new run. Not twice in a second, whatever the server does.
+      if (code === 4001) {
+        onNewRun();
+        failures = 0;
+        const again = now() - newRunAt < 1000;
+        newRunAt = now();
+        if (!again) {
+          connect();
+          return;
+        }
+      }
       if (openedAt !== null && now() - openedAt >= STEADY) failures = 0;
       retry();
     };
@@ -67,6 +79,13 @@ export function openStream(
 
   connect();
   return {
+    // The server answers again: do not wait any longer.
+    now() {
+      if (closed || timer === null) return;
+      clearTimer(timer);
+      failures = 0;
+      connect();
+    },
     close() {
       if (closed) return;
       closed = true;

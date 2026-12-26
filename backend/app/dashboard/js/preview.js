@@ -13,39 +13,42 @@ export function tiles(n) {
   }));
 }
 
+// CSS for a video in a box, so that one tile of the picture fills the box.
+export const crop = ({ left, top, width, height }) => ({
+  width: `${10000 / width}%`,
+  height: `${10000 / height}%`,
+  left: `${(-left * 100) / width}%`,
+  top: `${(-top * 100) / height}%`,
+});
+
 const NO_PICTURE = {
-  CREATED: ["Not started", "Start the pipeline to see its cameras here."],
-  STARTING: ["Starting", "The picture appears once the first camera sends video."],
+  CREATED: ["Not started", null],
+  STARTING: ["Starting", "The picture appears when the first camera sends video."],
   STOPPING: ["Stopping", null],
-  STOPPED: ["Stopped", "Start the pipeline to see its cameras here."],
-  ERROR: ["Failed", "The reason is shown above."],
+  STOPPED: ["Stopped", null],
+  ERROR: ["Something went wrong", null],
 };
 
-// `player`: connecting, live, stalled or failed. `offline`: one boolean per camera.
-// The picture may only be seen when `picture` is true: an old frame must never look live.
-export function previewView({ state, player, offline = [], via = null }) {
-  if (state !== "RUNNING") {
-    const [title, text] = NO_PICTURE[state] ?? ["No picture", null];
-    return { picture: false, live: false, title, text };
-  }
-  if (offline.length > 0 && offline.every(Boolean)) {
-    const title = offline.length === 1 ? "Camera offline" : "All cameras offline";
-    return { picture: false, live: false, title, text: "Nightglass keeps trying to reach the camera." };
-  }
-  if (player === "live") return { picture: true, live: true, title: null, text: null, delayed: via === "hls" };
-  if (player === "stalled") {
-    return { picture: false, live: false, title: "The picture stopped", text: "Connecting again." };
-  }
+// For one camera. `player`: connecting, live, stalled or failed. `offline`: whether it sends nothing.
+// Its picture may only be seen when `picture` is true: an old frame must never look live.
+export function previewView({ state, player, offline = false, current = true }) {
+  const none = (title, text = null) => ({ picture: false, title, text });
+  if (state !== "RUNNING") return none(...(NO_PICTURE[state] ?? ["No picture"]));
+  if (offline && !current) return none("Unknown", "Nightglass does not answer, so the state of this camera is not known.");
+  if (offline) return none("No signal");
+  if (player === "live") return { picture: true, title: null, text: null };
+  if (player === "stalled") return none("The picture stopped", "Connecting again.");
   if (player === "failed") {
-    return {
-      picture: false,
-      live: false,
-      title: "No picture",
-      text: "The pipeline runs, but its video does not reach this browser. Trying again.",
-    };
+    return none("No picture", "The pipeline runs, but its video does not reach this browser. Trying again.");
   }
-  return { picture: false, live: false, title: "Connecting to the video", text: null };
+  return none("Connecting");
 }
+
+// The slider works in whole percent and starts at the pipeline's own threshold: below it the
+// pipeline reports nothing. The lowest place stands for exactly that threshold.
+export const lowestPercent = (threshold) => Math.round(threshold * 100);
+export const toScore = (value, threshold) =>
+  value <= lowestPercent(threshold) ? threshold : Math.min(value / 100, 1);
 
 export function previewUrls(config, port) {
   const url = (base, rest) => (base ? `${String(base).replace(/\/+$/, "")}/live/${port}${rest}` : null);

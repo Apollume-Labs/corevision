@@ -1,86 +1,53 @@
-import { api } from "../api.js";
 import { h, memo } from "../dom.js";
-import { count } from "../format.js";
 import { pipelineControls } from "../pipeline-actions.js";
 import { pipelineForm } from "../pipeline-form.js";
-import { pipelineStatus, sortPipelines } from "../status.js";
+import { looksFor, sortPipelines } from "../status.js";
+import { camerasOf, isCurrent, put, refresh, store, subscribe } from "../store.js";
 import { button, empty, errorNote, loading, statusLabel } from "../widgets.js";
 
 export default function pipelines(root, page) {
-  let list = null;
   const body = h("div", {}, loading("Loading pipelines"));
   const rebuild = memo(body);
-  const form = (pipeline) => pipelineForm({ pipeline, saved: put, signal: page.signal });
-  const controls = pipelineControls({
-    changed: put,
-    removed(pipeline) {
-      list = list?.filter((p) => p.id !== pipeline.id) ?? null;
-      draw();
-    },
-    redraw(done) {
-      draw();
-      if (done) poll.now();
-    },
-    edit: form,
-  });
+  const controls = pipelineControls({ changed: (p) => put("pipelines", p), redraw: draw });
+  const create = () => pipelineForm({ saved: (p) => put("pipelines", p), signal: page.signal });
 
   root.append(
-    h(
-      "div",
-      { class: "page-head" },
-      h("h1", { tabindex: "-1" }, "Pipelines"),
-      button("Create pipeline", () => form(null), { kind: "primary", "data-key": "add" }),
-    ),
+    h("div", { class: "page-head" }, h("h1", { tabindex: "-1" }, "Pipelines"), button("Create pipeline", create, { kind: "primary", "data-key": "add" })),
+    h("p", { class: "lead" }, "A pipeline watches one or more cameras and marks what it recognises."),
     body,
   );
 
-  const poll = page.poll(async () => {
-    try {
-      list = await api.pipelines(page.signal);
-      draw();
-    } catch (error) {
-      if (page.signal.aborted || (list && error.code === "network")) return;
-      list = null;
-      rebuild(["error", error.message], () => errorNote(error, { retry: () => poll.now() }));
-    }
-  }, 2000);
-
-  function put(pipeline) {
-    if (!list) return;
-    const at = list.findIndex((p) => p.id === pipeline.id);
-    if (at < 0) list.push(pipeline);
-    else list[at] = pipeline;
-    draw();
-  }
-
   function draw() {
-    if (!list) return;
+    if (!store.pipelines) {
+      if (store.error) rebuild(["error", store.error.message], () => errorNote(store.error, { retry: refresh }));
+      return;
+    }
     const errors = [...controls.errors].map(([id, error]) => [id, error.message]);
-    rebuild([list, [...controls.busy], errors], () =>
-      list.length === 0
-        ? empty("No pipelines yet", "A pipeline runs one model on one or more cameras and shows the result live.")
-        : h("ul", { class: "rows" }, sortPipelines(list).map(row)),
+    const names = store.cameras.map((c) => [c.id, c.name]);
+    rebuild([store.pipelines, names, store.models, [...controls.busy], errors, isCurrent()], () =>
+      store.pipelines.length === 0
+        ? empty("No pipelines yet", "Create one, choose its cameras, and start it.")
+        : h("ul", { class: "rows" }, sortPipelines(store.pipelines).map(row)),
     );
   }
 
   function row(pipeline) {
-    const doing = controls.busy.get(pipeline.id);
-    const error = controls.errors.get(pipeline.id);
+    const what = looksFor(store.models?.find((m) => m.id === pipeline.model_id));
     return h(
       "li",
       { class: "row" },
       h(
         "div",
         { class: "row-main" },
-        h("h2", { class: "row-title" }, h("a", { href: `#/pipelines/${pipeline.id}`, "data-key": `p:${pipeline.id}` }, pipeline.name)),
-        h("p", { class: "quiet" }, `${count(pipeline.camera_ids.length, "camera")}, minimum score ${pipeline.threshold}, preview port ${pipeline.output_rtsp_port}`),
-        pipeline.state === "ERROR" && h("p", { class: "reason" }, pipeline.last_error ?? "No reason was given."),
-        pipeline.missing.length > 0 && h("p", { class: "reason" }, `Deleted: ${pipeline.missing.join(", ")}. Edit the pipeline to choose others.`),
+        h("h2", {}, h("a", { href: `#/pipelines/${pipeline.id}`, "data-key": `p:${pipeline.id}` }, pipeline.name)),
+        h("p", {}, camerasOf(pipeline).map((c) => c.name).join(", ") || "No cameras"),
+        what && h("p", { class: "quiet" }, `Looks for: ${what.charAt(0).toLowerCase()}${what.slice(1)}`),
+        controls.reason(pipeline),
       ),
-      statusLabel(doing ? { tone: "busy", label: doing } : pipelineStatus(pipeline.state)),
-      h("div", { class: "actions" }, controls.buttons(pipeline)),
-      // After a failed start the reason is in last_error already.
-      error && !(pipeline.state === "ERROR" && pipeline.last_error === error.message) && errorNote(error),
+      statusLabel(controls.status(pipeline)),
+      h("div", { class: "actions" }, controls.main(pipeline)),
     );
   }
+
+  page.onLeave(subscribe(draw));
 }

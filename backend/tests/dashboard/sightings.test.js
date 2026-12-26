@@ -42,6 +42,13 @@ test("the list is bounded and drops the oldest", () => {
   assert.equal(list.dropped, 4997);
 });
 
+test("an object that stays in view keeps its place and its start", () => {
+  const list = new Sightings(3);
+  for (let i = 1; i <= 50; i += 1) list.add(seen(i, ["person", 0.5, 1000], ["dog", 0.5, i]));
+  const stays = list.rows().find((r) => r.track === 1000);
+  assert.deepEqual([stays.first, stays.last, list.size], [1, 50, 3]);
+});
+
 test("a track number of an earlier run is another object", () => {
   const list = new Sightings();
   list.add(seen(10, ["car", 0.6, 1]), 1000);
@@ -58,10 +65,11 @@ test("nothing is in view without fresh events", () => {
   assert.equal(list.rows({ now: 9000 })[0].inView, false);
 });
 
-test("filters by class, and lists the classes", () => {
+test("filters by class and by score", () => {
   const list = new Sightings();
-  list.add(seen(10, ["car", 0.6, 1], ["bus", 0.6, 2]));
-  assert.deepEqual(list.classes(), ["bus", "car"]);
+  list.add(seen(10, ["car", 0.8, 1], ["bus", 0.6, 2]));
+  assert.deepEqual(list.rows({ min: 0.7 }).map((r) => r.track), [1]);
+  assert.equal(list.rows({ min: 0.6 }).length, 2);
   assert.deepEqual(list.rows({ name: "bus" }).map((r) => r.track), [2]);
 });
 

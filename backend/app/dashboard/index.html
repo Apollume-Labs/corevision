@@ -4,9 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#12161a">
+<meta name="theme-color" content="#0c1a1c">
 <title>Nightglass</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/hanken-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/app.css">
 <script type="module" src="js/app.js"></script>
 </head>
@@ -14,17 +15,19 @@
 <button class="skip" id="skip" type="button">Skip to content</button>
 <header class="top">
   <a class="wordmark" href="#/">Nightglass</a>
-  <nav aria-label="Main">
-    <a href="#/">Overview</a>
+  <nav class="main-nav" aria-label="Main">
+    <a href="#/">Live</a>
+    <a href="#/pipelines">Pipelines</a>
+    <a href="#/events">Events</a>
+  </nav>
+  <nav class="side-nav" aria-label="Setup">
     <a href="#/cameras">Cameras</a>
     <a href="#/models">Models</a>
-    <a href="#/pipelines">Pipelines</a>
+    <a href="#/system">System<span id="trouble"></span></a>
   </nav>
-  <p class="top-health" id="top-health"></p>
 </header>
 <div id="lost" class="lost" role="status"></div>
 <main id="main"><noscript><p>Nightglass needs JavaScript.</p></noscript></main>
-<footer>Nightglass <span id="version"></span> by Apollume, created by Zakariae Mrabet. <a href="docs">API reference</a></footer>
 <div id="announce" class="visually-hidden" role="status"></div>
 </body>
 </html>

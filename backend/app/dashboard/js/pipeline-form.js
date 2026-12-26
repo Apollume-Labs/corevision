@@ -1,5 +1,6 @@
 import { api } from "./api.js";
 import { h, replace } from "./dom.js";
+import { CHOOSE_CAMERA } from "./errors.js";
 import { modelStatus } from "./status.js";
 import { announce, checkbox, errorNote, field, formDialog, numberOrNull } from "./widgets.js";
 
@@ -11,7 +12,7 @@ export function pipelineForm({ pipeline = null, saved, signal }) {
   const modelNote = h("div", {});
   const input = (value, props) => h("input", { type: "number", required: true, value: String(value), ...props });
   const name = h("input", { type: "text", required: true, maxlength: 100, autocomplete: "off", value: pipeline?.name ?? "" });
-  const threshold = input(pipeline?.threshold ?? 0.5, { min: 0, max: 1, step: "any", inputmode: "decimal" });
+  const threshold = input(Number(((pipeline?.threshold ?? 0.5) * 100).toFixed(4)), { min: 0, max: 100, step: "any", inputmode: "decimal" });
   const tracker = checkbox(
     "tracker_enabled",
     "Follow objects",
@@ -19,14 +20,10 @@ export function pipelineForm({ pipeline = null, saved, signal }) {
     "Gives each object a number that stays the same while it is in view.",
   );
   const interval = input(pipeline?.infer_interval ?? 0, { min: 0, max: 300, step: 1 });
-  const batch = input("", { min: 1, max: 64, step: 1, required: false });
+  const batch = input(pipeline?.batch_size ?? "", { min: 1, max: 64, step: 1, required: false });
   const port = input(pipeline?.output_rtsp_port ?? "", { min: 1024, max: 65535, step: 1, required: Boolean(pipeline) });
   const width = input(pipeline?.width ?? 1280, { min: 128, max: 7680, step: 2 });
   const height = input(pipeline?.height ?? 720, { min: 128, max: 4320, step: 2 });
-  // The API does not tell whether the batch size was chosen or follows the number of cameras.
-  const batchHint = pipeline
-    ? `Now ${pipeline.batch_size}. Leave empty to keep it.`
-    : "Leave empty for one frame of each camera.";
 
   loadCameras();
   loadModels();
@@ -60,7 +57,7 @@ export function pipelineForm({ pipeline = null, saved, signal }) {
               number();
             },
           });
-          return h("label", {}, box, h("span", {}, camera.name, !camera.enabled && " (disabled)", camera.enabled && camera.status === "offline" && " (offline)"), place);
+          return h("label", {}, box, h("span", {}, camera.name, !camera.enabled && " (switched off)", camera.enabled && camera.status === "offline" && " (no signal)"), place);
         }),
       );
       number();
@@ -93,7 +90,7 @@ export function pipelineForm({ pipeline = null, saved, signal }) {
       name: name.value.trim(),
       camera_ids: [...order],
       model_id: Number(model.value),
-      threshold: Number(threshold.value),
+      threshold: Number((Number(threshold.value) / 100).toFixed(6)),
       tracker_enabled: tracker.control.checked,
       infer_interval: Number(interval.value),
       batch_size: numberOrNull(batch),
@@ -102,7 +99,6 @@ export function pipelineForm({ pipeline = null, saved, signal }) {
       height: Number(height.value),
     };
     if (!pipeline) return all;
-    if (all.batch_size === null) delete all.batch_size;
     // Send the cameras also when they look the same: that is how a deleted one is given up.
     return Object.fromEntries(
       Object.entries(all).filter(
@@ -118,28 +114,29 @@ export function pipelineForm({ pipeline = null, saved, signal }) {
       field("name", "Name", name),
       h(
         "fieldset",
-        { class: "field", "data-field": "camera_ids" },
+        { class: "field", "data-field": "camera_ids", "data-hint": "camera-order" },
         h("legend", {}, "Cameras"),
-        h("p", { class: "hint" }, "The preview shows them in the order you choose them."),
+        h("p", { class: "hint", id: "camera-order" }, "The live page shows them in the order you choose them."),
         cameraBox,
         h("p", { class: "field-error" }),
       ),
       field("model_id", "Model", model),
       modelNote,
-      field("threshold", "Minimum score", threshold, "From 0 to 1. Higher shows fewer, more certain detections."),
+      field("threshold", "How sure, at least", threshold, "In percent. Anything less sure is ignored. On the live page you can only go higher."),
       tracker.element,
       h(
         "details",
         {},
         h("summary", {}, "More settings"),
         field("output_rtsp_port", "Preview port", port, pipeline ? null : "Leave empty to take the next free one."),
-        field("infer_interval", "Frames to skip", interval, "Between two detections. 0 looks at every frame."),
-        field("batch_size", "Batch size", batch, batchHint),
-        h("div", { class: "pair" }, field("width", "Preview width", width), field("height", "Preview height", height)),
+        field("infer_interval", "Pictures to skip", interval, "Between two checks. 0 checks every picture."),
+        field("batch_size", "Batch size", batch, "Pictures checked together. Leave empty for one of each camera."),
+        h("div", { class: "pair" }, field("width", "Picture width", width), field("height", "Picture height", height)),
       ),
     ],
     submitLabel: pipeline ? "Save" : "Create pipeline",
     busyLabel: pipeline ? "Saving" : "Creating",
+    check: () => (order.length > 0 ? {} : { camera_ids: CHOOSE_CAMERA }),
     async submit() {
       const data = values();
       const result = pipeline

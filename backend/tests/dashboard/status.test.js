@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { cameraStatus, modelStatus, pipelineActions, pipelineStatus, sortPipelines, systemHealth } from "../../app/dashboard/js/status.js";
+import { cameraHelp, cameraStatus, looksFor, modelStatus, pipelineActions, pipelineStatus, sortPipelines, systemHealth } from "../../app/dashboard/js/status.js";
 
 const labels = (health) => systemHealth(health).map((item) => item.label);
 const allowed = (state, missing = []) =>
@@ -37,10 +37,37 @@ test("running pipelines come first, then failed ones", () => {
   assert.deepEqual(sortPipelines(list).map((p) => p.name), ["a", "b", "c", "d"]);
 });
 
-test("a disabled camera is not called online or offline", () => {
-  assert.equal(cameraStatus({ enabled: false, status: "online" }).label, "Disabled");
-  assert.equal(cameraStatus({ enabled: true, status: "offline", status_reason: "why" }).reason, "why");
-  assert.equal(cameraStatus({ enabled: true, status: "unknown" }).label, "Not checked");
+test("a camera that is switched off is not called online or without signal", () => {
+  assert.equal(cameraStatus({ enabled: false, status: "online" }).label, "Switched off");
+  assert.equal(cameraStatus({ enabled: true, status: "offline" }).label, "No signal");
+  assert.equal(cameraStatus({ enabled: true, status: "unknown" }).label, "Not checked yet");
+});
+
+test("nothing looks current while the API does not answer", () => {
+  assert.equal(pipelineStatus("RUNNING", false).label, "Unknown");
+  assert.equal(cameraStatus({ enabled: true, status: "online" }, false).label, "Unknown");
+  assert.equal(cameraStatus({ enabled: true, status: "offline" }, false).label, "Unknown");
+  assert.equal(modelStatus("available", false).label, "Unknown");
+});
+
+test("an offline camera says what is wrong and what to check", () => {
+  const checks = {
+    "The camera did not answer within 5 seconds.": /power/,
+    "cannot connect": /power/,
+    "The camera refused the user name or password.": /address of the camera/,
+    "The camera answered, but has no stream at this path.": /last part of the address/,
+    "no video received": /Restart/,
+    "The connection was refused.": /port/,
+  };
+  for (const [reason, check] of Object.entries(checks)) assert.match(cameraHelp(reason).check, check, reason);
+  assert.equal(cameraHelp("The secure connection (TLS) failed.").wrong, "The secure connection (TLS) failed.");
+  assert.ok(cameraHelp(null).wrong);
+});
+
+test("what a model looks for is only what the API says", () => {
+  assert.equal(looksFor(undefined), null);
+  assert.match(looksFor({ labels_file: null }), /^80 everyday/);
+  assert.equal(looksFor({ labels_file: "tools.txt" }), "Objects named in tools.txt");
 });
 
 test("a model that is not available has a reason", () => {

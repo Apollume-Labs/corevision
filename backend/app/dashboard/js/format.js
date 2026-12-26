@@ -25,4 +25,5 @@ export function moment(value, now = Date.now()) {
 
 export const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const number = (n, digits = 0) => (Number.isFinite(n) ? n.toFixed(digits) : "–");
-export const percent = (score) => (Number.isFinite(score) ? `${Math.round(score * 100)} %` : "–");
+export const percent = (score) => (Number.isFinite(score) ? `${Math.round(score * 100)}%` : "–");
+export const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);

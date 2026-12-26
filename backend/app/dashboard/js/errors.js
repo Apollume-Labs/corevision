@@ -18,15 +18,15 @@ const LABELS = {
   name: "Name",
   rtsp_url: "Address",
   tags: "Tags",
-  enabled: "Enabled",
+  enabled: "Switched on",
   camera_ids: "Cameras",
   model_id: "Model",
-  threshold: "Minimum score",
+  threshold: "How sure",
   batch_size: "Batch size",
-  infer_interval: "Frames to skip",
+  infer_interval: "Pictures to skip",
   output_rtsp_port: "Preview port",
-  width: "Width",
-  height: "Height",
+  width: "Picture width",
+  height: "Picture height",
   triton_model_name: "Model in Triton",
   triton_model_version: "Version",
   labels_file: "Labels file",
@@ -59,7 +59,10 @@ const STATE_CONFLICT = {
   ERROR: "This pipeline has already ended with an error.",
 };
 
+export const CHOOSE_CAMERA = "Choose at least one camera.";
+
 export function fieldMessage(field, message) {
+  if (field === "camera_ids" && /at least 1 item/.test(message)) return CHOOSE_CAMERA;
   const label = LABELS[field.split(".")[0]] ?? field;
   const text = String(message)
     .replace(/^(Input|String|List|Value) should /, "must ")

@@ -69,7 +69,10 @@ export class Sightings {
       run: this.#run,
     });
     while (this.#entries.size > this.limit) {
-      this.#entries.delete(this.#entries.keys().next().value);
+      // Not the oldest one: an object that is still in view would come back as a new one.
+      let gone = null;
+      for (const [k, e] of this.#entries) if (gone === null || e.last < this.#entries.get(gone).last) gone = k;
+      this.#entries.delete(gone);
       this.dropped += 1;
     }
   }
@@ -85,17 +88,14 @@ export class Sightings {
   }
 
   // Newest first. `live` says whether events arrive now: without them nothing counts as in view.
-  rows({ camera = null, name = null, live = true, now = Date.now() } = {}) {
+  rows({ camera = null, name = null, min = 0, live = true, now = Date.now() } = {}) {
     const rows = [];
     for (const entry of this.#entries.values()) {
       if (camera !== null && entry.camera !== camera) continue;
       if (name !== null && entry.class !== name) continue;
+      if (entry.score < min) continue;
       rows.push({ ...entry, inView: live && entry.run === this.#run && now - entry.heard < GAP * 1000 });
     }
     return rows.reverse();
-  }
-
-  classes() {
-    return [...new Set([...this.#entries.values()].map((entry) => entry.class))].sort();
   }
 }

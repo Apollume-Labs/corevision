@@ -1,22 +1,30 @@
 import { api, lastAnswerAt, onReach } from "./api.js";
 import { h, replace } from "./dom.js";
 import { clock } from "./format.js";
+import { createPage } from "./page.js";
 import { poll } from "./poll.js";
 import { systemHealth } from "./status.js";
-import { button } from "./widgets.js";
+import { button, closeDialogs } from "./widgets.js";
+import { startFeed } from "./feed.js";
 import cameras from "./views/cameras.js";
+import events from "./views/events.js";
+import live from "./views/live.js";
 import models from "./views/models.js";
-import overview from "./views/overview.js";
 import pipeline from "./views/pipeline.js";
 import pipelines from "./views/pipelines.js";
+import system from "./views/system.js";
 
 const main = document.getElementById("main");
+const NUMBER = String.raw`([1-9]\d{0,9})`;
 const ROUTES = [
-  [/^\/$/, overview, "Overview"],
-  [/^\/cameras$/, cameras, "Cameras"],
-  [/^\/models$/, models, "Models"],
-  [/^\/pipelines$/, pipelines, "Pipelines"],
-  [/^\/pipelines\/([1-9]\d{0,9})$/, pipeline, "Pipeline"],
+  ["/", live, "Live"],
+  [`/live/${NUMBER}(?:/${NUMBER})?`, live, "Live"],
+  ["/pipelines", pipelines, "Pipelines"],
+  [`/pipelines/${NUMBER}`, pipeline, "Pipeline"],
+  ["/events", events, "Events"],
+  ["/cameras", cameras, "Cameras"],
+  ["/models", models, "Models"],
+  ["/system", system, "System"],
 ];
 
 // Health, asked slowly: with Triton gone the answer takes seconds.
@@ -24,6 +32,7 @@ const health = {
   ready: null,
   error: null,
   reachable: null,
+  version: null,
   listeners: new Set(),
   items: () => systemHealth(health),
   subscribe(listener) {
@@ -34,11 +43,10 @@ const health = {
 };
 
 function healthChanged() {
-  const items = health.items();
-  const bad = items.filter((item) => item.tone === "bad");
-  const top = document.getElementById("top-health");
-  top.className = `top-health ${bad.length > 0 ? "bad" : ""}`;
-  top.textContent = bad.length > 0 ? `${bad.map((item) => item.name).join(", ")}: not answering` : "";
+  const bad = health.items().filter((item) => item.tone === "bad").length;
+  const trouble = document.getElementById("trouble");
+  trouble.className = bad > 0 ? "trouble" : "";
+  trouble.textContent = bad > 0 ? `: ${bad} not working` : "";
   for (const listener of health.listeners) listener();
 }
 
@@ -58,8 +66,7 @@ const healthPoll = poll(
 
 async function readVersion() {
   try {
-    const { version } = await api.health();
-    document.getElementById("version").textContent = version;
+    health.version = (await api.health()).version;
   } catch {
     // Read again when the API is back.
   }
@@ -73,7 +80,7 @@ onReach((ok) => {
   else {
     const at = lastAnswerAt();
     lost.textContent = at
-      ? `Nightglass does not answer. States and lists are from ${clock(at)}. Connecting again by itself.`
+      ? `Nightglass does not answer. Everything except the live picture is from ${clock(at)}. Connecting again by itself.`
       : "Nightglass does not answer. Connecting again by itself.";
   }
   healthChanged();
@@ -88,44 +95,30 @@ let current = null;
 
 function open() {
   current?.leave();
-  document.querySelectorAll("dialog").forEach((dialog) => dialog.close());
+  closeDialogs();
   const path = location.hash.replace(/^#/, "") || "/";
-  const route = ROUTES.map(([pattern, view, title]) => ({ match: pattern.exec(path), view, title })).find(
+  const route = ROUTES.map(([pattern, view, title]) => ({ match: new RegExp(`^${pattern}$`).exec(path), view, title })).find(
     (r) => r.match,
   );
-  const life = new AbortController();
-  const polls = [];
-  const cleanups = [];
-  const page = {
-    signal: life.signal,
+  current = createPage({
+    poll,
     health,
-    param: route?.match[1] ? Number(route.match[1]) : null,
+    params: route ? route.match.slice(1).filter(Boolean).map(Number) : [],
     title(text) {
-      document.title = text === "Overview" ? "Nightglass" : `${text} · Nightglass`;
+      document.title = text === "Live" ? "Nightglass" : `${text} · Nightglass`;
     },
-    // Tasks get the signal through the API calls, so leaving a page also ends its requests.
-    poll(task, pause) {
-      const p = poll(task, pause);
-      polls.push(p);
-      return p;
+    navigate(address) {
+      location.hash = address;
     },
-    onLeave: (cleanup) => cleanups.push(cleanup),
-  };
-  current = {
-    refresh: () => polls.forEach((p) => p.now()),
-    leave() {
-      life.abort();
-      polls.forEach((p) => p.stop());
-      cleanups.forEach((cleanup) => cleanup());
-    },
-  };
+  });
+  const { page } = current;
   for (const link of document.querySelectorAll("nav a")) {
     const target = link.getAttribute("href").slice(1);
-    const here = target === "/" ? path === "/" : path === target || path.startsWith(`${target}/`);
+    const here = target === "/" ? path === "/" || path.startsWith("/live/") : path === target || path.startsWith(`${target}/`);
     if (here) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  const root = h("div", {});
+  const root = h("div", { class: "page" });
   replace(main, root);
   if (route) {
     page.title(route.title);
@@ -135,7 +128,7 @@ function open() {
     replace(
       root,
       h("h1", { tabindex: "-1" }, "This page does not exist"),
-      button("Go to the overview", () => {
+      button("Go to the live page", () => {
         location.hash = "#/";
       }),
     );
@@ -144,10 +137,11 @@ function open() {
 }
 
 window.addEventListener("hashchange", () => {
-  open().querySelector("h1")?.focus({ preventScroll: true });
+  [...open().querySelectorAll("h1")].find((title) => title.offsetParent)?.focus({ preventScroll: true });
   window.scrollTo(0, 0);
 });
 document.getElementById("skip").addEventListener("click", () => {
-  main.querySelector("h1")?.focus();
+  [...main.querySelectorAll("h1")].find((title) => title.offsetParent)?.focus();
 });
 open();
+startFeed();

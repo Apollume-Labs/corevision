@@ -39,6 +39,7 @@ from app.schemas.camera import CameraCreate, CameraResponse, CameraUpdate
 from app.schemas.model import ModelCreate, ModelResponse
 from app.schemas.pipeline import (
     PipelineCreate,
+    PipelineDisplay,
     PipelineMetrics,
     PipelineResponse,
     PipelineUpdate,
@@ -78,14 +79,14 @@ class World:
     def fill(self) -> None:
         for name, host, tags in (
             ("Entrance", "192.168.1.20", "ground floor"),
-            ("Car park", "192.168.1.21", "outside"),
-            ("Loading bay", "192.168.1.22", "outside, goods"),
+            ("Courtyard", "192.168.1.21", "outside"),
+            ("Workshop", "192.168.1.22", "ground floor, tools"),
             ("Corridor", "192.168.1.23", None),
         ):
             url = f"rtsp://viewer:example@{host}:554/stream1"
             self.add_camera(CameraCreate(name=name, rtsp_url=url, tags=tags))
         self.add_model(ModelCreate(name="YOLOX-S", triton_model_name="yolox_s"))
-        for name, cameras in (("Street side", [1, 2, 3, 4]), ("Entrance only", [1])):
+        for name, cameras in (("All cameras", [1, 2, 3, 4]), ("Entrance only", [1])):
             self.add_pipeline(PipelineCreate(name=name, camera_ids=cameras, model_id=5))
 
     # Cameras
@@ -211,8 +212,6 @@ class World:
                 )
             free = (port for port in range(8601, 8621) if port not in owners)
             values["output_rtsp_port"] = wanted or next(free)
-        if "batch_size" in values and values["batch_size"] is None:
-            values["batch_size"] = max(len(values.get("camera_ids", pipeline.get("camera_ids"))), 1)
         pipeline.update(values)
 
     def delete_pipeline(self, pipeline: Row) -> None:
@@ -260,7 +259,7 @@ class World:
                 reasons = ", ".join(f"camera {c['id']}: cannot connect" for c in cameras)
                 self.fail(pipeline, f"No camera sends video ({reasons}).")
             else:
-                pipeline.update(state="RUNNING", started_at=now())
+                pipeline.update(state="RUNNING", started_at=now(), shown_from=pipeline["threshold"])
 
     def fail(self, pipeline: Row, message: str) -> None:
         pipeline.update(state="ERROR", last_error=message, stopped_at=now())
@@ -291,8 +290,17 @@ class World:
             avg_inference_latency_ms=random.uniform(20, 26),
             frames_dropped=3,
             pipeline_uptime_seconds=(now() - pipeline["started_at"]).total_seconds(),
+            display_min_score=pipeline["shown_from"],
             last_error=None,
         )
+
+    def set_display(self, pipeline: Row, min_score: float) -> None:
+        """The clips are recordings, so their boxes stay as they are."""
+        if pipeline["state"] != "RUNNING":
+            raise wrong_state(pipeline, "displayed differently")
+        if min_score < pipeline["threshold"]:
+            raise Invalid("below_threshold", "min_score is below the threshold of the pipeline.")
+        pipeline["shown_from"] = min_score
 
     def events(self, pipeline: Row) -> list[DetectionEvent]:
         """One made-up frame of each camera that is online."""
@@ -305,7 +313,7 @@ class World:
                 continue
             detections = []
             # Each object is there for 9 of every 12 seconds, then the next one comes.
-            for slot, name in enumerate(("person", "car", "bicycle")):
+            for slot, name in enumerate(("person", "dog", "bicycle")):
                 phase = t / 12 + slot / 3 + camera_id / 7
                 if phase % 1 < 0.75:
                     x = 100 + phase % 1 * 900
@@ -427,7 +435,7 @@ class Api(Handler):
     def do_GET(self) -> None:
         self.answer()
 
-    do_POST = do_PATCH = do_DELETE = do_GET
+    do_POST = do_PUT = do_PATCH = do_DELETE = do_GET
 
     def answer(self) -> None:
         path = urlsplit(self.path).path
@@ -537,6 +545,10 @@ class Api(Handler):
                 return 200, [shape(world.with_status(row)) for row in list(table.values())[offset:]]
             return 200, [shape(row) for row in list(table.values())[offset:]]
         row = world.find(table, int(parts[1]), kind)
+        if parts[2:] == ["display"]:
+            data = PipelineDisplay.model_validate_json(body)
+            world.set_display(row, data.min_score)
+            return 200, data.model_dump()
         if len(parts) > 2:
             return 200, self.action(parts[0], "/".join(parts[2:]), row)
         if method == "DELETE":
@@ -575,13 +587,17 @@ class Api(Handler):
         self.end_headers()
         self.close_connection = True
         pipeline_id = int(path.split("/")[3])
-        opened = time.time()
+        opened, run = time.time(), None
         try:
             while self.world.up["api"] and opened > self.world.sockets_since:
                 pipeline = self.world.pipelines.get(pipeline_id)
                 if pipeline is None:
                     reason = f"Pipeline {pipeline_id} does not exist.".encode()
                     self.frame(8, struct.pack("!H", 4404) + reason)
+                    return
+                run = pipeline["run"] if run is None else run
+                if pipeline["run"] != run:
+                    self.frame(8, struct.pack("!H", 4001) + b"new run")
                     return
                 for event in self.world.events(pipeline):
                     self.frame(1, event.model_dump_json().encode())

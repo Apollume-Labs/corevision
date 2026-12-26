@@ -5,6 +5,7 @@ import re
 import threading
 import urllib.request
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
@@ -13,7 +14,11 @@ from app.core.config import Settings
 from app.main import create_app
 from tests.dashboard.mock_server import serve
 
-SOURCES = {path: path.read_text("utf-8") for path in FILES.rglob("*") if path.is_file()}
+SOURCES = {
+    path: path.read_text("utf-8")
+    for path in FILES.rglob("*")
+    if path.is_file() and path.suffix != ".woff2" and path.name != "OFL.txt"
+}
 SCRIPTS = {path: text for path, text in SOURCES.items() if path.suffix == ".js"}
 
 
@@ -37,10 +42,26 @@ def test_nothing_comes_from_other_sites() -> None:
         assert addresses <= {"http://www.w3.org"}, path  # the name space of SVG
 
 
+def test_every_javascript_test_runs_in_the_browser_too() -> None:
+    folder = Path(__file__).parent
+    page = (folder / "run.html").read_text("utf-8")
+    for path in folder.glob("*.test.js"):
+        assert f'"{path.name.removesuffix(".test.js")}"' in page
+
+
 def test_every_import_exists() -> None:
     for path, text in SCRIPTS.items():
         for name in re.findall(r'from "([^"]+)"', text):
             assert (path.parent / name).resolve() in SCRIPTS, f"{path}: {name}"
+
+
+def test_fonts_are_shipped_with_their_licence() -> None:
+    style = FILES / "css" / "app.css"
+    fonts = re.findall(r'url\("([^"]+)"\)', SOURCES[style])
+    assert len(fonts) == 2
+    for name in fonts:
+        assert (style.parent / name).read_bytes().startswith(b"wOF2")
+    assert "SIL OPEN FONT LICENSE" in (FILES / "fonts" / "OFL.txt").read_text("utf-8")
 
 
 def test_the_api_has_every_route_the_page_uses() -> None:

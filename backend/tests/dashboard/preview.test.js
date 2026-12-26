@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { createPlayer } from "../../app/dashboard/js/player.js";
-import { previewUrls, previewView, tiles } from "../../app/dashboard/js/preview.js";
+import { crop, previewUrls, previewView, tiles, toScore } from "../../app/dashboard/js/preview.js";
 
 test("tiles are placed as the runtime places them", () => {
   assert.deepEqual(tiles(1), [{ left: 0, top: 0, width: 100, height: 100 }]);
@@ -15,17 +15,32 @@ test("tiles are placed as the runtime places them", () => {
 test("the picture is only shown while the pipeline runs and frames arrive", () => {
   for (const state of ["CREATED", "STARTING", "RUNNING", "STOPPING", "STOPPED", "ERROR"]) {
     for (const player of ["connecting", "live", "stalled", "failed"]) {
-      const view = previewView({ state, player, offline: [false] });
+      const view = previewView({ state, player });
       assert.equal(view.picture, state === "RUNNING" && player === "live", `${state} ${player}`);
       assert.ok(view.picture || view.title, `${state} ${player} needs words`);
     }
   }
 });
 
-test("a picture of cameras that are all offline is not shown", () => {
-  assert.equal(previewView({ state: "RUNNING", player: "live", offline: [true] }).title, "Camera offline");
-  assert.equal(previewView({ state: "RUNNING", player: "live", offline: [true, true] }).title, "All cameras offline");
-  assert.equal(previewView({ state: "RUNNING", player: "live", offline: [true, false] }).picture, true);
+test("the last picture of an offline camera is not shown", () => {
+  const view = previewView({ state: "RUNNING", player: "live", offline: true });
+  assert.deepEqual([view.picture, view.title], [false, "No signal"]);
+  assert.equal(previewView({ state: "RUNNING", player: "live", offline: true, current: false }).title, "Unknown");
+  assert.equal(previewView({ state: "STOPPED", player: "connecting", offline: true }).title, "Stopped");
+});
+
+test("one tile of the video fills the box", () => {
+  const [, second, third] = tiles(4).map(crop);
+  assert.deepEqual(crop(tiles(1)[0]), { width: "100%", height: "100%", left: "0%", top: "0%" });
+  assert.deepEqual(second, { width: "200%", height: "200%", left: "-100%", top: "0%" });
+  assert.deepEqual(third, { width: "200%", height: "200%", left: "0%", top: "-100%" });
+});
+
+test("the slider never asks for less than the threshold of the pipeline", () => {
+  assert.equal(toScore(33, 0.333), 0.333);
+  assert.equal(toScore(34, 0.337), 0.337);
+  assert.equal(toScore(70, 0.5), 0.7);
+  assert.equal(toScore(100, 0.5), 1);
 });
 
 test("preview addresses", () => {

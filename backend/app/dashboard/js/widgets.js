@@ -3,8 +3,19 @@ import { describe } from "./errors.js";
 
 export const statusLabel = ({ tone, label }) => h("span", { class: `status ${tone}` }, label);
 
-export const button = (label, onClick, { kind = "", ...props } = {}) =>
-  h("button", { type: "button", class: `button ${kind}`, onClick, ...props }, label);
+// A button that cannot be used now stays where the keyboard focus is, it only does nothing.
+export const button = (label, onClick, { kind = "", disabled = false, ...props } = {}) =>
+  h(
+    "button",
+    {
+      type: "button",
+      class: `button ${kind}`,
+      "aria-disabled": disabled ? "true" : null,
+      onClick: (event) => event.currentTarget.getAttribute("aria-disabled") !== "true" && onClick(event),
+      ...props,
+    },
+    label,
+  );
 
 export const empty = (title, text, action = null) =>
   h("div", { class: "empty" }, h("p", { class: "empty-title" }, title), h("p", {}, text), action);
@@ -36,9 +47,26 @@ export function announce(text) {
 
 let nextId = 1;
 
-function show(dialog, returnTo) {
+const open = new Map(); // dialog -> closes it, whatever it is doing
+
+// For a change of page.
+export const closeDialogs = () => [...open.values()].forEach((close) => close());
+
+function show(dialog, returnTo, isBusy) {
   document.body.append(dialog);
+  let leaving = false;
+  open.set(dialog, () => {
+    leaving = true;
+    dialog.close();
+  });
   dialog.addEventListener("close", () => {
+    if (dialog.open) return; // came late, it is shown again already
+    // Browsers let a second Escape through. The answer is still to come, so stay.
+    if (isBusy() && !leaving) {
+      dialog.showModal();
+      return;
+    }
+    open.delete(dialog);
     dialog.remove();
     // The list may have been rebuilt meanwhile, then the browser cannot return the focus itself.
     if (returnTo && !returnTo.isConnected && returnTo.dataset.key) focusKey(returnTo.dataset.key);
@@ -47,8 +75,8 @@ function show(dialog, returnTo) {
 }
 
 // A form in a dialog. `fields` are elements made by `field`, `submit` gets no arguments and may throw
-// an ApiError, which is shown at the field it belongs to.
-export function formDialog({ title, intro = null, content, submitLabel, busyLabel, submit, danger = false }) {
+// an ApiError, which is shown at the field it belongs to. `check` returns { field: message }.
+export function formDialog({ title, intro = null, content, submitLabel, busyLabel, submit, check = () => ({}), danger = false }) {
   const id = `dialog-${nextId++}`;
   const returnTo = document.activeElement;
   const problem = h("div", { class: "problem", role: "alert" });
@@ -66,13 +94,14 @@ export function formDialog({ title, intro = null, content, submitLabel, busyLabe
   const dialog = h("dialog", { "aria-labelledby": id, "aria-describedby": intro ? `${id}-intro` : null }, form);
   let busy = false;
   dialog.addEventListener("cancel", (event) => busy && event.preventDefault());
+  dialog.addEventListener("keydown", (event) => busy && event.key === "Escape" && event.preventDefault());
 
   async function onSubmit(event) {
     event.preventDefault();
     if (busy) return;
     clearFieldErrors(...form.querySelectorAll("[data-field]"));
     problem.replaceChildren();
-    if (!checkInputs(form)) return;
+    if (!checkInputs(form, check())) return;
     busy = true;
     send.disabled = cancel.disabled = true;
     send.textContent = busyLabel;
@@ -93,7 +122,7 @@ export function formDialog({ title, intro = null, content, submitLabel, busyLabe
   dialog.addEventListener("click", (event) => {
     if (event.target.closest?.("a")) dialog.close(); // a link to a pipeline that is in the way
   });
-  show(dialog, returnTo);
+  show(dialog, returnTo, () => busy);
   if (danger) cancel.focus();
   else form.querySelector("input, select")?.focus();
   return dialog;
@@ -137,10 +166,9 @@ function setFieldError(box, message) {
   target.textContent = message;
   const control = box.querySelector("input, select");
   if (!control) return;
+  target.id ||= `error-${nextId++}`;
   control.setAttribute("aria-invalid", "true");
-  if (target.id) {
-    control.setAttribute("aria-describedby", `${box.dataset.hint ?? ""} ${target.id}`.trim());
-  }
+  control.setAttribute("aria-describedby", `${box.dataset.hint ?? ""} ${target.id}`.trim());
 }
 
 function clearFieldErrors(...boxes) {
@@ -169,7 +197,7 @@ function showFieldErrors(form, fields) {
   return allShown;
 }
 
-function checkInputs(form) {
+function checkInputs(form, others) {
   const wrong = {};
   for (const control of form.elements) {
     const box = control.closest("[data-field]");
@@ -184,6 +212,7 @@ function checkInputs(form) {
         ? `${label} must be a number from ${control.min} to ${control.max}${control.step === "2" ? ", and even" : ""}.`
         : control.title || `${label} is not valid.`;
   }
+  Object.assign(wrong, others);
   if (Object.keys(wrong).length === 0) return true;
   showFieldErrors(form, wrong);
   return false;

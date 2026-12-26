@@ -18,13 +18,14 @@ function setup() {
       this.closed = true;
     }
   }
+  const runs = [];
   const stream = openStream(
     "ws://x",
-    { onEvent: (e) => events.push(e), onState: (s) => states.push(s) },
+    { onNewRun: () => runs.push(sockets.length), onEvent: (e) => events.push(e), onState: (s) => states.push(s) },
     { Socket, setTimer: (run, delay) => timers.push({ run, delay }), clearTimer: () => timers.splice(0), now: () => time, random: () => 0 },
   );
   const names = () => states.map((s) => s.state);
-  return { sockets, timers, states, events, stream, names, pass: (ms) => (time += ms) };
+  return { runs, sockets, timers, states, events, stream, names, pass: (ms) => (time += ms) };
 }
 
 test("events are passed on, broken ones are not", () => {
@@ -58,6 +59,25 @@ test("a steady connection starts the waiting anew, a short one does not", () => 
     return delay;
   };
   assert.deepEqual([fail(100), fail(100), fail(60000)], [1000, 2000, 1000]);
+});
+
+test("a new run is told, and the connection comes back at once", () => {
+  const { sockets, timers, runs, pass } = setup();
+  pass(5000);
+  sockets[0].onopen();
+  sockets[0].onclose({ code: 4001 });
+  assert.deepEqual([runs, sockets.length, timers.length], [[1], 2, 0]);
+  sockets[1].onclose({ code: 4001 }); // again at once: wait like after any loss
+  assert.deepEqual([runs.length, sockets.length, timers.length], [2, 2, 1]);
+});
+
+test("when the server answers again it does not wait any longer", () => {
+  const { sockets, timers, stream } = setup();
+  sockets[0].onclose({ code: 1006 });
+  stream.now();
+  assert.deepEqual([sockets.length, timers.length], [2, 0]);
+  stream.now(); // connecting already
+  assert.equal(sockets.length, 2);
 });
 
 test("a pipeline that does not exist is not asked for again", () => {
