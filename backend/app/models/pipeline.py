@@ -56,7 +56,7 @@ class Pipeline(Base):
     missing_model: Mapped[str | None]
 
     # NULL means one frame per camera.
-    fixed_batch_size: Mapped[int | None] = mapped_column("batch_size")
+    batch_size: Mapped[int | None]
     infer_interval: Mapped[int] = mapped_column(default=0)
     threshold: Mapped[float] = mapped_column(default=0.5)
     tracker_enabled: Mapped[bool] = mapped_column(default=True)
@@ -99,8 +99,8 @@ class Pipeline(Base):
         return [camera.id for camera in self.cameras]
 
     @property
-    def batch_size(self) -> int:
-        return self.fixed_batch_size or max(len(self.cameras), 1)
+    def frames_per_batch(self) -> int:
+        return self.batch_size or max(len(self.cameras), 1)
 
     @property
     def missing(self) -> list[str]:

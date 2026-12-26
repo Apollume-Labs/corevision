@@ -171,8 +171,6 @@ class PipelineService:
             values["output_rtsp_port"] = self._port(values["output_rtsp_port"], pipeline.id)
         if "camera_ids" in values:
             self._set_cameras(pipeline, values.pop("camera_ids"))
-        if "batch_size" in values:
-            pipeline.fixed_batch_size = values.pop("batch_size")
         for field, value in values.items():
             setattr(pipeline, field, value)
 
@@ -284,7 +282,7 @@ def _spec(pipeline: Pipeline) -> PipelineSpec:
         labels_file=model.labels_file,
         input_shape=model.input_shape,
         parser_type=model.parser_type,
-        batch_size=pipeline.batch_size,
+        batch_size=pipeline.frames_per_batch,
         infer_interval=pipeline.infer_interval,
         threshold=pipeline.threshold,
         tracker_enabled=pipeline.tracker_enabled,

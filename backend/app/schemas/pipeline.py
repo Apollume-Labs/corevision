@@ -79,7 +79,7 @@ class PipelineResponse(Response):
     camera_ids: list[int]
     model_id: int | None
     missing: list[str] = Field(description="Deleted cameras or model that must be replaced")
-    batch_size: int
+    batch_size: int | None = Field(description="null: one frame per camera")
     infer_interval: int
     threshold: float
     tracker_enabled: bool

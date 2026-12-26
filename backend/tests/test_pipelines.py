@@ -41,7 +41,7 @@ def test_defaults(client: TestClient) -> None:
     pipeline = add_pipeline(client, camera_ids=list(reversed(cameras)))
     expected = {
         "camera_ids": list(reversed(cameras)),
-        "batch_size": 3,
+        "batch_size": None,
         "infer_interval": 0,
         "threshold": 0.5,
         "tracker_enabled": True,
@@ -56,13 +56,16 @@ def test_defaults(client: TestClient) -> None:
     assert client.get(URL).json() == [pipeline]
 
 
-def test_automatic_batch_size_follows_the_cameras(client: TestClient) -> None:
+def test_automatic_batch_size_follows_the_cameras(client: TestClient, runtime: FakeRuntime) -> None:
     a, b = add_camera(client, "a")["id"], add_camera(client, "b")["id"]
     path = f"{URL}/{add_pipeline(client, camera_ids=[a])['id']}"
-    assert client.patch(path, json={"camera_ids": [b, a]}).json()["batch_size"] == 2
+    assert client.patch(path, json={"camera_ids": [b, a]}).json()["batch_size"] is None
+    client.post(f"{path}/start")
+    assert runtime.started[-1].batch_size == 2
+    client.post(f"{path}/stop")
     assert client.patch(path, json={"batch_size": 8}).json()["batch_size"] == 8
     assert client.patch(path, json={"camera_ids": [a]}).json()["batch_size"] == 8
-    assert client.patch(path, json={"batch_size": None}).json()["batch_size"] == 1
+    assert client.patch(path, json={"batch_size": None}).json()["batch_size"] is None
 
 
 @pytest.mark.parametrize(
