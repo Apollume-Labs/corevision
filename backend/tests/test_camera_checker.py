@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from ipaddress import ip_network
+from typing import Any
 
 import pytest
 
@@ -217,3 +218,61 @@ def test_address_outside_the_allowed_networks(host: str) -> None:
     with pytest.raises(Invalid) as error:
         checker.check(f"rtsp://{host}/live")
     assert error.value.code == "camera_address_not_allowed"
+
+
+def test_a_slow_name_does_not_hide_the_other_services(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without the gpu profile, looking up `triton` takes seconds before it fails."""
+    real = socket.getaddrinfo
+    triton_running = False
+
+    def lookup(host: str, *args: Any, **kwargs: Any) -> Any:
+        if host == "triton" and not triton_running:
+            time.sleep(2)
+            raise OSError
+        known = {"triton": "10.0.0.3", "postgres": "10.0.0.4", "alias": "10.0.0.4"}
+        return real(known.get(host, host), *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+    checker = RtspCameraChecker(1.5, (ip_network("10.0.0.0/8"),), ("triton", "postgres"))
+    for host in ("alias", "10.0.0.4"):
+        with pytest.raises(Invalid):
+            checker.check(f"rtsp://{host}:1/live")
+    # An answer that did not come is not remembered as "has no address".
+    triton_running = True
+    time.sleep(1.5)
+    monkeypatch.setattr(time, "monotonic", lambda now=time.monotonic: now() + 60)
+    with pytest.raises(Invalid):
+        checker.check("rtsp://10.0.0.3:1/live")
+
+
+def test_the_backend_itself_is_refused_without_a_lookup() -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.connect(("192.0.2.1", 9))  # sends nothing, only chooses the local address
+        own = probe.getsockname()[0]
+    checker = RtspCameraChecker(1, (ip_network("0.0.0.0/0"),))
+    with pytest.raises(Invalid) as error:
+        checker.check(f"rtsp://{own}:1/live")
+    assert "itself" in error.value.message
+
+
+def test_a_silent_tls_handshake_ends_in_time(server: Server) -> None:
+    checker = RtspCameraChecker(1, (ip_network("127.0.0.0/8"),))
+    lookup = checker._choose_address
+
+    def slow_lookup(*args: Any) -> Any:
+        time.sleep(0.6)
+        return lookup(*args)
+
+    checker._choose_address = slow_lookup  # type: ignore[method-assign]
+    real = socket.create_connection
+
+    def slow_connect(*args: Any, **kwargs: Any) -> socket.socket:
+        time.sleep(0.3)
+        return real(*args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(socket, "create_connection", slow_connect)
+        started = time.monotonic()
+        result = checker.check(server.url().replace("rtsp://", "rtsps://"))
+    assert "did not answer" in str(result.reason)
+    assert time.monotonic() - started < 1.2
