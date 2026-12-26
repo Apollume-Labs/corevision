@@ -1,0 +1,30 @@
+# Runs every check on a throwaway Postgres:
+#   docker compose -f compose.test.yml up --build --abort-on-container-exit --exit-code-from checks
+name: nightglass-test
+
+services:
+  checks:
+    build:
+      context: ./backend
+      target: checks
+    environment:
+      # Throwaway database: not published, stored in memory, gone after the run.
+      DATABASE_URL: postgresql://test:test@postgres:5432/test
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    attach: false
+    command: postgres -c fsync=off
+    environment:
+      POSTGRES_USER: test
+      POSTGRES_PASSWORD: test
+      POSTGRES_DB: test
+    tmpfs: /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "test"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
