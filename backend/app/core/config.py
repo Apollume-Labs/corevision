@@ -1,0 +1,76 @@
+"""All settings, read once from environment variables. See .env.example."""
+
+from ipaddress import IPv4Network, IPv6Network, ip_network
+from typing import Annotated, Literal, Self
+
+from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
+
+Port = Annotated[int, Field(ge=1, le=65535)]
+OutputPort = Annotated[int, Field(ge=1024, le=65535)]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_ignore_empty=True, hide_input_in_errors=True, frozen=True)
+
+    database_url: SecretStr
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    sql_echo: bool = False
+
+    triton_host: str = "triton"
+    triton_grpc_port: Port = 8001
+    triton_timeout_seconds: float = Field(default=3, gt=0, le=30)
+
+    camera_check_timeout_seconds: float = Field(default=5, gt=0, le=8)
+    # Private networks only: the backend connects to addresses that API users choose.
+    camera_allowed_networks: Annotated[tuple[IPv4Network | IPv6Network, ...], NoDecode] = (
+        IPv4Network("10.0.0.0/8"),
+        IPv4Network("172.16.0.0/12"),
+        IPv4Network("192.168.0.0/16"),
+        IPv6Network("fc00::/7"),
+    )
+
+    output_rtsp_port_min: OutputPort = 8554
+    output_rtsp_port_max: OutputPort = 8653
+
+    @field_validator("database_url")
+    @classmethod
+    def _postgres_url(cls, value: SecretStr) -> SecretStr:
+        try:
+            backend = make_url(value.get_secret_value()).get_backend_name()
+        except (ArgumentError, ValueError):
+            backend = ""
+        if backend != "postgresql":
+            raise ValueError("must look like postgresql://user:password@host:5432/database")
+        return value
+
+    @field_validator("camera_allowed_networks", mode="before")
+    @classmethod
+    def _split_networks(cls, value: object) -> object:
+        if isinstance(value, str):
+            return tuple(ip_network(part.strip()) for part in value.split(",") if part.strip())
+        return value
+
+    @model_validator(mode="after")
+    def _port_range(self) -> Self:
+        if self.output_rtsp_port_min > self.output_rtsp_port_max:
+            raise ValueError("OUTPUT_RTSP_PORT_MIN must not be above OUTPUT_RTSP_PORT_MAX")
+        return self
+
+    @property
+    def triton_url(self) -> str:
+        return f"{self.triton_host}:{self.triton_grpc_port}"
+
+
+def load_settings() -> Settings:
+    """Read the settings, or stop the program with a message that names each wrong variable."""
+    try:
+        return Settings()
+    except ValidationError as error:
+        problems = [
+            f"  {str(e['loc'][0]).upper() + ': ' if e['loc'] else ''}{e['msg']}"
+            for e in error.errors(include_input=False, include_url=False)
+        ]
+        raise SystemExit("Invalid configuration:\n" + "\n".join(problems)) from None
