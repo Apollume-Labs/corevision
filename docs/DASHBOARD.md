@@ -8,30 +8,44 @@ strict content security policy (`backend/app/api/dashboard.py`).
 
 | File in `js/` | What it does |
 |---|---|
-| `app.js` | Addresses (`#/cameras`), health, the notice when the backend is gone |
+| `app.js`, `page.js` | Addresses (`#/cameras`), health, the notice when the backend is gone, and what ends with a page |
 | `api.js`, `errors.js` | Requests, and API errors in plain words |
-| `status.js` | What each state means and which actions it allows |
+| `lists.js`, `store.js` | The cameras, pipelines and models that all pages share |
+| `status.js`, `measures.js` | What states and measurements mean, and which actions a state allows |
 | `views/` | One file per page |
-| `pipeline-form.js`, `pipeline-actions.js` | Shared by the list and the page of a pipeline |
-| `preview.js`, `player.js` | What the picture area shows, and WebRTC with HLS as fallback |
-| `stream.js`, `sightings.js` | The event WebSocket, and events turned into a short list |
+| `pipeline-form.js`, `pipeline-actions.js` | Shared by the pages that show pipelines |
+| `picture.js`, `player.js`, `preview.js` | The live picture: one connection per pipeline, WebRTC with HLS as fallback, and where each camera is in it |
+| `feed.js`, `stream.js`, `runs.js`, `sightings.js` | The event WebSockets, and events turned into a short list of what was seen |
 | `dom.js`, `widgets.js`, `poll.js`, `format.js` | Small helpers |
+
+`fonts/` holds Hanken Grotesk under the SIL Open Font License 1.1: latin and latin-ext, weights 400 to
+700, as WOFF2.
 
 ## Rules
 
 - Build elements with `h()`. Text from the API must stay text: a test refuses `innerHTML` and similar.
 - No inline script or style, and no address of another site.
 - A picture is only shown while new frames arrive. After 3 s without one, it is covered.
+- Coral (`--accent`) is for the chosen camera and the main button, and never means a problem. Problems
+  and deleting are yellow (`--problem`), and always have words too.
+- While the API does not answer, states are "Unknown" and measurements are dashes.
 - Do not ask `/models` or `/health/ready` often: without Triton they take seconds. Use `poll()`, which
   waits for the answer first and rests while the page is hidden.
 
 ## Behaviour worth knowing
 
-- The detection list shows objects, not events: one line per tracked object. Without tracking, one
-  line per class and camera until it has been gone for 2 s. The newest 200 lines are kept, in the
-  page only.
-- A camera's part of the picture is covered when its status is offline, or when its events stop for
-  4 s while the event connection is open.
+- A pipeline with several cameras is one video with a grid. The large view is that video, cut to one
+  camera. The small views are drawn from the same video, 8 times a second.
+- The boxes are part of the video. The slider asks the API to draw fewer of them, which changes the
+  picture for everyone who watches. It filters "Just seen" in the page, and not the events page. It cannot
+  go below the threshold of the pipeline, because nothing below it is reported.
+- "Just seen" and the events page show objects, not events: one line per tracked object. Without
+  tracking, one line per class and camera until it has been gone for 2 s. They start when the page is
+  opened, and keep 200 lines for each pipeline.
+- Track numbers start again with every run, so the page keeps runs apart. It notices a new run by the
+  state of the pipeline, or when the event connection is closed with code 4001.
+- A camera's picture is covered when its status is offline, or when its events stop for 4 s while the
+  event connection is open.
 - After 30 s in the background, the page closes its video and events. It opens them again when shown.
 - HLS needs a browser that plays it without help. In others, only WebRTC works.
 
@@ -57,9 +71,11 @@ test with the real runtime.
 ## Tests
 
 `pytest tests/dashboard` checks the files, the routes they use and the mock server. The JavaScript tests
-run with Node 20 or later, or without Node at
-<http://127.0.0.1:8700/_repo/tests/dashboard/run.html>:
+run with Node 24:
 
 ```
 node --test backend/tests/dashboard/*.test.js
 ```
+
+<http://127.0.0.1:8700/_repo/tests/dashboard/run.html> runs them in a browser, and also
+`elements.browser.js`, which needs a real page. CI does not run that one.
