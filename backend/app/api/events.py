@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import suppress
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -33,25 +34,20 @@ async def pipeline_events(socket: WebSocket, pipeline_id: PathId, services: Serv
         await socket.accept()  # listening already, so nothing is missed from here on
 
         async def send() -> None:
-            while True:
-                await socket.send_text(await listener.events.get())
+            with suppress(WebSocketDisconnect):
+                while True:
+                    await socket.send_text(await listener.events.get())
 
-        async def wait_for_the_end() -> None:
+        async def wait_for_client() -> None:
             while (await socket.receive())["type"] != "websocket.disconnect":
                 pass
 
-        sender = asyncio.create_task(send())
-        receiver = asyncio.create_task(wait_for_the_end())
-        waiting: set[asyncio.Future[Any]] = {sender, receiver, listener.ended}
-        try:
+        async with asyncio.TaskGroup() as group:
+            client = [group.create_task(send()), group.create_task(wait_for_client())]
+            waiting: set[asyncio.Future[Any]] = {*client, listener.ended}
             await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
-        finally:
-            sender.cancel()
-            receiver.cancel()
-            results = await asyncio.gather(sender, receiver, return_exceptions=True)
-        for result in results:
-            if isinstance(result, Exception) and not isinstance(result, WebSocketDisconnect):
-                raise result
-        # Both were still at work, so the client is still there.
-        if listener.ended.done() and sender.cancelled() and receiver.cancelled():
+            client_is_there = not any(task.done() for task in client)
+            for task in client:
+                task.cancel()
+        if client_is_there:
             await socket.close(*listener.ended.result())
