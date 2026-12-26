@@ -1,0 +1,60 @@
+# 0004. RTSP from the pipeline, WebRTC and HLS through MediaMTX
+
+Status: accepted, 2026-12-26
+
+## Context
+
+The spec promises `rtsp://<host>:<output_rtsp_port>/live` per pipeline. Browsers cannot play RTSP.
+Encoding the picture a second time for browsers would waste the GPU.
+
+## Decision
+
+- Each pipeline encodes once (H.264, baseline, no B-frames, a key frame every second) and serves it from
+  its own RTSP server at `rtsp://<host>:<output_rtsp_port>/live`.
+- One [MediaMTX](https://github.com/bluenviron/mediamtx) 1.23.0 container (MIT) turns that into WebRTC
+  and HLS without encoding again. It connects only while somebody is watching.
+- One path rule covers all pipelines, so nothing has to be configured when a pipeline starts:
+
+```yaml
+paths:
+  "~^live/([0-9]{4,5})$":
+    source: rtsp://runtime:$G1/live
+    sourceOnDemand: yes
+    sourceProtocol: tcp
+```
+
+| Use | Address |
+|---|---|
+| RTSP player | `rtsp://127.0.0.1:<port>/live` |
+| Browser, WebRTC (WHEP) | `http://127.0.0.1:8889/live/<port>/whep` |
+| Browser, HLS as fallback | `http://127.0.0.1:8888/live/<port>/index.m3u8` |
+
+- The dashboard tries WebRTC first and uses HLS if no picture arrives within 5 s.
+- With several cameras the picture is a grid, in the order of the start request:
+  `columns = ceil(sqrt(n))`, `rows = ceil(n / columns)`, filled row by row. The dashboard uses this to
+  put "offline" over the tile of a camera whose status is offline. Each frame keeps its aspect ratio.
+- `runtime` publishes the output port range on 127.0.0.1. MediaMTX publishes 8888, 8889 and the WebRTC
+  media port, also on 127.0.0.1. Its own RTSP port and its API are not published.
+
+## Two settings that matter with Docker
+
+- WebRTC media uses TCP, `webrtcLocalTCPAddress: :8189`, with `webrtcAdditionalHosts: [127.0.0.1]`.
+- The media port must have the same number inside and outside the container. MediaMTX tells the browser
+  the inside number. With different numbers the connection fails after 10 s with
+  `deadline exceeded while waiting connection`.
+
+## Evidence
+
+Tried on the target PC with this path rule, on other host ports:
+
+- An RTSP client reads `/live` as H.264 Constrained Baseline, 1280x720, 25 frames per second.
+- A Chromium-based browser played a four-camera grid over WebRTC, with boxes, class names, scores and
+  track numbers.
+- The HLS playlist was served. HLS playback in a browser and Firefox were not tried.
+
+## Consequences
+
+- Watching costs no GPU time beyond the one encoder that runs anyway.
+- MediaMTX can reach any port of the `runtime` container that matches the rule, but no other host.
+- Keep the output port range small, for example 20 ports: Docker opens every published port at start.
+- The image variant with FFmpeg contains GPL software. Only the test camera needs it, not the product.
