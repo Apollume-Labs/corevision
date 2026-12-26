@@ -110,3 +110,12 @@ def test_passwords_never_reach_logs_or_responses(client: TestClient, settings: S
     assert "INSERT INTO cameras" in out
     assert "S3cretX" not in out
     assert "S3cretX" not in "".join(texts)
+
+
+def test_the_server_access_log_is_off(client: TestClient) -> None:
+    """It repeats every request, with the query string."""
+    logs = capture_logs()
+    logging.getLogger("uvicorn.access").info("GET /api/v1/cameras?search=hidden")
+    client.get("/health/live")
+    assert "hidden" not in logs.getvalue()
+    assert "/health/live" not in logs.getvalue().replace("http://testserver/health/live", "")

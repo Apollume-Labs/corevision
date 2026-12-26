@@ -52,7 +52,10 @@ class RequestContextMiddleware:
                 await response(scope, receive, send_with_id)
         finally:
             # Not the query string: it can hold search text.
-            logger.info(
+            # The container health check asks every few seconds.
+            level = logging.DEBUG if scope["path"] == "/health/live" else logging.INFO
+            logger.log(
+                level,
                 "Request",
                 extra={
                     "method": scope["method"],

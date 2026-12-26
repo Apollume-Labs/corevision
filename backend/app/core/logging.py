@@ -41,7 +41,9 @@ def configure_logging(level: str, *, sql: bool = False) -> None:
     # Not `echo=True`: that adds a second, plain text handler.
     logging.getLogger("sqlalchemy.engine").setLevel(logging.INFO if sql else logging.WARNING)
     # Uvicorn installs its own text handlers before it loads the app.
-    for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+    for name in ("uvicorn", "uvicorn.error"):
         logger = logging.getLogger(name)
         logger.handlers.clear()
         logger.propagate = True
+    # Our own middleware logs requests, without the query string.
+    logging.getLogger("uvicorn.access").disabled = True
