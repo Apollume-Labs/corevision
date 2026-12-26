@@ -1,0 +1,188 @@
+import { h, focusKey } from "./dom.js";
+import { describe } from "./errors.js";
+
+export const statusLabel = ({ tone, label }) => h("span", { class: `status ${tone}` }, label);
+
+export const button = (label, onClick, { kind = "", ...props } = {}) =>
+  h("button", { type: "button", class: `button ${kind}`, onClick, ...props }, label);
+
+export const empty = (title, text, action = null) =>
+  h("div", { class: "empty" }, h("p", { class: "empty-title" }, title), h("p", {}, text), action);
+
+export const loading = (text) => h("p", { class: "loading" }, text);
+
+// An API error in words, with links to the pipelines that are in the way.
+export function errorNote(error, { retry = null } = {}) {
+  const { message, links } = describe(error);
+  return h(
+    "div",
+    { class: "note bad" },
+    h("p", {}, message),
+    links.length > 0 &&
+      h("p", {}, "Open ", links.map((p, i) => [i > 0 && ", ", h("a", { href: `#/pipelines/${p.id}` }, p.name)])),
+    retry && button("Try again", retry, { "data-key": "retry" }),
+  );
+}
+
+const region = () => document.getElementById("announce");
+
+// For screen readers: the result of something the user did. Never for live data.
+export function announce(text) {
+  region().textContent = "";
+  setTimeout(() => {
+    region().textContent = text;
+  }, 50);
+}
+
+let nextId = 1;
+
+function show(dialog, returnTo) {
+  document.body.append(dialog);
+  dialog.addEventListener("close", () => {
+    dialog.remove();
+    // The list may have been rebuilt meanwhile, then the browser cannot return the focus itself.
+    if (returnTo && !returnTo.isConnected && returnTo.dataset.key) focusKey(returnTo.dataset.key);
+  });
+  dialog.showModal();
+}
+
+// A form in a dialog. `fields` are elements made by `field`, `submit` gets no arguments and may throw
+// an ApiError, which is shown at the field it belongs to.
+export function formDialog({ title, intro = null, content, submitLabel, busyLabel, submit, danger = false }) {
+  const id = `dialog-${nextId++}`;
+  const returnTo = document.activeElement;
+  const problem = h("div", { class: "problem", role: "alert" });
+  const send = h("button", { type: "submit", class: `button ${danger ? "danger" : "primary"}` }, submitLabel);
+  const cancel = button("Cancel", () => dialog.close());
+  const form = h(
+    "form",
+    { novalidate: true, onSubmit },
+    h("h2", { id }, title),
+    intro && h("p", { class: "intro", id: `${id}-intro` }, intro),
+    content,
+    problem,
+    h("div", { class: "dialog-actions" }, cancel, send),
+  );
+  const dialog = h("dialog", { "aria-labelledby": id, "aria-describedby": intro ? `${id}-intro` : null }, form);
+  let busy = false;
+  dialog.addEventListener("cancel", (event) => busy && event.preventDefault());
+
+  async function onSubmit(event) {
+    event.preventDefault();
+    if (busy) return;
+    clearFieldErrors(form);
+    problem.replaceChildren();
+    if (!checkInputs(form)) return;
+    busy = true;
+    send.disabled = cancel.disabled = true;
+    send.textContent = busyLabel;
+    try {
+      await submit();
+      busy = false;
+      dialog.close();
+    } catch (error) {
+      if (!showFieldErrors(form, describe(error).fields)) problem.append(errorNote(error));
+    } finally {
+      busy = false;
+      send.disabled = cancel.disabled = false;
+      send.textContent = submitLabel;
+    }
+  }
+
+  dialog.addEventListener("click", (event) => {
+    if (event.target.closest?.("a")) dialog.close(); // a link to a pipeline that is in the way
+  });
+  show(dialog, returnTo);
+  if (danger) cancel.focus();
+  else form.querySelector("input, select")?.focus();
+  return dialog;
+}
+
+export const confirmDialog = ({ title, text, label, busyLabel, action }) =>
+  formDialog({ title, intro: text, content: null, submitLabel: label, busyLabel, submit: action, danger: true });
+
+// A labelled control with a hint and a place for its error.
+export function field(name, label, control, hint = null) {
+  const id = `field-${nextId++}`;
+  const hintId = hint ? `${id}-hint` : "";
+  control.id = id;
+  control.name = name;
+  if (hint) control.setAttribute("aria-describedby", hintId);
+  return h(
+    "div",
+    { class: "field", "data-field": name, "data-hint": hintId },
+    h("label", { for: id }, label),
+    control,
+    hint && h("p", { class: "hint", id: hintId }, hint),
+    h("p", { class: "field-error", id: `${id}-error` }),
+  );
+}
+
+export function checkbox(name, label, checked, hint = null) {
+  const id = `field-${nextId++}`;
+  const control = h("input", { type: "checkbox", id, name, checked, "aria-describedby": hint && `${id}-hint` });
+  const element = h(
+    "div",
+    { class: "field check", "data-field": name },
+    h("label", { for: id }, control, h("span", {}, label)),
+    hint && h("p", { class: "hint", id: `${id}-hint` }, hint),
+    h("p", { class: "field-error" }),
+  );
+  return { element, control };
+}
+
+function setFieldError(box, message) {
+  const target = box.querySelector(".field-error");
+  target.textContent = message;
+  const control = box.querySelector("input, select");
+  if (!control) return;
+  control.setAttribute("aria-invalid", "true");
+  if (target.id) {
+    control.setAttribute("aria-describedby", `${box.dataset.hint ?? ""} ${target.id}`.trim());
+  }
+}
+
+function clearFieldErrors(form) {
+  for (const box of form.querySelectorAll("[data-field]")) {
+    box.querySelector(".field-error").textContent = "";
+    box.querySelector("[aria-invalid]")?.removeAttribute("aria-invalid");
+  }
+}
+
+// False when an error has no field in this form, so that it is shown below the form instead.
+function showFieldErrors(form, fields) {
+  let first = null;
+  let allShown = Object.keys(fields).length > 0;
+  for (const [name, message] of Object.entries(fields)) {
+    const box = form.querySelector(`[data-field="${CSS.escape(name)}"]`);
+    if (!box) {
+      allShown = false;
+      continue;
+    }
+    setFieldError(box, message);
+    box.closest("details")?.setAttribute("open", "");
+    first ??= box;
+  }
+  first?.querySelector("input, select")?.focus();
+  return allShown;
+}
+
+function checkInputs(form) {
+  const wrong = {};
+  for (const control of form.elements) {
+    const box = control.closest("[data-field]");
+    if (!box || !control.willValidate || control.checkValidity()) continue;
+    const label = box.querySelector("label").textContent;
+    const { validity } = control;
+    wrong[box.dataset.field] ??= validity.valueMissing
+      ? `${label} is needed.`
+      : validity.rangeUnderflow || validity.rangeOverflow || validity.badInput || validity.stepMismatch
+        ? `${label} must be a number from ${control.min} to ${control.max}${control.step === "2" ? ", and even" : ""}.`
+        : control.title || `${label} is not valid.`;
+  }
+  if (Object.keys(wrong).length === 0) return true;
+  showFieldErrors(form, wrong);
+  return false;
+}
+
+export const numberOrNull = (control) => (control.value.trim() === "" ? null : Number(control.value));
