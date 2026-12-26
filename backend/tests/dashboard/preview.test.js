@@ -6,9 +6,13 @@ import { crop, previewUrls, previewView, tiles, toScore } from "../../app/dashbo
 
 test("tiles are placed as the runtime places them", () => {
   assert.deepEqual(tiles(1), [{ left: 0, top: 0, width: 100, height: 100 }]);
-  assert.deepEqual(tiles(2).map((t) => [t.left, t.top, t.height]), [[0, 0, 100], [50, 0, 100]]);
+  assert.deepEqual(tiles(2).map((t) => [t.left, t.top]), [[0, 0], [50, 0]]);
   assert.deepEqual(tiles(3).map((t) => [t.left, t.top]), [[0, 0], [50, 0], [0, 50]]);
-  assert.equal(tiles(5).length, 5);
+  assert.deepEqual(tiles(5).map((t) => t.left < 33 && t.top > 33), [false, false, false, true, false]);
+  for (let n = 1; n <= 16; n += 1) {
+    const side = 100 / Math.ceil(Math.sqrt(n));
+    assert.ok(tiles(n).every((t) => t.width === side && t.height === side), `${n} keep the shape of the picture`);
+  }
   assert.deepEqual(tiles(0), []);
 });
 

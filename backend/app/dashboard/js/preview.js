@@ -1,15 +1,15 @@
 // What the preview area shows. Only pure functions, no page and no network.
 
-// The same rule as the runtime (docs/adr/0004): filled row by row, in the order of the cameras.
+// The same rule as the runtime (docs/adr/0004): as many rows as columns, so that each tile has the
+// shape of the whole picture. Filled row by row, in the order of the cameras.
 export function tiles(n) {
   if (n < 1) return [];
   const columns = Math.ceil(Math.sqrt(n));
-  const rows = Math.ceil(n / columns);
   return Array.from({ length: n }, (_, i) => ({
     left: ((i % columns) * 100) / columns,
-    top: (Math.floor(i / columns) * 100) / rows,
+    top: (Math.floor(i / columns) * 100) / columns,
     width: 100 / columns,
-    height: 100 / rows,
+    height: 100 / columns,
   }));
 }
 
