@@ -35,12 +35,21 @@ jobs:
       - name: Compose refuses to start without a password
         run: |
           if docker compose config --quiet; then exit 1; fi
-      - name: Build and start without Triton, which needs a GPU
+      - name: Build and start (Triton needs a GPU and is not part of it)
         run: |
           echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" > .env
-          docker compose up --build --wait backend
+          docker compose up --build --wait
           curl --fail --silent --show-error http://127.0.0.1:8000/health/ready
           test "$(curl --fail --silent http://127.0.0.1:8000/api/v1/cameras)" = "[]"
+      - name: No service logs a camera password
+        run: |
+          for expected in 201 409; do
+            status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+              --json '{"name":"a","rtsp_url":"rtsp://user:S3cretX@192.168.255.254:1/s"}' \
+              http://127.0.0.1:8000/api/v1/cameras)
+            test "$status" = "$expected"
+          done
+          if docker compose logs | grep --count S3cretX; then exit 1; fi
       - name: Logs
         if: failure()
         run: docker compose logs

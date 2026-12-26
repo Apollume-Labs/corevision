@@ -33,7 +33,7 @@ password in `.env`; the file shows how to generate one:
 cp .env.example .env
 ```
 
-Then start everything:
+Then start the API and its database:
 
 ```
 docker compose up --build -d
@@ -42,16 +42,18 @@ docker compose up --build -d
 The database tables are created by themselves. The API documentation is then at
 <http://localhost:8000/docs>.
 
-Triton needs an NVIDIA GPU, and its image is a download of about 7.5 GB. To try
-the API without it:
+To register models you also need Triton. It needs an NVIDIA GPU, and its image is
+a download of about 7.5 GB that contains [software under NVIDIA's own
+terms](docs/THIRD_PARTY.md). Start everything including Triton with:
 
 ```
-docker compose up --build -d backend
+docker compose --profile gpu up --build -d
 ```
 
-Put models for Triton in `infra/triton/model_repo`, in the
+Put models in `infra/triton/model_repo`, in the
 [layout Triton expects](docs/ARCHITECTURE.md#6-model-integration-architecture),
-and restart Triton to load them.
+and restart Triton to load them. Use `--profile gpu` with `docker compose down`
+too, or set `COMPOSE_PROFILES=gpu` in `.env` and leave it out everywhere.
 
 All ports are published on this computer only. The API has no login: read
 [SECURITY.md](SECURITY.md) before you change that. `.env.example` lists all

@@ -13,13 +13,16 @@ this repository. Versions are in `backend/uv.lock`.
 | BSD-3-Clause, 0BSD, MIT, Zlib, CC0-1.0 | numpy |
 | Apache-2.0 | grpcio, ml_dtypes, opentelemetry-api, packaging (or BSD-2-Clause) |
 | PSF-2.0 | typing_extensions, Python |
-| **LGPL with exceptions** | psycopg2-binary, the PostgreSQL driver |
+| **LGPL-3.0-only** | psycopg and psycopg-binary, the PostgreSQL driver |
 
-All can be used by an MIT project. psycopg2 is the only copyleft one: it is used as an unmodified,
-separate library, and whoever distributes a changed psycopg2 must publish those changes.
+All can be used by an MIT project. psycopg is the only copyleft one. It is used as an
+unmodified, separate library that can be replaced, which the LGPL allows; whoever distributes a changed
+psycopg must publish those changes.
 The image is based on Debian, whose packages have their own licences.
 
 ## Services that Compose downloads
+
+Triton is only downloaded when you ask for it with `--profile gpu`.
 
 | Service | Licence |
 |---|---|
