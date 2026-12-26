@@ -1,0 +1,35 @@
+# Previews for browsers (docs/adr/0004). Everything that is not needed is off.
+logLevel: info
+rtmp: false
+srt: false
+moq: false
+
+# Inside the Compose network only. MediaMTX itself uses it, and it is not published.
+rtspAddress: :8554
+rtspTransports: [tcp]
+
+# Only these web pages may read a preview. Otherwise any page you visit could.
+# To change it, set PREVIEW_ORIGINS in .env.
+hlsAddress: :8888
+hlsVariant: lowLatency
+hlsAllowOrigins: ["http://localhost:8000", "http://127.0.0.1:8000"]
+webrtcAddress: :8889
+webrtcAllowOrigins: ["http://localhost:8000", "http://127.0.0.1:8000"]
+
+# The browser is told this port number, so it must be the same outside the container.
+webrtcLocalUDPAddress: ""
+webrtcLocalTCPAddress: :8189
+webrtcAdditionalHosts: [127.0.0.1]
+
+# Watching is allowed, sending video here is not.
+authInternalUsers:
+  - user: any
+    permissions:
+      - action: read
+
+paths:
+  # /live/8601 is read from the pipeline with that output port, only while somebody watches.
+  "~^live/([0-9]{4,5})$":
+    source: rtsp://runtime:$G1/live
+    sourceOnDemand: true
+    sourceProtocol: tcp

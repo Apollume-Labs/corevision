@@ -1,0 +1,4 @@
+# Your own files stay out of git.
+*
+!.gitignore
+!README.md

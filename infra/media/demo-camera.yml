@@ -1,0 +1,26 @@
+# A camera to try Nightglass with: plays infra/media/clips/street.mp4 in a loop.
+# Use rtsp://demo-camera:8554/cam-1, up to cam-8, as camera addresses.
+logLevel: info
+rtmp: false
+srt: false
+moq: false
+hls: false
+webrtc: false
+rtspAddress: :8554
+rtspTransports: [tcp]
+
+authInternalUsers:
+  - user: any
+    permissions:
+      - action: read
+  - user: any
+    ips: [127.0.0.1, "::1"]
+    permissions:
+      - action: publish
+
+paths:
+  "~^cam-[1-8]$":
+    runOnDemand: >-
+      ffmpeg -v error -re -stream_loop -1 -i /clips/street.mp4 -c copy
+      -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/$MTX_PATH
+    runOnDemandRestart: true

@@ -69,7 +69,7 @@ services:
   # not open source (docs/THIRD_PARTY.md). The rest of the stack works without it.
   triton:
     profiles: [gpu]
-    image: nvcr.io/nvidia/tritonserver:25.12-py3
+    image: nvcr.io/nvidia/tritonserver:25.12-py3@sha256:895d0ad4c8a5cca1b089c757bd3449114444f31c711e48623fa1b4d94a43bc7d
     # Without the second option, one model that fails to load stops all of Triton.
     command: tritonserver --model-repository=/models --exit-on-error=false
     ports:
@@ -90,6 +90,83 @@ services:
       timeout: 5s
       start_period: 60s
       retries: 6
+    restart: unless-stopped
+
+  # Decodes the cameras, runs the pipelines and serves their previews over RTSP.
+  runtime:
+    profiles: [gpu]
+    build:
+      context: ./runtime
+      additional_contexts:
+        templates: ./infra/deepstream/templates
+    # Holds NVIDIA software: do not push it to a registry (docs/THIRD_PARTY.md).
+    image: nightglass-runtime
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      TRITON_HOST: ${TRITON_HOST:-triton}
+      TRITON_GRPC_PORT: ${TRITON_GRPC_PORT:-8001}
+      NG_REPORT_URL: http://backend:8000/internal/runtime/reports
+      # Decoding and encoding on the GPU need more than Docker gives by default.
+      NVIDIA_DRIVER_CAPABILITIES: all
+    # Port 8080, the runtime's own API, has no login and must never be published.
+    ports:
+      - "127.0.0.1:8601-8620:8601-8620" # RTSP previews, one port per pipeline
+    volumes:
+      - ./infra/labels:/labels:ro
+    init: true
+    shm_size: 1gb
+    stop_grace_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  # Previews for browsers, over WebRTC and HLS. Its image holds nothing but the program, so there is
+  # no command for a health check.
+  media:
+    profiles: [gpu]
+    image: bluenviron/mediamtx:1.23.0@sha256:f4834aaaae8fc4ddd120c19e2355d970a3d261202a9050c4fa69e56c55ef8b4a
+    environment:
+      MTX_HLSALLOWORIGINS: ${PREVIEW_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}
+      MTX_WEBRTCALLOWORIGINS: ${PREVIEW_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}
+    ports:
+      - "127.0.0.1:8888:8888" # HLS
+      - "127.0.0.1:8889:8889" # WebRTC, web page and signalling
+      - "127.0.0.1:8189:8189" # WebRTC, video. The number must be the same on both sides
+    volumes:
+      - ./infra/media/mediamtx.yml:/mediamtx.yml:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+
+  # Only with `--profile demo`: plays the sample clip as rtsp://demo-camera:8554/cam-1 to cam-8. Make
+  # the clip first, see compose.assets.yml. This image contains FFmpeg, which is GPL software.
+  demo-camera:
+    profiles: [demo]
+    image: bluenviron/mediamtx:1.23.0-ffmpeg@sha256:5eaaa67d61e2202458684c8b7da2c4f91f9536970a69db37858b3044a8b016d0
+    volumes:
+      - ./infra/media/demo-camera.yml:/mediamtx.yml:ro
+      - ./infra/media/clips:/clips:ro
+    healthcheck:
+      # The camera answers, and the clip is there.
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8554 && test -f /clips/street.mp4"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     restart: unless-stopped
 
 volumes:
