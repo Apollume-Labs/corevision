@@ -1,5 +1,6 @@
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 
 import pytest
@@ -9,6 +10,7 @@ from sqlalchemy.engine import Engine, make_url
 
 from alembic import command
 from app.core.config import Settings
+from app.infrastructure.database import make_engine
 from app.migrate import ALEMBIC_INI, migrate
 
 INITIAL = "3c9844875b64"
@@ -16,11 +18,13 @@ INITIAL = "3c9844875b64"
 
 @pytest.fixture
 def empty_database(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Iterator[Engine]:
-    admin = create_engine(settings.database_url.get_secret_value(), isolation_level="AUTOCOMMIT")
+    admin = make_engine(settings).execution_options(isolation_level="AUTOCOMMIT")
     with admin.connect() as connection:
         connection.execute(text("DROP DATABASE IF EXISTS migration_test WITH (FORCE)"))
         connection.execute(text("CREATE DATABASE migration_test"))
-    url = make_url(settings.database_url.get_secret_value()).set(database="migration_test")
+    url = make_url(settings.database_url.get_secret_value()).set(
+        drivername="postgresql+psycopg", database="migration_test"
+    )
     monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
     engine = create_engine(url)
     yield engine
@@ -106,4 +110,23 @@ def test_migrate_gives_up_with_an_error_when_there_is_no_database(
         [sys.executable, "-c", code], capture_output=True, text=True, timeout=30, check=False
     )
     assert result.returncode != 0
+    assert "S3cretX" not in result.stdout + result.stderr
+
+
+def test_migrate_stops_at_once_when_the_server_refuses(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = make_url(settings.database_url.get_secret_value()).set(password="S3cretX")
+    monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
+    started = time.monotonic()
+    result = subprocess.run(
+        [sys.executable, "-m", "app.migrate"],
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert time.monotonic() - started < 10
+    assert "password authentication failed" in result.stdout
     assert "S3cretX" not in result.stdout + result.stderr

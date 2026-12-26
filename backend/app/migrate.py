@@ -1,6 +1,7 @@
 """Bring the database up to date: python -m app.migrate"""
 
 import logging
+import re
 import time
 from pathlib import Path
 
@@ -14,6 +15,9 @@ from app.infrastructure.database import make_engine
 
 ALEMBIC_INI = str(Path(__file__).parent.parent / "alembic.ini")
 
+# Refusals that end by themselves. Others, such as a wrong password, need a person.
+_PASSING = re.compile(r"starting up|shutting down|recovery|not yet accepting|too many")
+
 logger = logging.getLogger(__name__)
 
 
@@ -26,11 +30,15 @@ def migrate(wait_seconds: float = 60) -> None:
         try:
             engine.connect().close()
             break
-        except OperationalError:
-            if time.monotonic() > deadline:
-                logger.error("The database did not answer within %s seconds", wait_seconds)
+        except OperationalError as error:
+            reason = str(error.orig).strip()
+            if "FATAL:" in reason and not _PASSING.search(reason):
+                logger.error("The database refused the connection: %s", reason)
                 raise SystemExit(1) from None
-            logger.info("Waiting for the database")
+            if time.monotonic() > deadline:
+                logger.error("No database within %s seconds: %s", wait_seconds, reason)
+                raise SystemExit(1) from None
+            logger.info("Waiting for the database: %s", reason)
             time.sleep(1)
     engine.dispose()
     command.upgrade(Config(ALEMBIC_INI), "head")
