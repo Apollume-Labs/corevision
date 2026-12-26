@@ -1,12 +1,16 @@
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import event, text
 from sqlalchemy.engine import Engine
 
+from app.core.config import load_settings
+from app.main import create_app
 from app.models.pipeline import PipelineState
 from tests.fakes import OFFLINE, FakeChecker
-from tests.helpers import API, add_camera, add_pipeline, error_code, set_state
+from tests.helpers import API, BASE_URL, add_camera, add_pipeline, error_code, set_state
 
 URL = f"{API}/cameras"
 SECRET = "rtsp://user:S3cretX@192.168.1.10/live"
@@ -79,6 +83,9 @@ def test_masked_password_on_create(client: TestClient) -> None:
         "rtsp://host:70000/live",
         "rtsp://host:abc/live",
         "rtsp://user:pa/ss@host/live",
+        "rtsp://user:12/S3cretY@192.168.1.10/live",
+        "rtsp://user:p@ss@host/live",
+        "rtsp://host/live,rtsp://u:S3cretY@host/x",
         "rtsp://ho st/live",
         "rtsp://host/live\r\nX: 1",
         "rtsp://host/caf\u00e9",
@@ -203,3 +210,45 @@ def test_deleting_a_camera_of_an_inactive_pipeline(client: TestClient) -> None:
     # Choosing the cameras again repairs it.
     assert client.patch(path, json={"camera_ids": [first["id"]]}).json()["missing"] == []
     assert client.post(f"{path}/start").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        "http://user:S3cret@192.168.1.10/live",
+        "rtsp://user:S3 cret@192.168.1.10/live",
+        "rtsp://user:12/S3cret@192.168.1.10/live",
+        "rtsp://user:S3cret@192.168.1.10:99999/live",
+        "rtsp://192.168.1.10/live?password=ab/S3cret",
+        "S3cret",
+    ],
+)
+def test_addresses_saved_by_older_versions(client: TestClient, engine: Engine, stored: str) -> None:
+    camera_id = add_camera(client)["id"]
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE cameras SET rtsp_url = :url"), {"url": stored})
+    assert "cret" not in client.get(URL).text
+    with TestClient(create_app(load_settings()), base_url=BASE_URL) as real:
+        checked = real.post(f"{URL}/{camera_id}/check")
+    assert checked.status_code == 200, checked.text
+    assert checked.json()["status"] == "offline"
+    assert checked.json()["status_reason"]
+    assert "cret" not in checked.text
+
+
+def test_camera_deleted_while_its_check_is_stored(client: TestClient, engine: Engine) -> None:
+    camera_id = add_camera(client)["id"]
+    app = client.app
+    assert isinstance(app, FastAPI)
+    deleted = []
+
+    def delete_first(_: Any, __: Any, statement: str, *___: Any) -> None:
+        if statement.startswith("UPDATE cameras") and not deleted:
+            deleted.append(True)
+            with engine.begin() as other:
+                other.execute(text("DELETE FROM cameras"))
+
+    event.listen(app.state.services.engine, "before_cursor_execute", delete_first)
+    response = client.post(f"{URL}/{camera_id}/check")
+    assert deleted
+    assert error_code(response, 404) == "camera_not_found"

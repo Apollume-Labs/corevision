@@ -1,22 +1,27 @@
 """Ask a camera over RTSP whether its stream can be opened."""
 
 import base64
+import contextlib
 import hashlib
 import re
 import secrets
 import socket
 import ssl
+import threading
 import time
 from dataclasses import dataclass
-from ipaddress import IPv4Network, IPv6Address, IPv6Network, ip_address
+from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address
 from typing import Protocol
-from urllib.parse import SplitResult, unquote, urlsplit
+from urllib.parse import SplitResult, unquote
 
-from app.core.errors import Invalid
+from app.core.camera_url import parse_camera_url
+from app.core.errors import Invalid, Unavailable
 from app.models.camera import CameraStatus
 
 DEFAULT_PORTS = {"rtsp": 554, "rtsps": 322}
 MAX_RESPONSE = 64 * 1024
+MAX_CHECKS = 16  # of the 40 threads that serve requests
+MAX_LOOKUPS = 32  # more than checks, as slow ones outlive their check
 
 
 @dataclass(frozen=True)
@@ -27,7 +32,7 @@ class CheckResult:
 
 class CameraChecker(Protocol):
     def check(self, url: str) -> CheckResult:
-        """Raises Invalid when the address is outside the allowed networks."""
+        """Raises Invalid for a forbidden address, Unavailable when too many checks are running."""
 
 
 class _Offline(Exception):
@@ -35,15 +40,38 @@ class _Offline(Exception):
 
 
 class RtspCameraChecker:
-    def __init__(self, timeout: float, allowed: tuple[IPv4Network | IPv6Network, ...]) -> None:
+    def __init__(
+        self,
+        timeout: float,
+        allowed: tuple[IPv4Network | IPv6Network, ...],
+        own_hosts: tuple[str, ...] = (),
+    ) -> None:
         self._timeout = timeout
         self._allowed = allowed
+        self._own_hosts = [host.lower() for host in own_hosts]
+        self._own_addresses: set[IPv4Address | IPv6Address] = set()
+        self._own_addresses_expire = 0.0
+        self._slots = threading.BoundedSemaphore(MAX_CHECKS)
+        self._lookups = threading.BoundedSemaphore(MAX_LOOKUPS)
 
     def check(self, url: str) -> CheckResult:
-        parts = urlsplit(url)
         try:
-            address = self._resolve(parts)
-            _Conversation(parts, address, time.monotonic() + self._timeout).describe()
+            parts = parse_camera_url(url)
+        except ValueError as error:  # saved by an older version
+            return CheckResult(CameraStatus.OFFLINE, f"The saved address {error}.")
+        # Checks wait on the network. Without a limit they could use up every worker thread.
+        if not self._slots.acquire(blocking=False):
+            raise _too_many_checks()
+        try:
+            return self._check(parts)
+        finally:
+            self._slots.release()
+
+    def _check(self, parts: SplitResult) -> CheckResult:
+        deadline = time.monotonic() + self._timeout
+        try:
+            address = self._choose_address(parts, deadline)
+            _Conversation(parts, address, deadline).describe()
         except _Offline as error:
             return CheckResult(CameraStatus.OFFLINE, str(error))
         except TimeoutError:
@@ -57,23 +85,65 @@ class RtspCameraChecker:
             return CheckResult(CameraStatus.OFFLINE, "The connection failed.")
         return CheckResult(CameraStatus.ONLINE)
 
-    def _resolve(self, parts: SplitResult) -> tuple[str, int]:
+    def _choose_address(self, parts: SplitResult, deadline: float) -> tuple[str, int]:
         """Look the name up once and connect to that address, so it cannot change in between."""
-        port = parts.port or DEFAULT_PORTS[parts.scheme]
-        try:
-            found = socket.getaddrinfo(parts.hostname, port, type=socket.SOCK_STREAM)
-        except (OSError, UnicodeError):
-            raise _Offline("The host name could not be found.") from None
-        for *_, sockaddr in found:
-            address = ip_address(sockaddr[0])
-            if isinstance(address, IPv6Address) and address.ipv4_mapped:
-                address = address.ipv4_mapped
+        host = parts.hostname or ""
+        if host.rstrip(".") in self._own_hosts:
+            raise Invalid("camera_address_not_allowed", "This is a service of Nightglass itself.")
+        found = self._look_up([host], deadline)
+        if not found:
+            raise _Offline("The host name could not be found.")
+        if self._refresh_own_addresses(deadline) & set(found):
+            raise Invalid("camera_address_not_allowed", "This is a service of Nightglass itself.")
+        for address in found:
             if any(address in network for network in self._allowed):
-                return str(address), port
+                return str(address), parts.port or DEFAULT_PORTS[parts.scheme]
         raise Invalid(
             "camera_address_not_allowed",
             "This address is outside the networks allowed by CAMERA_ALLOWED_NETWORKS.",
         )
+
+    def _refresh_own_addresses(self, deadline: float) -> set[IPv4Address | IPv6Address]:
+        now = time.monotonic()
+        if now >= self._own_addresses_expire:
+            # A service that is not running has no address: do not wait long for it.
+            found = self._look_up([*self._own_hosts], min(deadline, now + 1), partial=True)
+            self._own_addresses = set(found)
+            self._own_addresses_expire = now + 30
+        return self._own_addresses
+
+    def _look_up(
+        self, hosts: list[str], deadline: float, *, partial: bool = False
+    ) -> list[IPv4Address | IPv6Address]:
+        """getaddrinfo has no timeout, so it runs in a thread that can be left behind."""
+        if not self._lookups.acquire(blocking=False):
+            raise _too_many_checks()
+        found: list[IPv4Address | IPv6Address] = []
+        done = threading.Event()
+
+        def run() -> None:
+            try:
+                for host in hosts:
+                    with contextlib.suppress(OSError, UnicodeError):
+                        for *_, address in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM):
+                            found.append(_plain(str(address[0])))
+            finally:
+                self._lookups.release()
+                done.set()
+
+        threading.Thread(target=run, daemon=True).start()
+        if not done.wait(max(deadline - time.monotonic(), 0)) and not partial:
+            raise TimeoutError
+        return [*found]
+
+
+def _plain(text: str) -> IPv4Address | IPv6Address:
+    address = ip_address(text)
+    return getattr(address, "ipv4_mapped", None) or address
+
+
+def _too_many_checks() -> Unavailable:
+    return Unavailable("too_many_checks", "Too many camera checks at once. Try again in a moment.")
 
 
 class _Conversation:

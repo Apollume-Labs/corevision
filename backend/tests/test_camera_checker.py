@@ -8,11 +8,12 @@ import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from ipaddress import ip_network
 
 import pytest
 
-from app.core.errors import Invalid
+from app.core.errors import Invalid, Unavailable
 from app.infrastructure.camera_checker import RtspCameraChecker
 from app.models.camera import CameraStatus
 
@@ -27,6 +28,7 @@ class Server:
         self.handler: Handler = lambda _: OK
         self.requests: list[str] = []
         self.close_after_each = False
+        self.drip = False
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.port = self.listener.getsockname()[1]
         threading.Thread(target=self._accept, daemon=True).start()
@@ -47,6 +49,12 @@ class Server:
                 if data.endswith(b"\r\n\r\n"):
                     self.requests.append(data.decode())
                     data = b""
+                    if self.drip:
+                        connection.sendall(b"RTSP/1.0 200 OK\r\n")
+                        for _ in range(20):
+                            connection.sendall(b"X")
+                            time.sleep(0.2)
+                        return
                     answer = self.handler(self.requests[-1])
                     if answer is None:
                         time.sleep(5)
@@ -147,15 +155,58 @@ def test_reasons_differ(server: Server, checker: RtspCameraChecker) -> None:
 
 
 def test_slow_drip_cannot_exceed_the_timeout(server: Server, checker: RtspCameraChecker) -> None:
-    def drip(_: str) -> str:
-        return "RTSP/1.0 200 OK\r\n" + "X: y\r\n" * 100_000
-
-    server.handler = drip
+    """Every read succeeds in time, only the whole answer never ends."""
+    server.drip = True
     started = time.monotonic()
-    assert checker.check(server.url()).status == CameraStatus.OFFLINE
+    result = checker.check(server.url())
+    assert "did not answer" in str(result.reason)
+    assert time.monotonic() - started < 1.5
+
+
+def test_silent_camera(server: Server, checker: RtspCameraChecker) -> None:
     server.handler = lambda _: None
-    assert checker.check(server.url()).status == CameraStatus.OFFLINE
-    assert time.monotonic() - started < 3
+    started = time.monotonic()
+    assert "did not answer" in str(checker.check(server.url()).reason)
+    assert time.monotonic() - started < 1.5
+
+
+def test_slow_name_lookup_counts_towards_the_timeout(
+    checker: RtspCameraChecker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def slow(*_: object, **__: object) -> list[object]:
+        time.sleep(3)
+        return []
+
+    monkeypatch.setattr(socket, "getaddrinfo", slow)
+    started = time.monotonic()
+    result = checker.check("rtsp://camera.example/live")
+    assert time.monotonic() - started < 1.5
+    assert result.status == CameraStatus.OFFLINE
+
+
+def test_simultaneous_checks_are_limited(server: Server, checker: RtspCameraChecker) -> None:
+    server.handler = lambda _: None
+
+    def attempt(_: int) -> str:
+        try:
+            return str(checker.check(server.url()).status)
+        except Unavailable as error:
+            return error.code
+
+    with ThreadPoolExecutor(30) as pool:
+        results = list(pool.map(attempt, range(30)))
+    assert results.count("offline") == 16
+    assert results.count("too_many_checks") == 14
+    server.handler = lambda _: OK
+    assert checker.check(server.url()).status == CameraStatus.ONLINE
+
+
+def test_own_services_are_refused(server: Server) -> None:
+    checker = RtspCameraChecker(1, (ip_network("0.0.0.0/0"),), ("LocalHost",))
+    for host in ("localhost", "127.0.0.1"):
+        with pytest.raises(Invalid) as error:
+            checker.check(f"rtsp://{host}:{server.port}/live")
+        assert error.value.code == "camera_address_not_allowed"
 
 
 @pytest.mark.parametrize(

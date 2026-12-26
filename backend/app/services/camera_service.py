@@ -1,12 +1,13 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.camera_url import keep_stored_password
 from app.core.errors import Conflict, Invalid, NotFound
-from app.core.redact import MASK, keep_stored_password
+from app.core.redact import MASK
 from app.infrastructure.camera_checker import CameraChecker, CheckResult
 from app.infrastructure.database import lock_configuration, violated_constraint
 from app.models.camera import Camera
@@ -23,8 +24,8 @@ class CameraService:
     def create(self, data: CameraCreate) -> Camera:
         if MASK in data.rtsp_url:
             raise _masked_password()
-        camera = Camera(**data.model_dump())
-        _store_check(camera, self.checker.check(data.rtsp_url))
+        result = self.checker.check(data.rtsp_url)
+        camera = Camera(**data.model_dump(), **_check_values(result))
         self.db.add(camera)
         self._commit(data.name)
         return camera
@@ -52,7 +53,6 @@ class CameraService:
 
     def update(self, camera_id: int, data: CameraUpdate) -> Camera:
         changes = data.model_dump(exclude_unset=True)
-        result: CheckResult | None = None
         if "rtsp_url" in changes:
             stored = self.get(camera_id).rtsp_url
             try:
@@ -62,7 +62,7 @@ class CameraService:
             if changes["rtsp_url"] != stored:
                 self._refuse_if_in_use(self.get(camera_id), changes)
                 self.db.commit()  # do not hold a connection while waiting for the camera
-                result = self.checker.check(changes["rtsp_url"])
+                changes |= _check_values(self.checker.check(changes["rtsp_url"]))
 
         lock_configuration(self.db)
         self.db.expire_all()
@@ -70,8 +70,6 @@ class CameraService:
         self._refuse_if_in_use(camera, changes)
         for field, value in changes.items():
             setattr(camera, field, value)
-        if result:
-            _store_check(camera, result)
         self._commit(camera.name)
         return camera
 
@@ -80,11 +78,15 @@ class CameraService:
         url = self.get(camera_id).rtsp_url
         self.db.commit()
         result = self.checker.check(url)
-        camera = self.get(camera_id)
-        if camera.rtsp_url == url:
-            _store_check(camera, result)
-            self.db.commit()
-        return camera
+        # One statement, because the camera can be deleted or moved in the meantime.
+        self.db.execute(
+            update(Camera)
+            .where(Camera.id == camera_id, Camera.rtsp_url == url)
+            .values(**_check_values(result))
+            .execution_options(synchronize_session=False)
+        )
+        self.db.commit()
+        return self.get(camera_id)
 
     def delete(self, camera_id: int) -> None:
         lock_configuration(self.db)
@@ -123,10 +125,12 @@ class CameraService:
             raise Conflict("name_taken", f"A camera named '{name}' already exists.") from None
 
 
-def _store_check(camera: Camera, result: CheckResult) -> None:
-    camera.status = result.status
-    camera.status_reason = result.reason
-    camera.checked_at = datetime.now(UTC)
+def _check_values(result: CheckResult) -> dict[str, Any]:
+    return {
+        "status": result.status,
+        "status_reason": result.reason,
+        "checked_at": datetime.now(UTC),
+    }
 
 
 def _masked_password() -> Invalid:
