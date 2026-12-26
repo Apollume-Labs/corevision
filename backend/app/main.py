@@ -8,8 +8,8 @@ TRITON_HOST = os.getenv("TRITON_HOST", "triton")
 TRITON_GRPC_PORT = os.getenv("TRITON_GRPC_PORT", "8001")
 
 app = FastAPI(
-    title="CoreVision Backend API",
-    description="API for CoreVision application backend services.",
+    title="Nightglass Backend API",
+    description="API for Nightglass application backend services.",
     version="1.0.0",
 )
 
@@ -22,7 +22,7 @@ app.include_router(pipelines.router, prefix="/api/v1")
 async def health():
     return {
         "status": "healthy",
-        "service": "corevision-backend",
+        "service": "nightglass-backend",
         "version": "0.1.0"
     }
 

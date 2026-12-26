@@ -5,7 +5,7 @@ import os
 
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
-    "postgresql://corevision:corevision123@postgres:5432/corevision"  # ✅ Use service name
+    "postgresql://nightglass:nightglass123@postgres:5432/nightglass"  # ✅ Use service name
 )
 
 engine = create_engine(DATABASE_URL, echo=True)

@@ -1,8 +1,8 @@
-# CoreVision — System Architecture
+# Nightglass — System Architecture
 
 ## 1. Architecture Overview
 
-**CoreVision** follows a **control-plane / data-plane** architecture designed for real-time, multi-camera computer vision workloads.
+**Nightglass** follows a **control-plane / data-plane** architecture designed for real-time, multi-camera computer vision workloads.
 
 * **Control Plane**: manages configuration, lifecycle, orchestration, and observability.
 * **Data Plane**: executes GPU-accelerated video pipelines.
@@ -140,7 +140,7 @@ This separation ensures:
 
 ## 4. DeepStream Pipeline Architecture
 
-Each CoreVision pipeline follows this structure:
+Each Nightglass pipeline follows this structure:
 
 ```
 RTSP Source
@@ -196,13 +196,13 @@ model_repo/
     config.pbtxt
 ```
 
-### CoreVision Expectations
+### Nightglass Expectations
 
 * Detector outputs bounding boxes
 * Class IDs mapped via labels file
 * Pre/post-processing defined in config
 
-CoreVision does **not** assume YOLO internally — only bounding-box semantics.
+Nightglass does **not** assume YOLO internally — only bounding-box semantics.
 
 ---
 
@@ -291,14 +291,14 @@ CoreVision does **not** assume YOLO internally — only bounding-box semantics.
 
 ---
 
-## 11. What CoreVision Is NOT
+## 11. What Nightglass Is NOT
 
 * Not a training platform
 * Not a notebook framework
 * Not a Python OpenCV loop
 * Not a monolithic inference service
 
-**CoreVision is a real-time video inference platform.**
+**Nightglass is a real-time video inference platform.**
 
 ---
 
