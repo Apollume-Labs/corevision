@@ -9,44 +9,62 @@ cameras, choose a model, and manage the pipelines that connect them.
 A night glass is the optical instrument sailors used to see in the dark.
 This one is made for cameras.
 
-> **Status: early development.** The control API below works today. Starting a
-> pipeline currently records its state only: the video runtime that decodes
-> streams and runs detection is not built yet. See the [spec](docs/SPEC.md) for
-> what is planned.
+> **Status: early development.** The control API below works today. The video
+> runtime that decodes streams and runs detection is not built yet, so starting
+> a pipeline fails with `runtime_unavailable`. See the [roadmap](docs/ROADMAP.md)
+> for what is planned.
 
 ## What works today
 
-- Cameras: create, list, search, update and delete RTSP sources
-- Models: register models served by NVIDIA Triton, after checking they exist
-- Pipelines: group cameras with a model and settings, and track their state
-- Health checks for the API and for Triton
+- Cameras: create, list, search, update and delete RTSP sources, with a real
+  connection check that tells why a camera is offline
+- Models: register models served by NVIDIA Triton and see whether each one is
+  available
+- Pipelines: group cameras with a model and settings. What an active pipeline
+  uses is protected against changes
+- Health checks, JSON logs, and camera passwords masked everywhere
 
 ## Run it
 
-You need Docker with Compose. The first start downloads the Triton image,
-which is several gigabytes.
+You need Docker with Compose. Copy the example settings and put a
+password in `.env`; the file shows how to generate one:
 
-```bash
-mkdir -p infra/triton/model_repo
+```
+cp .env.example .env
+```
+
+Then start everything:
+
+```
 docker compose up --build -d
 ```
 
-The API documentation is then at <http://localhost:8000/docs>.
+The database tables are created by themselves. The API documentation is then at
+<http://localhost:8000/docs>.
 
-Create the database tables once, from `backend/` with the packages in
-`requirements.txt` installed:
+Triton needs an NVIDIA GPU, and its image is a download of about 7.5 GB. To try
+the API without it:
 
-```bash
-alembic upgrade head
+```
+docker compose up --build -d backend
 ```
 
-The database password in `docker-compose.yml` is for local development. Change
-it before you expose Nightglass to a network.
+Put models for Triton in `infra/triton/model_repo`, in the
+[layout Triton expects](docs/ARCHITECTURE.md#6-model-integration-architecture),
+and restart Triton to load them.
+
+All ports are published on this computer only. The API has no login: read
+[SECURITY.md](SECURITY.md) before you change that. `.env.example` lists all
+settings.
 
 ## Documentation
 
 - [Product spec](docs/SPEC.md)
 - [Architecture](docs/ARCHITECTURE.md)
+- [Roadmap](docs/ROADMAP.md)
+- [Contributing](CONTRIBUTING.md), including how to run the tests
+- [Changelog](CHANGELOG.md)
+- [Third-party licences](docs/THIRD_PARTY.md)
 
 ## Name
 
