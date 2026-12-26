@@ -72,10 +72,11 @@ def check(original: Path, changed: Path) -> float:
 def main() -> None:
     repository, config = Path(sys.argv[1]), Path(sys.argv[2])
     folder = repository / "yolox_s"
-    model = folder / "1" / "model.onnx"
-    if model.exists():
-        print(f"{model} is already there. Delete the folder yolox_s to make it again.")
-        return
+    if folder.exists():
+        if (folder / "1" / "model.onnx").exists() and (folder / "config.pbtxt").exists():
+            print(f"{folder} is already there. Delete it to make it again.")
+            return
+        sys.exit(f"{folder} is not complete. Delete it and run this again.")
     # Triton looks at folders whose name is a model's: work next to it until all is checked.
     work = repository / ".yolox_s.partial"
     shutil.rmtree(work, ignore_errors=True)
@@ -84,15 +85,12 @@ def main() -> None:
     print(f"Downloading {URL}")
     download(original)
     free_the_batch_size(original, changed)
-    if (difference := check(original, changed)) > 1e-3:
+    if not (difference := check(original, changed)) <= 1e-3:  # also when it is not a number
         sys.exit(f"The changed model gives other results (difference {difference}). Stopped.")
     print(f"Batch of 4 against 4 single pictures: largest difference {difference}")
     original.unlink()
     shutil.copyfile(config, work / "config.pbtxt")
-    folder.mkdir(exist_ok=True)
-    for name in ("1", "config.pbtxt"):
-        (work / name).rename(folder / name)
-    work.rmdir()
+    work.rename(folder)  # in one step, so the folder is there completely or not at all
     print("Ready: model yolox_s, version 1, parser_type yolox. Restart Triton to load it.")
 
 

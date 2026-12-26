@@ -23,6 +23,9 @@ COPY nightglass_runtime nightglass_runtime
 COPY smoke.py .
 # Compose has to set NVIDIA_DRIVER_CAPABILITIES as well: decoding and encoding need "video".
 ENV NVIDIA_DRIVER_CAPABILITIES=all PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+# GStreamer keeps the list of its plugins in the home folder.
+RUN useradd --system --uid 10001 --create-home --shell /usr/sbin/nologin nightglass
+USER nightglass
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3 \
     CMD ["python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=4)"]

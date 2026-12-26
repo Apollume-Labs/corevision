@@ -29,13 +29,12 @@ echo "Converting, this takes a minute or two"
 ffmpeg -v error -i "$work/clip.webm" -an -vf fps=25,scale=1280:720 \
   -c:v libx264 -preset medium -profile:v main -pix_fmt yuv420p \
   -b:v 4M -maxrate 4M -bufsize 8M -g 50 -bf 0 -movflags +faststart "$work/street.mp4"
-cp "$work/street.mp4" "$folder/street.mp4.partial"
-mv "$folder/street.mp4.partial" "$folder/street.mp4"
-
 cat > "$folder/CREDITS.txt" <<'CREDITS'
 street.mp4 is made from "Traffic on Slovenska street" by Sounds of Changes,
 https://commons.wikimedia.org/wiki/File:Traffic_on_Slovenska_street.webm
 Licence: CC BY 3.0, https://creativecommons.org/licenses/by/3.0/
 Changes: resized to 1280x720, 25 frames per second, sound removed.
 CREDITS
+cp "$work/street.mp4" "$folder/street.mp4.partial"
+mv "$folder/street.mp4.partial" "$folder/street.mp4"
 echo "Ready: $folder/street.mp4"

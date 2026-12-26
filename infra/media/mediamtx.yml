@@ -32,4 +32,4 @@ paths:
   "~^live/([0-9]{4,5})$":
     source: rtsp://runtime:$G1/live
     sourceOnDemand: true
-    sourceProtocol: tcp
+    rtspTransport: tcp
