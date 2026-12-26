@@ -3,13 +3,15 @@ from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.engine import Engine, make_url
 
 from app.core.config import Settings, load_settings
+from app.infrastructure.database import make_engine
 from app.main import create_app
 from app.migrate import migrate
 from tests.fakes import FakeChecker, FakeRuntime, FakeTriton
+from tests.helpers import BASE_URL
 
 
 @pytest.fixture(scope="session")
@@ -22,7 +24,7 @@ def settings() -> Settings:
 
 @pytest.fixture(scope="session")
 def engine(settings: Settings) -> Iterator[Engine]:
-    engine = create_engine(settings.database_url.get_secret_value())
+    engine = make_engine(settings)
     yield engine
     engine.dispose()
 
@@ -55,5 +57,5 @@ def client(
             text("TRUNCATE cameras, models, pipelines, pipeline_cameras RESTART IDENTITY CASCADE")
         )
     app = create_app(settings, checker=checker, triton=triton, runtime=runtime)
-    with TestClient(app) as client:
+    with TestClient(app, base_url=BASE_URL) as client:
         yield client

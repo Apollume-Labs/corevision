@@ -1,5 +1,5 @@
 from sqlalchemy import create_engine, text
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Session
 
@@ -14,9 +14,12 @@ class Base(DeclarativeBase):
 
 
 def make_engine(settings: Settings) -> Engine:
+    # psycopg 3 sends values apart from the statement. psycopg2 writes them into it, and
+    # PostgreSQL logs every statement that fails, camera passwords included.
+    url = make_url(settings.database_url.get_secret_value()).set(drivername="postgresql+psycopg")
     return create_engine(
-        settings.database_url.get_secret_value(),
-        hide_parameters=True,  # values can hold camera passwords
+        url,
+        hide_parameters=True,
         pool_pre_ping=True,
         connect_args={"connect_timeout": 5},
     )
