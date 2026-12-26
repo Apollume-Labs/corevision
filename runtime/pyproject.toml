@@ -1,0 +1,51 @@
+[project]
+name = "nightglass-runtime"
+version = "0.1.0"
+description = "Video runtime for Nightglass, real-time AI on live video"
+requires-python = "==3.12.*"
+license = "MIT"
+# The first two are part of the DeepStream image, in these versions.
+dependencies = [
+    "fastapi==0.138.1",
+    "pydantic==2.10.6",
+    "uvicorn==0.58.0",
+]
+
+# Checks run without a GPU, DeepStream or GStreamer.
+[dependency-groups]
+dev = [
+    "httpx==0.28.1",
+    "mypy==1.20.2",
+    "pytest==9.2.0",
+    "ruff==0.17.8",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "S", "T20"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "T20"]
+"smoke.py" = ["S", "T20"]
+# gi.require_version must come before the import.
+"nightglass_runtime/deepstream/{worker,camera}.py" = ["E402"]
+
+[tool.mypy]
+python_version = "3.12"
+platform = "linux"
+strict = true
+files = ["nightglass_runtime", "tests", "smoke.py"]
+plugins = ["pydantic.mypy"]
+
+# PyGObject has no types, so what comes out of GStreamer is untyped.
+[[tool.mypy.overrides]]
+module = ["gi.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q --strict-markers"

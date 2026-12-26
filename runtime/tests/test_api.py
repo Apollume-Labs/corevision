@@ -1,0 +1,93 @@
+import logging
+from collections.abc import Iterator
+
+import pytest
+from fastapi.testclient import TestClient
+
+from nightglass_runtime.api import MAX_BODY, create_app
+from nightglass_runtime.contract import Start
+from nightglass_runtime.reports import Outbox
+from nightglass_runtime.supervisor import Supervisor
+from tests.conftest import PASSWORD, FakeEngine, request
+
+
+@pytest.fixture
+def client() -> Iterator[TestClient]:
+    with TestClient(create_app(Supervisor(FakeEngine(), Outbox()))) as client:
+        yield client
+
+
+def test_start_list_stop(client: TestClient) -> None:
+    started = client.post("/v1/pipelines", json=request(run_id=2))
+    assert started.status_code == 202
+    assert PASSWORD not in started.text
+    listed = client.get("/v1/pipelines").json()
+    assert [p["run_id"] for p in listed["pipelines"]] == [2]
+    assert listed["runtime_instance"] == client.get("/health").json()["runtime_instance"]
+    old = client.post("/v1/pipelines", json=request(run_id=1))
+    assert old.status_code == 409
+    assert old.json()["code"] == "run_stopped"
+    assert old.json()["details"] == {"run_id": 2}
+    stopped = client.post("/v1/pipelines/1/stop", json={"run_id": 2})
+    assert (stopped.status_code, stopped.json()["state"]) == (200, "STOPPED")
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"run_id": 0},
+        {"run_id": "8cb08b90-7e90-4e24-8333-2eb3864334f9"},
+        {"infer_config": "infer_config {}"},
+        {"cameras": []},
+        {"cameras": [{"id": 1, "rtsp_url": f"http://user:{PASSWORD}@host/"}]},
+        {"cameras": [{"id": 1, "rtsp_url": f"rtsp://user:{PASSWORD}@host/\n"}]},
+        {"model": {"triton_model_name": 'x" }', "triton_model_version": "1"}},
+        {"model": {"triton_model_name": "x\n", "triton_model_version": "1"}},
+        {"model": {"triton_model_name": "x", "triton_model_version": "1 }"}},
+    ],
+)
+def test_bad_requests_are_refused_without_showing_passwords(
+    client: TestClient, changes: dict[str, object]
+) -> None:
+    answer = client.post("/v1/pipelines", json=request() | changes)
+    assert (answer.status_code, answer.json()["code"]) == (422, "invalid_request")
+    assert PASSWORD not in answer.text
+    assert client.get("/v1/pipelines").json()["pipelines"] == []
+
+
+def test_broken_json_is_refused_without_showing_it(client: TestClient) -> None:
+    answer = client.post(
+        "/v1/pipelines",
+        content=f'{{"rtsp://user:{PASSWORD}@host',
+        headers={"Content-Type": "application/json"},
+    )
+    assert (answer.status_code, answer.json()["code"]) == (422, "invalid_request")
+    assert PASSWORD not in answer.text
+
+
+def test_large_requests_are_refused(client: TestClient) -> None:
+    def parts() -> Iterator[bytes]:  # sent without a length
+        for _ in range(MAX_BODY // 1000 + 2):
+            yield b" " * 1000
+
+    for content in (b" " * (MAX_BODY + 1), parts()):
+        answer = client.post("/v1/pipelines", content=content)
+        assert (answer.status_code, answer.json()["code"]) == (413, "request_too_large")
+
+
+def test_the_largest_valid_request_fits() -> None:
+    url = "rtsp://" + "a" * 2041
+    start = request(cameras=[{"id": 2**63 - 1, "rtsp_url": url} for _ in range(64)])
+    assert len(Start.model_validate(start).model_dump_json()) < MAX_BODY
+
+
+def test_request_text_does_not_hold_the_password() -> None:
+    assert PASSWORD not in repr(Start.model_validate(request()))
+
+
+def test_logs_hold_no_password(client: TestClient, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG)
+    client.post("/v1/pipelines", json=request())
+    client.post("/v1/pipelines/1/stop", json={"run_id": 1})
+    assert caplog.records
+    assert PASSWORD not in caplog.text
