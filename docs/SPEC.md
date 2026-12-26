@@ -37,7 +37,7 @@ Nightglass uses:
 ## 3. Target Users
 
 * Developers building real-time CV systems
-* Teams running multi-camera inference in industrial environments (safety, inspection, surveillance)
+* Teams running multi-camera inference in any field, for example logistics, retail, events or inspection. Not for uses where a failure could injure people: the DeepStream licence excludes them
 * Researchers who want a stable, reproducible inference stack
 
 ---

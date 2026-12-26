@@ -29,13 +29,31 @@ docker compose -f compose.assets.yml run --rm engine
 
 This builds a second model, `yolox_s_trt`, and takes minutes. The engine only works with the GPU model
 and the Triton version it was built with, so build it again after changing either. See
-[ADR 0002](adr/0002-model-and-licence.md) for measurements of Triton with both.
+[ADR 0002](adr/0002-model-and-licence.md) for the choice between both.
+
+## Which models work
+
+Nightglass is not tied to one kind of object: a pipeline finds whatever classes its model was trained
+for. What matters is the shape of the model's input and output.
+
+| | Works today, `parser_type: "yolox"` |
+|---|---|
+| Task | Detector that gives bounding boxes |
+| File | ONNX, or a TensorRT engine built from it for your GPU |
+| Input | `images`, float32, `[batch, 3, height, width]`, BGR, values 0 to 255 |
+| Output | `output`, float32, `[batch, boxes, 5 + classes]`, undecoded YOLOX values |
+
+Nothing else works yet: not YOLOv5, YOLOv8 or later YOLO families, not SSD, RT-DETR or DETR, and no
+classification, segmentation or pose models. A new output format needs three things:
+
+1. a parser function in `runtime/native/ng_ds.cpp` that turns the model's output into boxes,
+2. an entry for its `parser_type`, input order and value range in
+   `runtime/nightglass_runtime/deepstream/engine.py`,
+3. a test with a known picture and its expected boxes.
+
+Check the licence of a model before you use it. Some, such as AGPL-3.0 ones, put duties on your product.
 
 ## Your own model
-
-Only the output layout of YOLOX is supported, `parser_type: "yolox"`. Other families, such as YOLOv5 or
-YOLOv8, need another parser function in `runtime/native/ng_ds.cpp` and an entry in
-`runtime/nightglass_runtime/deepstream/engine.py`.
 
 1. Export it to ONNX with the input `images` and the output `output`, as described in
    [ADR 0002](adr/0002-model-and-licence.md). Height and width must be multiples of 32. For more than
