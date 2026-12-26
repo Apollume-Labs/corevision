@@ -1,24 +1,36 @@
-from sqlalchemy import Column, Integer, String, DateTime
+import enum
+from datetime import datetime
+
+from sqlalchemy import DateTime
+from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
+
 from app.infrastructure.database import Base
+
+
+class ModelStatus(enum.StrEnum):
+    """Asked from Triton on every read, not stored."""
+
+    AVAILABLE = "available"
+    MISSING = "missing"
+    ERROR = "error"
 
 
 class Model(Base):
     __tablename__ = "models"
 
-    id = Column(Integer, primary_key=True, index=True)
-    name = Column(String, unique=True, nullable=False, index=True)
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(unique=True, index=True)
 
-    triton_model_name = Column(String, nullable=False)
-    triton_model_version = Column(String, default="1", nullable=False)
+    triton_model_name: Mapped[str]
+    triton_model_version: Mapped[str] = mapped_column(default="1")
 
-    task = Column(String, default="detector", nullable=False)
-    labels_file = Column(String, nullable=True)
-    input_shape = Column(String, nullable=True)
-    parser_type = Column(String, nullable=True)
+    task: Mapped[str] = mapped_column(default="detector")
+    labels_file: Mapped[str | None]
+    input_shape: Mapped[str | None]
+    parser_type: Mapped[str | None]
 
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
-
-    def __repr__(self):
-        return f"<Model(id={self.id}, name='{self.name}', triton_model='{self.triton_model_name}')>"
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), onupdate=func.now()
+    )
