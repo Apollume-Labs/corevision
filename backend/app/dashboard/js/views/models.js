@@ -2,7 +2,7 @@ import { api } from "../api.js";
 import { h, memo, replace } from "../dom.js";
 import { looksFor, modelStatus } from "../status.js";
 import { drop, isCurrent, put, readModels, store, subscribe } from "../store.js";
-import { announce, button, confirmDialog, empty, errorNote, field, formDialog, loading, statusLabel } from "../widgets.js";
+import { announce, button, confirmDialog, empty, errorNote, field, formDialog, loading, objectNames, statusLabel } from "../widgets.js";
 
 export default function models(root, page) {
   const body = h("div", {}, loading("Asking Triton for the state of the models"));
@@ -58,7 +58,7 @@ export default function models(root, page) {
         "div",
         { class: "row-main" },
         h("h2", {}, model.name),
-        h("p", {}, looksFor(model)),
+        objectNames(looksFor(model), `m:${model.id}`, "Looks for: "),
         h("p", { class: "quiet" }, `${model.triton_model_name}, version ${model.triton_model_version}, input ${model.input_shape ?? "640x640"}`),
         status.reason && h("p", { class: "reason" }, status.reason),
       ),

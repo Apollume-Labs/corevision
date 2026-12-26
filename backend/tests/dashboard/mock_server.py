@@ -148,7 +148,11 @@ class World:
         return self.with_status(model)
 
     def with_status(self, model: Row) -> Row:
-        return {**model, "status": "available" if self.up["triton"] else "error"}
+        names = None
+        if self.up["runtime"] and model["labels_file"] is None:
+            names = (BACKEND.parent / "runtime/labels/coco80.txt").read_text("utf-8").splitlines()
+        status = "available" if self.up["triton"] else "error"
+        return {**model, "status": status, "classes": names}
 
     def need_triton(self) -> None:
         if not self.up["triton"]:

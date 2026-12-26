@@ -66,8 +66,16 @@ test("an offline camera says what is wrong and what to check", () => {
 
 test("what a model looks for is only what the API says", () => {
   assert.equal(looksFor(undefined), null);
-  assert.match(looksFor({ labels_file: null }), /^80 everyday/);
-  assert.equal(looksFor({ labels_file: "tools.txt" }), "Objects named in tools.txt");
+  assert.deepEqual(looksFor({ labels_file: null, classes: null }), { text: "80 everyday kinds of objects", all: null });
+  assert.deepEqual(looksFor({ labels_file: "tools.txt", classes: null }), { text: "the objects named in tools.txt", all: null });
+  assert.deepEqual(looksFor({ labels_file: "tools.txt", classes: ["saw", "drill"] }), { text: "saw, drill", all: null });
+});
+
+test("many names are cut short, and all of them stay available", () => {
+  const names = (n) => Array.from({ length: n }, (_, i) => `n${i + 1}`);
+  assert.deepEqual(looksFor({ classes: names(80) }), { text: "n1, n2, n3, n4, n5, n6 and 74 more", all: names(80) });
+  assert.equal(looksFor({ classes: names(8) }).text, "n1, n2, n3, n4, n5, n6 and 2 more");
+  assert.equal(looksFor({ classes: names(7) }).all, null);
 });
 
 test("a model that is not available has a reason", () => {
@@ -91,6 +99,8 @@ test("a stopped database is told apart from a stopped API", () => {
 });
 
 test("each part has its own state, and one that is not reported is unknown", () => {
+  const down = { database: "available", triton: "available", runtime: "unavailable" };
+  assert.deepEqual(labels({ ready: down, reachable: true }), ["Working", "Working", "Working", "Not answering"]);
   const ready = { database: "available", triton: "unavailable" };
   assert.deepEqual(labels({ ready, reachable: true }), ["Working", "Working", "Not answering", "Unknown"]);
 });

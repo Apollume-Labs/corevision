@@ -24,13 +24,18 @@ function append(element, children) {
   }
 }
 
-// Replace the content, and keep the keyboard focus on the control with the same data-key.
+// Replace the content. The control with the same data-key keeps the keyboard focus, and what was opened
+// stays open.
 export function replace(container, ...children) {
   const active = container.contains(document.activeElement) ? document.activeElement : null;
   const key = active?.dataset.key;
+  const opened = new Set([...container.querySelectorAll("details[open][data-key]")].map((d) => d.dataset.key));
   const fragment = document.createDocumentFragment();
   append(fragment, children);
   container.replaceChildren(fragment);
+  for (const details of container.querySelectorAll("details[data-key]")) {
+    if (opened.has(details.dataset.key)) details.open = true;
+  }
   if (key) focusKey(key, container);
 }
 

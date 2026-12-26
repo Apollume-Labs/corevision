@@ -44,6 +44,25 @@ test("a slow answer does not undo a change to a camera", async () => {
   assert.equal(lists.cameras[0].enabled, false);
 });
 
+test("models are asked for again while their names are not known", async () => {
+  let time = 0;
+  let asked = 0;
+  const api = {
+    pipelines: async () => [{ id: 6, model_id: 5 }],
+    cameras: async () => [],
+    models: async () => [{ id: 5, classes: ++asked < 2 ? null : ["person"] }],
+  };
+  const { lists, read } = createLists(api, { now: () => time });
+  const counts = [];
+  for (time of [0, 2000, 31000, 33000, 70000]) {
+    await read();
+    await settle();
+    counts.push(asked);
+  }
+  assert.deepEqual(counts, [1, 1, 2, 2, 2]);
+  assert.deepEqual(lists.models[0].classes, ["person"]);
+});
+
 test("without an answer the last lists stay, another error replaces them", async () => {
   const { lists, read, answer, asked } = setup();
   read();

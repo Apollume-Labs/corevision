@@ -6,7 +6,7 @@ import { pipelineControls } from "../pipeline-actions.js";
 import { pipelineForm } from "../pipeline-form.js";
 import { cameraHelp, cameraStatus, looksFor } from "../status.js";
 import { camerasOf, drop, isCurrent, pipelineById, put, refresh, store, subscribe } from "../store.js";
-import { announce, button, empty, errorNote, loading, statusLabel } from "../widgets.js";
+import { announce, button, empty, errorNote, loading, objectNames, statusLabel } from "../widgets.js";
 
 // The settings and measurements of one pipeline. Its picture is on the live page.
 export default function pipelinePage(root, page) {
@@ -64,7 +64,7 @@ export default function pipelinePage(root, page) {
   const rebuildMeasured = memo(measured);
   const rebuildCameras = memo(cameraBox);
   const rebuildBody = memo(body);
-  const facts = (values) => values.map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, value)));
+  const facts = (values) => values.map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, value?.text ? objectNames(value, "looks") : value)));
 
   function draw() {
     if (!store.pipelines) {

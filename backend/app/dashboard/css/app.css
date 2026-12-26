@@ -269,7 +269,11 @@ dialog h2 { font-size: 1.5rem; margin-bottom: 16px; }
 .choices .place { margin-left: auto; color: var(--quiet); white-space: nowrap; }
 details { margin-bottom: 18px; }
 summary { cursor: pointer; padding-block: 10px; }
-details[open] > summary { margin-bottom: 10px; }
+.names { margin: 0; color: var(--quiet); }
+.names > p { padding: 0 0 8px 18px; max-width: 75ch; }
+.facts .names, .facts .quiet { color: var(--text); }
+.facts .names > summary { padding-top: 0; }
+details[open]:not(.names) > summary { margin-bottom: 10px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .problem:not(:empty), dialog form > div > .note { margin-bottom: 18px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 12px; }

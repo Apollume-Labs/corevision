@@ -3,7 +3,7 @@ import { pipelineControls } from "../pipeline-actions.js";
 import { pipelineForm } from "../pipeline-form.js";
 import { looksFor, sortPipelines } from "../status.js";
 import { camerasOf, isCurrent, put, refresh, store, subscribe } from "../store.js";
-import { button, empty, errorNote, loading, statusLabel } from "../widgets.js";
+import { button, empty, errorNote, loading, objectNames, statusLabel } from "../widgets.js";
 
 export default function pipelines(root, page) {
   const body = h("div", {}, loading("Loading pipelines"));
@@ -41,7 +41,7 @@ export default function pipelines(root, page) {
         { class: "row-main" },
         h("h2", {}, h("a", { href: `#/pipelines/${pipeline.id}`, "data-key": `p:${pipeline.id}` }, pipeline.name)),
         h("p", {}, camerasOf(pipeline).map((c) => c.name).join(", ") || "No cameras"),
-        what && h("p", { class: "quiet" }, `Looks for: ${what.charAt(0).toLowerCase()}${what.slice(1)}`),
+        what && objectNames(what, `looks:${pipeline.id}`, "Looks for: "),
         controls.reason(pipeline),
       ),
       statusLabel(controls.status(pipeline)),

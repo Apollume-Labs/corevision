@@ -21,7 +21,9 @@ export function createLists(api, { now = Date.now } = {}) {
     try {
       const [pipelines, cameras] = await current(() => Promise.all([api.pipelines(), api.cameras()]));
       Object.assign(lists, { pipelines, cameras, error: null });
-      if (pipelines.some((p) => p.model_id !== null && !lists.models?.some((m) => m.id === p.model_id))) readModels();
+      const isKnown = (id) => id === null || lists.models?.some((m) => m.id === id);
+      // The names of a model are null until the video runtime has answered once.
+      if (!pipelines.every((p) => isKnown(p.model_id)) || lists.models?.some((m) => m.classes === null)) readModels();
     } catch (error) {
       // Without an answer keep the last lists: a notice says how old they are.
       if (error.code === "network" && lists.pipelines) return;

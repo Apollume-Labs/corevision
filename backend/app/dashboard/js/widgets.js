@@ -17,6 +17,17 @@ export const button = (label, onClick, { kind = "", disabled = false, ...props }
     label,
   );
 
+// What a model looks for, with all names one click away. `key` keeps it open when the list is redrawn.
+export const objectNames = ({ text, all }, key, before = "") =>
+  all
+    ? h(
+        "details",
+        { class: "names", "data-key": key },
+        h("summary", { "data-key": `${key}:names` }, before, text),
+        h("p", {}, all.join(", ")),
+      )
+    : h("p", { class: "quiet" }, before, text);
+
 export const empty = (title, text, action = null) =>
   h("div", { class: "empty" }, h("p", { class: "empty-title" }, title), h("p", {}, text), action);
 

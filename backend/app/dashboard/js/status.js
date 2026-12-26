@@ -68,12 +68,19 @@ export function cameraHelp(reason) {
   return { wrong: reason ?? "It sends no video.", check: `${CHECK_POWER} Then check its address.` };
 }
 
-// The API does not list the classes of a model. It only says which list of names is used, and that
-// none means the 80 names of COCO.
+const FEW = 6;
+
+// What a model can detect: `text` in a few words, and `all` names when the text leaves some out.
+// Without the names, say only what is known: which file has them, or that they are the 80 of COCO.
 export function looksFor(model) {
   if (!model) return null;
-  if (model.labels_file) return `Objects named in ${model.labels_file}`;
-  return "80 everyday kinds of objects, such as people, animals and furniture";
+  const { classes, labels_file: file } = model;
+  if (!Array.isArray(classes) || classes.length === 0) {
+    return { text: file ? `the objects named in ${file}` : "80 everyday kinds of objects", all: null };
+  }
+  // Not "and 1 more": that name is as short.
+  if (classes.length <= FEW + 1) return { text: classes.join(", "), all: null };
+  return { text: `${classes.slice(0, FEW).join(", ")} and ${classes.length - FEW} more`, all: classes };
 }
 
 export function modelStatus(status, current = true) {

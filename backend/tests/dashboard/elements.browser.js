@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { h, memo, setText } from "../../app/dashboard/js/dom.js";
 import { ApiError } from "../../app/dashboard/js/errors.js";
-import { button, closeDialogs, formDialog } from "../../app/dashboard/js/widgets.js";
+import { button, closeDialogs, formDialog, objectNames } from "../../app/dashboard/js/widgets.js";
 
 // Browsers send this event late to a page in the background.
 const closed = (dialog) => dialog.dispatchEvent(new Event("close"));
@@ -47,6 +47,18 @@ test("a button keeps the focus while it is busy, and does nothing", () => {
   show(false);
   assert.equal(document.activeElement, box.firstChild);
   assert.equal(clicks, 1);
+  box.remove();
+});
+
+test("a list that was opened stays open when it is redrawn", () => {
+  const box = place();
+  const draw = memo(box);
+  const show = (text) => draw(text, () => objectNames({ text, all: ["a", "b"] }, "m:1"));
+  show("one");
+  box.querySelector("details").open = true;
+  show("two");
+  assert.equal(box.querySelector("details").open, true);
+  assert.equal(box.querySelector("summary").textContent, "two");
   box.remove();
 });
 
