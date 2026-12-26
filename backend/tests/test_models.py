@@ -59,6 +59,7 @@ def test_names_are_unique(client: TestClient) -> None:
         {"triton_model_version": "0"},
         {"labels_file": "/etc/passwd"},
         {"labels_file": "../labels.txt"},
+        {"labels_file": "coco/labels.txt"},
         {"name": ""},
         {"unknown": 1},
     ],
@@ -73,7 +74,7 @@ def test_good_fields(client: TestClient) -> None:
         "name": "a",
         "triton_model_name": "detector",
         "input_shape": "640x480",
-        "labels_file": "coco/labels.txt",
+        "labels_file": "labels.txt",
         "parser_type": "yolo",
     }
     assert body.items() <= client.post(URL, json=body).json().items()
