@@ -1,7 +1,13 @@
 # Third-party licences
 
-Nightglass itself is [MIT](../LICENSE). It uses the software below, none of which is copied into
-this repository. Versions are in `backend/uv.lock`.
+Nightglass itself is [MIT](../LICENSE). It uses the software below. Only the dashboard's font
+is copied into this repository. Versions of the Python packages are in `backend/uv.lock`.
+
+## In this repository
+
+| Part | Licence |
+|---|---|
+| Hanken Grotesk, in `backend/app/dashboard/fonts` (subset, converted to WOFF2) | SIL Open Font License 1.1, © 2021 The Hanken Grotesk Project Authors, text in `OFL.txt` beside it |
 
 ## In the backend image
 
