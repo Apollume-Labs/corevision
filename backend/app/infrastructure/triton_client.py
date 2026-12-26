@@ -1,103 +1,71 @@
+from typing import Protocol
+
 from tritonclient.grpc import InferenceServerClient
 from tritonclient.utils import InferenceServerException
-from typing import List, Optional
-import os
+
+from app.core.errors import Unavailable
+from app.models.model import ModelStatus
+
+
+class Triton(Protocol):
+    def is_live(self) -> bool: ...
+
+    def server_info(self) -> dict[str, str]:
+        """Raises Unavailable."""
+
+    def model_names(self) -> list[str]:
+        """Every model in the repository, loaded or not. Raises Unavailable."""
+
+    def model_status(self, name: str, version: str) -> ModelStatus: ...
+
 
 class TritonClient:
-    """Helper class for Triton Inference Server interactions"""
-    
-    def __init__(self):
-        self.host = os.getenv("TRITON_HOST", "triton")
-        self.port = os.getenv("TRITON_GRPC_PORT", "8001")
-        self.url = f"{self.host}:{self.port}"
-    
-    def _get_client(self) -> InferenceServerClient:
-        """Get Triton gRPC client"""
-        return InferenceServerClient(url=self.url)
+    def __init__(self, url: str, timeout: float) -> None:
+        self._timeout = timeout
+        # gRPC waits up to two minutes between connection attempts by default. A Triton that
+        # comes back should be noticed within seconds.
+        self._client = InferenceServerClient(
+            url,
+            channel_args=[
+                ("grpc.initial_reconnect_backoff_ms", 500),
+                ("grpc.max_reconnect_backoff_ms", 3000),
+            ],
+        )
 
-    
-    def is_server_live(self) -> bool:
-        """Check if Triton server is live"""
+    def is_live(self) -> bool:
         try:
-            client = self._get_client()
-            return client.is_server_live()
-        except Exception:
-            return False
-
-    
-    def is_server_ready(self) -> bool:
-        """Check if Triton server is ready"""
-        try:
-            client = self._get_client()
-            return client.is_server_ready()
-        except Exception:
-            return False
-    
-    def list_models(self) -> List[str]:
-        """
-        List all available models in Triton.
-        
-        Returns:
-            List of model names
-        """
-        try:
-            client = self._get_client()
-            model_repo = client.get_model_repository_index()
-            return [model.name for model in model_repo.models]
-        except InferenceServerException as e:
-            raise Exception(f"Failed to list Triton models: {str(e)}")
-    
-    def model_exists(self, model_name: str, model_version: str = "1") -> bool:
-        """
-        Check if a model exists in Triton.
-        
-        Args:
-            model_name: Name of the model
-            model_version: Version of the model
-            
-        Returns:
-            True if model exists and is ready
-        """
-        try:
-            client = self._get_client()
-            return client.is_model_ready(model_name, model_version)
+            return bool(self._client.is_server_live(client_timeout=self._timeout))
         except InferenceServerException:
             return False
-    
-    def get_model_metadata(self, model_name: str, model_version: str = "1") -> dict:
-        """
-        Get model metadata from Triton.
-        
-        Args:
-            model_name: Name of the model
-            model_version: Version of the model
-            
-        Returns:
-            Model metadata as dict
-        """
+
+    def server_info(self) -> dict[str, str]:
         try:
-            client = self._get_client()
-            metadata = client.get_model_metadata(model_name, model_version)
-            return {
-                "name": metadata.name,
-                "versions": metadata.versions,
-                "platform": metadata.platform,
-                "inputs": [
-                    {
-                        "name": inp.name,
-                        "datatype": inp.datatype,
-                        "shape": inp.shape
-                    }
-                    for inp in metadata.inputs
-                ],
-                "outputs": [
-                    {
-                        "name": out.name,
-                        "datatype": out.datatype,
-                        "shape": out.shape
-                    }
-                    for out in metadata.outputs
-                ]
-            }
-        except InferenceServerException as e:
-            raise Exception(f"Failed to get model metadata: {str(e)}")
+            info = self._client.get_server_metadata(client_timeout=self._timeout)
+        except InferenceServerException:
+            raise _unavailable() from None
+        return {"server_name": info.name, "server_version": info.version}
+
+    def model_names(self) -> list[str]:
+        try:
+            index = self._client.get_model_repository_index(client_timeout=self._timeout)
+        except InferenceServerException:
+            raise _unavailable() from None
+        return sorted({model.name for model in index.models})
+
+    def model_status(self, name: str, version: str) -> ModelStatus:
+        try:
+            if self._client.is_model_ready(name, version, client_timeout=self._timeout):
+                return ModelStatus.AVAILABLE
+        except InferenceServerException:
+            pass  # unknown, not loaded or unreachable: the repository index tells which
+        try:
+            index = self._client.get_model_repository_index(client_timeout=self._timeout)
+        except InferenceServerException:
+            return ModelStatus.ERROR
+        # A model that failed to load is listed without a version.
+        listed = {model.version for model in index.models if model.name == name}
+        return ModelStatus.ERROR if listed & {0, int(version)} else ModelStatus.MISSING
+
+
+def _unavailable() -> Unavailable:
+    return Unavailable("triton_unavailable", "Triton is not reachable.")
