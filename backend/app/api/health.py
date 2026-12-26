@@ -7,13 +7,14 @@ from app.api.deps import DbDep, ServicesDep
 router = APIRouter(prefix="/health", tags=["health"])
 
 
+# These two are async: they answer even when every worker thread is busy.
 @router.get("")
-def health() -> dict[str, str]:
+async def health() -> dict[str, str]:
     return {"status": "healthy", "service": "nightglass-backend", "version": __version__}
 
 
 @router.get("/live")
-def live() -> dict[str, str]:
+async def live() -> dict[str, str]:
     """The process answers."""
     return {"status": "alive"}
 

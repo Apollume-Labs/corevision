@@ -1,15 +1,31 @@
 """All settings, read once from environment variables. See .env.example."""
 
-from ipaddress import IPv4Network, IPv6Network, ip_network
+from ipaddress import IPv4Network, IPv6Network
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
+from pydantic import (
+    BeforeValidator,
+    Field,
+    SecretStr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
 Port = Annotated[int, Field(ge=1, le=65535)]
 OutputPort = Annotated[int, Field(ge=1024, le=65535)]
+
+
+def _split(value: object) -> object:
+    if isinstance(value, str):
+        return tuple(part.strip() for part in value.split(",") if part.strip())
+    return value
+
+
+StringTuple = Annotated[tuple[str, ...], NoDecode, BeforeValidator(_split)]
 
 
 class Settings(BaseSettings):
@@ -19,13 +35,20 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     sql_echo: bool = False
 
+    # Names under which browsers and other services reach the API.
+    allowed_hosts: StringTuple = ("localhost", "127.0.0.1", "::1", "backend")
+    # Web pages from another address that may use the API, such as http://localhost:5173.
+    allowed_origins: StringTuple = ()
+
     triton_host: str = "triton"
     triton_grpc_port: Port = 8001
     triton_timeout_seconds: float = Field(default=3, gt=0, le=30)
 
     camera_check_timeout_seconds: float = Field(default=5, gt=0, le=8)
     # Private networks only: the backend connects to addresses that API users choose.
-    camera_allowed_networks: Annotated[tuple[IPv4Network | IPv6Network, ...], NoDecode] = (
+    camera_allowed_networks: Annotated[
+        tuple[IPv4Network | IPv6Network, ...], NoDecode, BeforeValidator(_split)
+    ] = (
         IPv4Network("10.0.0.0/8"),
         IPv4Network("172.16.0.0/12"),
         IPv4Network("192.168.0.0/16"),
@@ -44,13 +67,6 @@ class Settings(BaseSettings):
             backend = ""
         if backend != "postgresql":
             raise ValueError("must look like postgresql://user:password@host:5432/database")
-        return value
-
-    @field_validator("camera_allowed_networks", mode="before")
-    @classmethod
-    def _split_networks(cls, value: object) -> object:
-        if isinstance(value, str):
-            return tuple(ip_network(part.strip()) for part in value.split(",") if part.strip())
         return value
 
     @model_validator(mode="after")

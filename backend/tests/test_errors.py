@@ -1,16 +1,25 @@
 import io
 import json
 import logging
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
+from uuid import uuid4
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocket
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
+from sqlalchemy import text
+from sqlalchemy.engine import Engine
+from starlette.websockets import WebSocketDisconnect
 
 from app.core.config import Settings
 from app.core.logging import JsonFormatter
 from app.main import create_app
-from tests.helpers import API, error_code
+from tests.fakes import FakeChecker
+from tests.helpers import API, BASE_URL, add_camera, error_code
 
 SECRET_URL = "rtsp://user:S3cretX@192.168.1.10/s"
 
@@ -52,8 +61,10 @@ def test_validation_error_names_the_field_and_not_the_value(client: TestClient) 
 
 
 def test_broken_json(client: TestClient) -> None:
-    response = client.post(f"{API}/cameras", content=b"{")
+    headers = {"Content-Type": "application/json"}
+    response = client.post(f"{API}/cameras", content=b"{", headers=headers)
     assert error_code(response, 422) == "validation_error"
+    assert response.json()["error"]["message"] == "The request body is not valid JSON."
 
 
 def test_unhandled_error_hides_the_cause_and_logs_it(client: TestClient) -> None:
@@ -77,7 +88,9 @@ def test_unhandled_error_hides_the_cause_and_logs_it(client: TestClient) -> None
 
 def test_database_down_is_503_without_sql(settings: Settings) -> None:
     url = SecretStr("postgresql://user:S3cretX@127.0.0.1:1/none")
-    client = TestClient(create_app(settings.model_copy(update={"database_url": url})))
+    client = TestClient(
+        create_app(settings.model_copy(update={"database_url": url})), base_url=BASE_URL
+    )
     response = client.get(f"{API}/cameras")
     assert error_code(response, 503) == "database_unavailable"
     assert "SELECT" not in response.text
@@ -99,7 +112,7 @@ def test_passwords_never_reach_logs_or_responses(client: TestClient, settings: S
     quick_noisy = {"log_level": "DEBUG", "sql_echo": True, "camera_check_timeout_seconds": 0.5}
     app = create_app(settings.model_copy(update=quick_noisy))
     logs = capture_logs()
-    with TestClient(app) as noisy:
+    with TestClient(app, base_url=BASE_URL) as noisy:
         body = {"name": "a", "rtsp_url": "rtsp://user:S3cretX@192.0.2.1/s"}
         texts = [noisy.post(f"{API}/cameras", json=body).text]
         body["rtsp_url"] = "rtsp://user:S3cretX@10.255.255.1:1/s"
@@ -118,4 +131,76 @@ def test_the_server_access_log_is_off(client: TestClient) -> None:
     logging.getLogger("uvicorn.access").info("GET /api/v1/cameras?search=hidden")
     client.get("/health/live")
     assert "hidden" not in logs.getvalue()
-    assert "/health/live" not in logs.getvalue().replace("http://testserver/health/live", "")
+    assert "/health/live" not in logs.getvalue().replace("http://localhost/health/live", "")
+
+
+def test_the_database_log_never_holds_a_password(client: TestClient, engine: Engine) -> None:
+    """PostgreSQL logs the text of failed statements, so values must travel separately."""
+    add_camera(client, "Taken")
+    password = uuid4().hex  # the log can hold earlier runs
+    body = {"name": "Taken", "rtsp_url": f"rtsp://user:{password}@192.168.1.10/s"}
+    assert error_code(client.post(f"{API}/cameras", json=body), 409) == "name_taken"
+    with engine.connect() as connection:
+        log = connection.scalar(text("SELECT pg_read_file(pg_current_logfile())"))
+    assert "ix_cameras_name" in log
+    assert password not in log
+
+
+def test_life_sign_while_every_worker_thread_is_busy(
+    client: TestClient, checker: FakeChecker
+) -> None:
+    release = threading.Event()
+    checker.before_answer = lambda _: release.wait(10)
+    body = {"rtsp_url": "rtsp://192.168.1.10/live"}
+    with ThreadPoolExecutor(60) as pool:
+        for i in range(60):
+            pool.submit(client.post, f"{API}/cameras", json=body | {"name": f"c{i}"})
+        time.sleep(1)
+        started = time.monotonic()
+        try:
+            assert client.get("/health/live").status_code == 200
+            assert client.get("/health").status_code == 200
+            assert time.monotonic() - started < 1
+        finally:
+            release.set()
+
+
+def test_foreign_hosts_and_origins_are_refused(client: TestClient) -> None:
+    def ask(**headers: str) -> Any:
+        return client.post(f"{API}/cameras/1/check", headers=headers)
+
+    assert error_code(ask(Host="evil.example"), 400) == "host_not_allowed"
+    for origin in ("http://evil.example", "null", "http://localhost:3000"):
+        assert error_code(ask(Origin=origin), 403) == "origin_not_allowed"
+    for headers in ({}, {"Origin": BASE_URL}, {"Host": "127.0.0.1:8000"}):
+        assert error_code(ask(**headers), 404) == "camera_not_found"
+    same = ask(Host="localhost:8000", Origin="http://localhost:8000")
+    assert error_code(same, 404) == "camera_not_found"
+
+
+def test_configured_origin_is_allowed(settings: Settings) -> None:
+    allowed = settings.model_copy(update={"allowed_origins": ("http://localhost:5173",)})
+    client = TestClient(create_app(allowed), base_url=BASE_URL)
+    for origin, status in (("http://localhost:5173", 200), ("http://localhost:5174", 403)):
+        assert client.get("/health", headers={"Origin": origin}).status_code == status
+
+
+def test_websockets_from_foreign_origins_are_refused(client: TestClient) -> None:
+    app = client.app
+    assert isinstance(app, FastAPI)
+
+    @app.websocket("/ws/echo")
+    async def echo(socket: WebSocket) -> None:
+        await socket.accept()
+        await socket.send_text("hello")
+        await socket.close()
+
+    own = {"Host": "localhost", "Origin": BASE_URL}
+    with client.websocket_connect("/ws/echo", headers=own) as socket:
+        assert socket.receive_text() == "hello"
+    for headers in (own | {"Origin": "http://evil.example"}, {"Host": "evil.example"}):
+        with (
+            pytest.raises(WebSocketDisconnect),
+            client.websocket_connect("/ws/echo", headers=headers),
+        ):
+            pass

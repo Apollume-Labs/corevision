@@ -1,13 +1,16 @@
+import socket
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from sqlalchemy.engine import make_url
 
 from app import __version__
 from app.api import health
 from app.api.deps import Services
 from app.api.errors import ErrorResponse, add_error_handlers
 from app.api.middleware import RequestContextMiddleware
+from app.api.origin import OriginMiddleware
 from app.api.v1 import cameras, models, pipelines
 from app.core.config import Settings, load_settings
 from app.core.logging import configure_logging
@@ -45,14 +48,25 @@ def create_app(
         engine=engine,
         checker=checker
         or RtspCameraChecker(
-            settings.camera_check_timeout_seconds, settings.camera_allowed_networks
+            settings.camera_check_timeout_seconds,
+            settings.camera_allowed_networks,
+            own_hosts=_own_hosts(settings),
         ),
         triton=triton or TritonClient(settings.triton_url, settings.triton_timeout_seconds),
         runtime=runtime or NoRuntime(),
     )
     add_error_handlers(app)
-    app.add_middleware(RequestContextMiddleware)
+    app.add_middleware(
+        OriginMiddleware, hosts=settings.allowed_hosts, origins=settings.allowed_origins
+    )
+    app.add_middleware(RequestContextMiddleware)  # added last, so it runs first
     app.include_router(health.router)
     for router in (cameras.router, models.router, pipelines.router):
         app.include_router(router, prefix="/api/v1")
     return app
+
+
+def _own_hosts(settings: Settings) -> tuple[str, ...]:
+    """Services of the stack itself: never cameras."""
+    database = make_url(settings.database_url.get_secret_value()).host
+    return tuple(host for host in (database, settings.triton_host, socket.gethostname()) if host)

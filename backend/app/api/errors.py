@@ -50,6 +50,8 @@ def add_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, error: RequestValidationError) -> JSONResponse:
+        if any(e["type"] == "json_invalid" for e in error.errors()):
+            return error_response(422, "validation_error", "The request body is not valid JSON.")
         # Never include `input`: it can hold a camera password.
         fields = [
             {

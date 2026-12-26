@@ -26,7 +26,7 @@ class Services:
     runtime: RuntimeClient
 
 
-def get_services(request: Request) -> Services:
+async def get_services(request: Request) -> Services:
     return cast(Services, request.app.state.services)
 
 
