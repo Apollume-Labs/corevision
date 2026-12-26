@@ -7,7 +7,7 @@ from app.models.camera import Camera
 from app.schemas.camera import CameraCreate, CameraResponse, CameraUpdate
 from app.schemas.common import Limit, Offset, PathId, Text
 
-router = APIRouter(prefix="/cameras", tags=["cameras"])
+router = APIRouter(prefix="/api/v1/cameras", tags=["cameras"])
 
 
 @router.post("", response_model=CameraResponse, status_code=201)

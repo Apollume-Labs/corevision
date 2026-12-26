@@ -5,7 +5,7 @@ from app.models.pipeline import Pipeline
 from app.schemas.common import Limit, Offset, PathId
 from app.schemas.pipeline import PipelineCreate, PipelineResponse, PipelineUpdate
 
-router = APIRouter(prefix="/pipelines", tags=["pipelines"])
+router = APIRouter(prefix="/api/v1/pipelines", tags=["pipelines"])
 
 
 @router.post("", response_model=PipelineResponse, status_code=201)

@@ -1,6 +1,7 @@
 """Every error leaves the API in one shape."""
 
 import logging
+import re
 from collections.abc import Mapping
 from http import HTTPStatus
 from typing import Any
@@ -43,6 +44,12 @@ def error_response(
     return JSONResponse(body.model_dump(mode="json"), status, headers)
 
 
+def _field_name(part: str | int) -> str:
+    """Names of unknown fields come from the request, and can be anything."""
+    plain = isinstance(part, int) or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", part)
+    return str(part) if plain else "(unknown)"
+
+
 def add_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(NightglassError)
     async def domain_error(_: Request, error: NightglassError) -> JSONResponse:
@@ -55,7 +62,7 @@ def add_error_handlers(app: FastAPI) -> None:
         # Never include `input`: it can hold a camera password.
         fields = [
             {
-                "field": ".".join(str(part) for part in e["loc"][1:]) or str(e["loc"][0]),
+                "field": ".".join(map(_field_name, e["loc"][1:])) or str(e["loc"][0]),
                 "message": e["msg"].removeprefix("Value error, "),
             }
             for e in error.errors()

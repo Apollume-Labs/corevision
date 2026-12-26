@@ -4,7 +4,7 @@ from app.api.deps import Models, ServicesDep
 from app.schemas.common import Limit, Offset, PathId
 from app.schemas.model import ModelCreate, ModelResponse
 
-router = APIRouter(prefix="/models", tags=["models"])
+router = APIRouter(prefix="/api/v1/models", tags=["models"])
 
 
 @router.post("", status_code=201)

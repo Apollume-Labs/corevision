@@ -1,4 +1,3 @@
-import socket
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -60,13 +59,13 @@ def create_app(
         OriginMiddleware, hosts=settings.allowed_hosts, origins=settings.allowed_origins
     )
     app.add_middleware(RequestContextMiddleware)  # added last, so it runs first
-    app.include_router(health.router)
-    for router in (cameras.router, models.router, pipelines.router):
-        app.include_router(router, prefix="/api/v1")
+    # The routers hold their full prefix, so that the log can show it.
+    for router in (health.router, cameras.router, models.router, pipelines.router):
+        app.include_router(router)
     return app
 
 
 def _own_hosts(settings: Settings) -> tuple[str, ...]:
-    """Services of the stack itself: never cameras."""
+    """Services of the stack itself: never cameras. The checker recognises the backend by itself."""
     database = make_url(settings.database_url.get_secret_value()).host
-    return tuple(host for host in (database, settings.triton_host, socket.gethostname()) if host)
+    return tuple(host for host in (database, settings.triton_host) if host)

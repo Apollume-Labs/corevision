@@ -204,3 +204,27 @@ def test_websockets_from_foreign_origins_are_refused(client: TestClient) -> None
             client.websocket_connect("/ws/echo", headers=headers),
         ):
             pass
+
+
+def test_life_sign_does_not_depend_on_the_allowed_hosts(settings: Settings) -> None:
+    custom = settings.model_copy(update={"allowed_hosts": ("nightglass.lan",)})
+    client = TestClient(create_app(custom), base_url="http://nightglass.lan")
+    assert client.get("/health").status_code == 200
+    for host in ("127.0.0.1:8000", "localhost", "[::1]:8000"):
+        assert client.get("/health/live", headers={"Host": host}).status_code == 200
+    assert client.get("/health", headers={"Host": "evil.example"}).status_code == 400
+
+
+def test_secrets_in_the_wrong_place_are_not_repeated(client: TestClient) -> None:
+    logs = capture_logs()
+    body = {"name": "a", "rtsp_url": SECRET_URL, "rtsp://u:S3cretX@h/s": 1, "S3cret-X!": 1}
+    response = client.post(f"{API}/cameras", json=body)
+    assert error_code(response, 422) == "validation_error"
+    assert "S3cret" not in response.text
+    client.get(f"{API}/cameras/u:S3cretE@h/s")
+    client.get(f"{API}/cameras/S3cretE")
+    client.get(f"{API}/cameras/7")
+    entries = [json.loads(line) for line in logs.getvalue().splitlines()]
+    paths = [e["path"] for e in entries if e["logger"] != "httpx" and "path" in e]
+    camera = f"{API}/cameras/{{camera_id}}"
+    assert paths == [f"{API}/cameras", "(unknown)", camera, camera]

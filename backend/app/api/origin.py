@@ -11,11 +11,14 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.api.errors import error_response
 
+# Always allowed: the container health check uses them, and a foreign page cannot send them.
+LOOPBACK = {"localhost", "127.0.0.1", "::1"}
+
 
 class OriginMiddleware:
     def __init__(self, app: ASGIApp, hosts: tuple[str, ...], origins: tuple[str, ...]) -> None:
         self.app = app
-        self._hosts = {host.lower() for host in hosts}
+        self._hosts = {host.lower() for host in hosts} | LOOPBACK
         self._origins = {origin.lower().rstrip("/") for origin in origins}
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:

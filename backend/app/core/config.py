@@ -37,7 +37,8 @@ class Settings(BaseSettings):
 
     # Names under which browsers and other services reach the API.
     allowed_hosts: StringTuple = ("localhost", "127.0.0.1", "::1", "backend")
-    # Web pages from another address that may use the API, such as http://localhost:5173.
+    # Addresses of web pages that reach the API through a proxy which changes the Host header.
+    # This does not turn on CORS: a browser still blocks pages that call the API directly.
     allowed_origins: StringTuple = ()
 
     triton_host: str = "triton"

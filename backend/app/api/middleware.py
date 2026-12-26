@@ -51,15 +51,16 @@ class RequestContextMiddleware:
                 )
                 await response(scope, receive, send_with_id)
         finally:
-            # Not the query string: it can hold search text.
+            # The route, not the address: a wrong address can hold anything, also a password.
+            path = getattr(scope.get("route"), "path", "(unknown)")
             # The container health check asks every few seconds.
-            level = logging.DEBUG if scope["path"] == "/health/live" else logging.INFO
+            level = logging.DEBUG if path == "/health/live" else logging.INFO
             logger.log(
                 level,
                 "Request",
                 extra={
                     "method": scope["method"],
-                    "path": scope["path"],
+                    "path": path,
                     "status": status,
                     "duration_ms": round((time.perf_counter() - started) * 1000, 1),
                 },

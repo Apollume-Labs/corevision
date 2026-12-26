@@ -13,8 +13,8 @@ Only the latest version gets fixes.
   authentication in front.
 - **Other web pages are kept out.** As there is no login, a page you visit could otherwise use the
   API through your browser. Requests are refused when their host name is not in `ALLOWED_HOSTS`, or
-  when they come from a web page that is neither on the API's own address nor in
-  `ALLOWED_ORIGINS`. This also holds for WebSockets. It does not stop programs on your computer.
+  when they come from a web page on another address than the API's own. `ALLOWED_ORIGINS` is only for
+  a proxy that changes the Host header; it does not turn on CORS. This also holds for WebSockets. It does not stop programs on your computer.
 - **The backend connects to addresses its users choose.** Saving a camera makes the server open
   a connection to it. Only the networks in `CAMERA_ALLOWED_NETWORKS` are contacted, by default the
   private ranges; public and link-local (cloud metadata) addresses are refused. The name is looked up
