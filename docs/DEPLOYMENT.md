@@ -57,6 +57,8 @@ docker compose exec runtime python3 smoke.py
 
 Add the name of another YOLOX model in Triton to check that one, for example `yolox_s_trt`.
 
+What a camera with broken video does is described in [Damaged camera streams](DAMAGED_STREAMS.md).
+
 This runs two pipelines on the real GPU, beside the backend's own, and checks detections, previews, a
 missing camera, a killed process, an unknown model, replacement, stop, and that no password gets into
 logs. It needs the model, the clip, and ports 8619 and 8620 free.

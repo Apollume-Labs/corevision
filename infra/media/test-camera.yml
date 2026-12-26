@@ -1,0 +1,19 @@
+# A camera whose video a test can change while it runs, see docs/DAMAGED_STREAMS.md. Anyone who reaches
+# it can publish: never publish its ports.
+logLevel: info
+rtmp: false
+srt: false
+moq: false
+hls: false
+webrtc: false
+rtspAddress: :8554
+rtspTransports: [tcp]
+
+authInternalUsers:
+  - user: any
+    permissions:
+      - action: read
+      - action: publish
+
+paths:
+  all_others:
