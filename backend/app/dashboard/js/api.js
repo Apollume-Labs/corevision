@@ -95,5 +95,4 @@ export const api = {
   stopPipeline: (id) => call("POST", `/pipelines/${id}/stop`),
   restartPipeline: (id) => call("POST", `/pipelines/${id}/restart`),
   metrics: (id, signal) => call("GET", `/pipelines/${id}/metrics`, undefined, { signal }),
-  latest: (id, signal) => call("GET", `/pipelines/${id}/detections/latest`, undefined, { signal }),
 };
