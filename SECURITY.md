@@ -11,14 +11,26 @@ Only the latest version gets fixes.
 - **There is no login.** Anyone who reaches the API controls it. Compose therefore
   publishes every port on 127.0.0.1 only. Do not change that without putting a proxy with
   authentication in front.
+- **Other web pages are kept out.** As there is no login, a page you visit could otherwise use the
+  API through your browser. Requests are refused when their host name is not in `ALLOWED_HOSTS`, or
+  when they come from a web page that is neither on the API's own address nor in
+  `ALLOWED_ORIGINS`. This also holds for WebSockets. It does not stop programs on your computer.
 - **The backend connects to addresses its users choose.** Saving a camera makes the server open
-  a connection to it. Only the networks in `CAMERA_ALLOWED_NETWORKS` are contacted, by default
-  the private ranges; loopback, link-local (cloud metadata) and public addresses are refused. The
-  name is looked up once and the connection goes to the address that was checked. Still, someone
-  with access to the API can find out which hosts and ports answer inside the allowed networks:
-  narrow the setting to your camera network if that matters.
+  a connection to it. Only the networks in `CAMERA_ALLOWED_NETWORKS` are contacted, by default the
+  private ranges; public and link-local (cloud metadata) addresses are refused. The name is looked up
+  once and the connection goes to the address that was checked. What this does not prevent:
+  - Someone with access to the API can find out which hosts and ports answer inside these networks.
+  - The backend's own database and Triton are refused, but other containers on the same Docker
+    network are inside the private ranges, so they can be reached.
+  - Loopback addresses are refused, but they mean the container. Docker Desktop also gives your
+    computer a private address (`host.docker.internal`), and through it the backend can reach
+    programs that listen on 127.0.0.1 on your computer.
+
+  Set `CAMERA_ALLOWED_NETWORKS` to just your camera network to close these.
 - **Camera passwords are stored in clear text** in the database, because the cameras need them.
-  They are masked in API responses, errors and logs. The stored password is never sent to another
+  They are masked in API responses, errors and logs, also when they are a parameter with a usual
+  name such as `password=` or `pwd=`. A secret that is an ordinary part of the path cannot be
+  recognised and is shown. The stored password is never sent to another
   host, port or user than the one it was saved for.
 - **RTSP is not encrypted.** With `rtsps://` the connection is encrypted but the certificate is not
   verified, as cameras use self-signed ones. The connection check prefers digest login, which does

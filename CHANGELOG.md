@@ -26,10 +26,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Migrations run by themselves before the API starts.
 - `DATABASE_URL` is required and Compose needs `POSTGRES_PASSWORD` in `.env`. An existing database
   volume keeps the password it was created with.
+- Triton starts only with `docker compose --profile gpu up`.
 - Every port is published on 127.0.0.1 only.
 
 ### Security
 
 - Camera passwords are masked in responses, errors and logs.
+- Requests from foreign web pages and host names are refused (`ALLOWED_HOSTS`, `ALLOWED_ORIGINS`).
 - The backend only contacts cameras in `CAMERA_ALLOWED_NETWORKS`.
 - No password is stored in the repository, and the backend container does not run as root.
