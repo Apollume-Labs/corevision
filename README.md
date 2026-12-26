@@ -22,7 +22,8 @@ This one is made for cameras.
   available
 - Pipelines: group cameras with a model and settings. What an active pipeline
   uses is protected against changes
-- Health checks, JSON logs, and camera passwords masked everywhere
+- Health checks, JSON logs, and camera passwords masked in
+  answers and logs, within [limits](SECURITY.md)
 
 ## Run it
 

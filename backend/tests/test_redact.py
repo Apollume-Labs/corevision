@@ -29,6 +29,12 @@ STORED = "rtsp://user:S3cretX@host:554/live?pwd=S3cretX"
         ("rtsp://my name:S3cret@h/s", "rtsp://***:***@h/s"),
         ("rtsp://a/b:S3cret@h/s", "rtsp://***:***@h/s"),
         ("rtsp://u%3AS3cret@h/s", "rtsp://u:***@h/s"),
+        ("rtsp://user;S3cret@h/s", "rtsp://***@h/s"),
+        ("rtsp://h/?p=S3cret", "rtsp://h/?p=***"),
+        ("rtsp://h/?password:S3cret&c=1", "rtsp://h/?password:***&c=1"),
+        ("rtsp://h/?password=ab&S3cret", "rtsp://h/?password=***"),
+        ("rtsp://keypad:554/live", "rtsp://keypad:554/live"),
+        ("rtsp://h/map=1&zip=2", "rtsp://h/map=1&zip=2"),
         ("http://user:S3cretX@host/s", "http://user:***@host/s"),
         ("saved rtsp://user:S3 cr/etX@host/s", "saved rtsp://user:***@host/s"),
         ("rtsp://u:x@h/1,rtsp://u:S3cretX@h/2", "rtsp://u:***@h/2"),
@@ -49,6 +55,18 @@ def test_masked_url_keeps_the_stored_password() -> None:
 def test_new_path_on_the_same_camera_keeps_the_stored_password() -> None:
     new = keep_stored_password("rtsp://user:***@host:554/other", STORED)
     assert new == "rtsp://user:S3cretX@host:554/other"
+
+
+@pytest.mark.parametrize("login", ["user;S3cret", "user,S3cret:x", "u%3AS3cret", "a.b-c:S3cret"])
+def test_a_masked_user_name_works_for_editing_too(login: str) -> None:
+    stored = f"rtsp://{login}@host/live"
+    masked = mask_url(stored)
+    assert "S3cret" not in masked
+    assert keep_stored_password(masked, stored) == stored
+    moved = masked.replace("/live", "/other")
+    assert keep_stored_password(moved, stored) == f"rtsp://{login}@host/other"
+    with pytest.raises(ValueError, match="password"):
+        keep_stored_password(masked.replace("host", "elsewhere"), stored)
 
 
 @pytest.mark.parametrize(
@@ -94,6 +112,16 @@ def test_log_lines_are_json_and_masked() -> None:
         ("rtsp://h/?psw=S3cretB", "rtsp://h/?psw=***"),
         ("rtsp://u%3AS3cret@h/s", "rtsp://u:***@h/s"),
         ("rtsp://u%3as3cret@h/s", "rtsp://u:***@h/s"),
+        ("rtsp://user;S3cret@h/s", "rtsp://***@h/s"),
+        ("rtsp://user,S3cret@h/s", "rtsp://***@h/s"),
+        ("rtsp://user%3bS3cret@h/s", "rtsp://***@h/s"),
+        ("rtsp://user;S3cret:x@h/s", "rtsp://***:***@h/s"),
+        ("rtsp://h/?p=S3cret&channel=1", "rtsp://h/?p=***&channel=1"),
+        ("rtsp://h/?password:S3cret", "rtsp://h/?password:***"),
+        ("rtsp://h/password:S3cret", "rtsp://h/password:***"),
+        ("rtsp://h/?password%3DS3cret", "rtsp://h/?password%3D***"),
+        ("rtsp://h/?password=ab&S3cret", "rtsp://h/?password=***"),
+        ("rtsp://h/?password=ab&S3cret&c=1", "rtsp://h/?password=***&c=1"),
     ],
 )
 def test_mask_url(url: str, masked: str) -> None:

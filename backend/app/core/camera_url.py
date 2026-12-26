@@ -57,14 +57,14 @@ def keep_stored_password(url: str, stored: str) -> str:
     except ValueError:
         old = None
     new = urlsplit(url)
+    login = new.netloc.rpartition("@")[0]
     if (
         old
-        and old.password
-        and new.password == MASK
-        and (new.scheme, new.username, new.hostname, new.port)
-        == (old.scheme, old.username, old.hostname, old.port)
+        and MASK in login
+        and login == mask_userinfo(old_login := old.netloc.rpartition("@")[0])
+        and (new.scheme, new.hostname, new.port) == (old.scheme, old.hostname, old.port)
     ):
-        url = url.replace(f":{MASK}@", f":{old.password}@", 1)
+        url = url.replace(f"{login}@", f"{old_login}@", 1)
     if MASK in url:
         raise ValueError("The password is masked. Send the full URL with the real password.")
     return url
