@@ -1,4 +1,5 @@
 import asyncio
+import json
 import socket
 import sys
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
@@ -101,6 +102,14 @@ def play() -> RunScenario:
         asyncio.run(main())
 
     return run
+
+
+def waiting(outbox: Outbox) -> list[dict[str, Any]]:
+    """Takes all messages out of the outbox."""
+    found: list[dict[str, Any]] = []
+    while body := outbox.take("abc"):
+        found += json.loads(body)["messages"]
+    return found
 
 
 async def refused(call: Awaitable[Any]) -> dict[str, object]:

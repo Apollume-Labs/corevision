@@ -24,6 +24,15 @@ def main() -> None:
         sys.exit(1)
     if behaviour == "silent":
         time.sleep(60)
+    if behaviour == "flood":
+        address = start["cameras"][0]["rtsp_url"]
+        # Lines above every limit, an address across the place where a log line is cut, and more
+        # events than the outbox holds.
+        sys.stdout.write("x" * 3_000_000 + address + "\n")
+        sys.stderr.write("x" * 3_000_000 + address + "\n")
+        sys.stderr.write("x" * (2000 - len(address) // 2) + address + "\n")
+        for _ in range(60):
+            report(type="events", events=[{"camera_id": 1, "detections": []}] * 100)
     if behaviour == "noise":
         sys.stdout.write("not a report\n[]\n{}\n")
         for i in range(1000):
@@ -45,7 +54,10 @@ def main() -> None:
         os._exit(7)
     if behaviour == "ignores_stop":
         time.sleep(60)
-    sys.stdin.read()  # until the supervisor closes it
+    for line in sys.stdin:  # until the supervisor closes it
+        order = json.loads(line)
+        # Shows the test that the order has arrived.
+        report(type="events", events=[event | {"order": order}])
 
 
 if __name__ == "__main__":

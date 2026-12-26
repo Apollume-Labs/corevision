@@ -13,13 +13,15 @@ from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
-from nightglass_runtime.contract import ACTIVE, Start, State
+from nightglass_runtime.contract import ACTIVE, Refused, Start, State
 from nightglass_runtime.redact import mask_credentials
 from nightglass_runtime.reports import Outbox
 
 log = logging.getLogger(__name__)
 
-MAX_REPORT = 4 * 1024 * 1024  # bytes in one line from the worker
+MAX_REPORT = 2 * 1024 * 1024  # bytes in one line from the worker
+CANNOT_END = "The video process cannot be ended. Restart the video runtime."
+MAX_TEXT = 2000  # characters of a log line or an error
 MAX_LOG_LINES = 200  # per run; a broken stream can print thousands of lines a second
 
 
@@ -30,6 +32,7 @@ class Limits:
     stop: float = 8  # then the process is killed
     first_report: float = 45  # the first start after a boot loads all plugins
     report: float = 15  # a running worker reports every second
+    killed: float = 5  # a killed process can be stuck in the GPU driver
 
 
 class Run:
@@ -40,6 +43,7 @@ class Run:
         self.port = start.settings.output_rtsp_port
         self.state: State = "STARTING"
         self.last_error: str | None = None
+        self.display_min_score = self._threshold = start.settings.threshold
         self.task: asyncio.Task[None]
         # The request holds camera passwords, so it is not kept.
         self._camera_ids = [camera.id for camera in start.cameras]
@@ -79,6 +83,7 @@ class Run:
             "state": self.state,
             "last_error": self.last_error,
             "output_rtsp_port": self.port,
+            "display_min_score": self.display_min_score,
             "cameras": cameras,
             "metrics": {
                 "avg_inference_latency_ms": (
@@ -89,8 +94,29 @@ class Run:
             },
         }
 
+    def set_display(self, min_score: float) -> None:
+        """Changes which boxes are drawn into the preview. Events stay complete."""
+        stdin = self._process.stdin if self._process else None
+        # A worker that does not read its orders is about to be found silent.
+        full = stdin is not None and stdin.transport.get_write_buffer_size() > 64 * 1024
+        if self.state != "RUNNING" or stdin is None or full:
+            raise Refused(409, "not_running", "This run is not running.")
+        if min_score < self._threshold:
+            raise Refused(
+                422,
+                "invalid_request",
+                f"min_score must not be below the threshold of the pipeline, {self._threshold:g}.",
+            )
+        self.display_min_score = min_score
+        order = {"type": "display", "min_score": min_score}
+        stdin.write(json.dumps(order).encode() + b"\n")
+        self._report_status()
+
     async def stop(self) -> None:
-        """Returns once the process is gone. Can be called again while it is at work."""
+        """Returns once the process is gone. Can be called again while it is at work.
+
+        Raises Refused if the process cannot be ended.
+        """
         if not self.active:
             return
         if not self._stopping:
@@ -101,7 +127,15 @@ class Run:
         if not done:
             self._log.warning("The video process did not end in time and is killed")
             self._kill()
-            await asyncio.wait({self.task})
+            done, _ = await asyncio.wait({self.task}, timeout=self._limits.killed)
+        if not done or self._is_left():
+            if self.state != "ERROR":
+                self.last_error = CANNOT_END
+                self._set_state("ERROR")
+            raise Refused(500, "stop_failed", CANNOT_END)
+
+    def _is_left(self) -> bool:
+        return self._process is not None and self._process.returncode is None
 
     def _set_state(self, state: State) -> None:
         self.state = state
@@ -136,10 +170,13 @@ class Run:
         finally:
             self._kill()
             shutil.rmtree(folder, ignore_errors=True)
-        if self._stopping:
+        if self._is_left():
+            self.last_error = CANNOT_END
+            self._set_state("ERROR")
+        elif self._stopping:
             self._set_state("STOPPED")
         else:
-            self.last_error = mask_credentials(self.last_error or error)
+            self.last_error = self.last_error or error
             self._set_state("ERROR")
 
     async def _work(self, command: list[str], request: str) -> int:
@@ -162,7 +199,8 @@ class Run:
             # It has closed its output, so it is ending. Do not wait for ever for that.
             await asyncio.wait({ended := asyncio.create_task(process.wait())}, timeout=5)
             self._kill()
-            return await ended
+            async with asyncio.timeout(self._limits.killed):
+                return await ended
         finally:
             self._kill()
             await asyncio.wait({logs}, timeout=1)
@@ -172,7 +210,7 @@ class Run:
         limit = self._limits.first_report
         while True:
             try:
-                line = await asyncio.wait_for(stdout.readline(), limit)
+                line = await asyncio.wait_for(read_line(stdout), limit)
             except TimeoutError:
                 if self._stopping:
                     return  # stop() is counting too
@@ -190,7 +228,7 @@ class Run:
     def _on_report(self, report: dict[str, object]) -> None:
         kind = report["type"]
         if kind == "error":
-            self.last_error = str(report["error"])
+            self.last_error = mask_credentials(str(report["error"]))[:MAX_TEXT]
         elif self._stopping:
             return
         elif kind == "events":
@@ -209,14 +247,9 @@ class Run:
         """Logs the first lines, and the last ones if the process fails."""
         last: deque[str] = deque(maxlen=20)
         count = 0
-        while True:
-            try:
-                line = await stderr.readline()
-            except ValueError:  # longer than the limit
-                continue
-            if not line:
-                break
-            text = line.decode(errors="replace").rstrip()[:2000]
+        while line := await read_line(stderr):
+            # Masked before it is cut: half an address may not be recognised as one.
+            text = mask_credentials(line.decode(errors="replace").rstrip())[:MAX_TEXT]
             count += 1
             if count <= MAX_LOG_LINES:
                 self._log.info("worker: %s", text)
@@ -224,6 +257,22 @@ class Run:
                 last.append(text)
         if last and not self._stopping:
             self._log.warning("worker, last of %d lines:\n%s", count, "\n".join(last))
+
+
+async def read_line(stream: asyncio.StreamReader) -> bytes:
+    """The next line, or nothing at the end. Of a line above the limit only a remark is left."""
+    too_long = False
+    while True:
+        try:
+            line = await stream.readuntil(b"\n")
+        except asyncio.IncompleteReadError as e:
+            line = e.partial
+        except asyncio.LimitOverrunError as e:
+            await stream.readexactly(e.consumed)
+            too_long = True
+            continue
+        # The rest of a long line can start in the middle of an address, so it is dropped too.
+        return b"(a line that was too long)\n" if too_long else line
 
 
 def new_folder(start: Start) -> Path:

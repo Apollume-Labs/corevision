@@ -57,6 +57,11 @@ class Stop(Request):
     run_id: Id
 
 
+class Display(Request):
+    run_id: Id
+    min_score: float = Field(ge=0, le=1, allow_inf_nan=False)
+
+
 class Refused(Exception):
     """The request cannot be carried out. The message is safe to show."""
 

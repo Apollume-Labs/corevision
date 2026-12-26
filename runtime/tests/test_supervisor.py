@@ -5,12 +5,13 @@ import logging
 import socket
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from nightglass_runtime import supervisor as supervisor_module
 from nightglass_runtime.contract import Refused, Start
-from nightglass_runtime.run import MAX_LOG_LINES, Limits
+from nightglass_runtime.run import MAX_LOG_LINES, MAX_TEXT, Limits, Run
 from tests.conftest import (
     PASSWORD,
     Bench,
@@ -19,6 +20,7 @@ from tests.conftest import (
     free_port,
     refused,
     start_request,
+    waiting,
 )
 
 
@@ -48,12 +50,12 @@ def test_run_from_start_to_stop(play: RunScenario) -> None:
             "frames_dropped": 2,
             "pipeline_uptime_seconds": None,
         }
-        messages = bench.outbox.take()
-        states = [m["status"]["state"] for m in messages if m["type"] == "status"]  # type: ignore[index]
+        messages = waiting(bench.outbox)
+        states = [m["status"]["state"] for m in messages if m["type"] == "status"]
         assert list(dict.fromkeys(states)) == ["RUNNING", "STOPPING", "STOPPED"]
         events = [m for m in messages if m["type"] == "detections"]
         assert events[0]["run_id"] == 1
-        assert events[0]["event"]["camera_id"] == 3  # type: ignore[index]
+        assert events[0]["event"]["camera_id"] == 3
 
     play(scenario)
 
@@ -89,6 +91,20 @@ def test_older_start_is_refused_and_told_the_current_run(play: RunScenario) -> N
         assert (body["status"], body["code"]) == (409, "run_stopped")
         assert body["details"] == {"run_id": 5}
         assert (await bench.wait_for("RUNNING"))["run_id"] == 5
+
+    play(scenario)
+
+
+def test_a_refused_newer_start_still_makes_older_ones_old(play: RunScenario) -> None:
+    async def scenario(bench: Bench) -> None:
+        port = free_port()
+        await bench.supervisor.start(start_request(2, port=port))
+        newer = start_request(1, run_id=5, port=port)
+        assert (await refused(bench.supervisor.start(newer)))["code"] == "port_in_use"
+        body = await refused(bench.supervisor.start(start_request(1, run_id=4)))
+        assert (body["code"], body["details"]) == ("run_stopped", {"run_id": 5})
+        await bench.supervisor.stop(2, 1)
+        assert (await bench.supervisor.start(newer))["run_id"] == 5
 
     play(scenario)
 
@@ -233,6 +249,28 @@ def test_a_process_that_ignores_the_stop_is_killed(play: RunScenario) -> None:
     play(scenario, "ignores_stop", Limits(stop=0.5))
 
 
+def test_a_process_that_cannot_be_killed(
+    play: RunScenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As when it hangs in the GPU driver. Nothing may wait for it for ever."""
+
+    async def scenario(bench: Bench) -> None:
+        with monkeypatch.context() as patch:
+            patch.setattr(Run, "_kill", lambda _self: None)
+            await bench.supervisor.start(start_request())
+            await bench.wait_for("RUNNING")
+            body = await refused(bench.supervisor.stop(1, 1))
+            assert (body["status"], body["code"]) == (500, "stop_failed")
+            assert "cannot be ended" in bench.status()["last_error"]
+            assert bench.status()["state"] == "ERROR"
+        bench.supervisor._runs[1]._kill()
+        async with asyncio.timeout(10):
+            await bench.supervisor._runs[1].task
+        assert bench.status()["state"] == "STOPPED"
+
+    play(scenario, "ignores_stop", Limits(stop=0.3, killed=0.3))
+
+
 def test_a_process_that_says_nothing_is_an_error(play: RunScenario) -> None:
     async def scenario(bench: Bench) -> None:
         await bench.supervisor.start(start_request())
@@ -313,6 +351,75 @@ def test_noise_is_limited_and_masked(
     text = "\n".join(JsonFormatter().format(r) for r in caplog.records)
     assert "is not a report" in text
     assert PASSWORD not in text
+
+
+def test_a_flooding_worker(play: RunScenario, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
+
+    async def scenario(bench: Bench) -> None:
+        await bench.supervisor.start(start_request())
+        await bench.wait_for("RUNNING")
+        assert len(bench.outbox) == 5000
+        assert bench.outbox.dropped >= 1000
+        await bench.supervisor.stop(1, 1)
+
+    play(scenario, "flood")
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("worker: ")]
+    assert lines[0] == "worker: (a line that was too long)"
+    assert len(lines[1]) <= MAX_TEXT + len("worker: ")
+    # Not even a part of it, such as the end of a long line or the start of a cut one.
+    assert not any(part in line for line in lines for part in (PASSWORD, PASSWORD[:4], "192.168"))
+
+
+def test_an_error_is_masked_at_once(play: RunScenario, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str | None] = []
+    real = Run._on_report
+
+    def on_report(self: Run, report: dict[str, object]) -> None:
+        real(self, report)
+        seen.append(self.last_error)
+
+    monkeypatch.setattr(Run, "_on_report", on_report)
+
+    async def scenario(bench: Bench) -> None:
+        await bench.supervisor.start(start_request())
+        await bench.wait_for("ERROR")
+
+    play(scenario, "error")
+    assert seen == ["cannot open rtsp://***@192.168.1.20/s"]
+
+
+def test_display(play: RunScenario) -> None:
+    async def scenario(bench: Bench) -> None:
+        display = bench.supervisor.display
+
+        async def attempt(run_id: int, score: float) -> dict[str, object]:
+            return display(1, run_id, score)
+
+        assert (await refused(attempt(1, 0.7)))["code"] == "not_running"  # no such pipeline
+        first = await bench.supervisor.start(start_request())
+        assert first["display_min_score"] == 0.5  # the threshold
+        assert (await refused(attempt(1, 0.7)))["status"] == 409  # still starting
+        await bench.wait_for("RUNNING")
+        waiting(bench.outbox)
+        assert display(1, 1, 0.7)["display_min_score"] == 0.7
+        orders: list[Any] = []
+        async with asyncio.timeout(10):
+            while not orders:
+                await asyncio.sleep(0.01)
+                messages = waiting(bench.outbox)
+                orders += [m["event"]["order"] for m in messages if "order" in m.get("event", {})]
+        assert orders == [{"type": "display", "min_score": 0.7}]
+        assert (await refused(attempt(2, 0.8)))["code"] == "not_running"
+        low = await refused(attempt(1, 0.4))
+        assert (low["status"], low["code"]) == (422, "invalid_request")
+        assert bench.status()["display_min_score"] == 0.7
+        await bench.supervisor.start(start_request(run_id=2))
+        assert bench.status()["display_min_score"] == 0.5
+        await bench.supervisor.stop(1, 2)
+        assert (await refused(attempt(2, 0.8)))["code"] == "not_running"
+
+    play(scenario)
 
 
 def test_port_probe_uses_all_addresses() -> None:

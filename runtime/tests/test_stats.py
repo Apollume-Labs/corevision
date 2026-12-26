@@ -1,3 +1,6 @@
+import sys
+import threading
+
 import pytest
 
 from nightglass_runtime.deepstream.stats import (
@@ -50,33 +53,70 @@ def test_inference_times() -> None:
     assert timer.average_ms(0.0) is None
     for i, duration in enumerate((0.010, 0.030)):
         timer.enter(i, now=1.0)
-        timer.leave(i, now=1.0 + duration)
+        timer.leave(i, now=1.0 + duration, inferred=True)
+    timer.enter(2, now=1.0)
+    timer.leave(2, now=1.0, inferred=False)  # skipped by infer_interval: says nothing
     assert timer.average_ms(2.0) == pytest.approx(20)
     assert timer.average_ms(12.0) is None  # too long ago
-    timer.leave(99, now=2.0)  # never entered
+    timer.leave(99, now=2.0, inferred=True)  # never entered
 
 
 def test_inference_that_stops_answering() -> None:
     timer = InferenceTimer()
-    assert timer.silent_for(100.0) == 0
+    assert not timer.is_stuck(100.0)
     timer.enter(1, now=100.0)
-    timer.leave(1, now=100.1)
-    assert timer.silent_for(500.0) == 0  # no work, no silence
+    assert not timer.is_stuck(124.0)  # the first request may take longer
+    assert timer.is_stuck(126.0)
+    timer.leave(1, now=127.0, inferred=True)
+    assert not timer.is_stuck(500.0)  # no work, no silence
     timer.enter(2, now=500.0)
     timer.enter(3, now=501.0)
-    assert timer.silent_for(510.0) == 10
-    timer.leave(2, now=510.0)
-    assert timer.silent_for(512.0) == 2
+    assert not timer.is_stuck(514.0)
+    assert timer.is_stuck(516.0)
+    timer.leave(2, now=516.0, inferred=True)
+    assert not timer.is_stuck(530.0)  # it went on
+    assert timer.is_stuck(532.0)
+
+
+def test_a_hang_is_seen_whatever_the_order_of_the_threads() -> None:
+    """Batches enter in one thread while others leave in a second one."""
+    timer = InferenceTimer()
+    count = 20_000
+
+    def enter() -> None:
+        for i in range(count):
+            timer.enter(i, now=1.0)
+
+    def leave() -> None:
+        for i in range(count):
+            timer.leave(i, now=1.0, inferred=True)
+
+    threads = [threading.Thread(target=enter), threading.Thread(target=leave)]
+    interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+    finally:
+        sys.setswitchinterval(interval)
+    timer.enter(count, now=2.0)
+    assert timer.is_stuck(100.0)
 
 
 def test_events() -> None:
     boxes = [{"xyxy": [1.0, 2.0, 3.0, 4.0], "score": 0.9, "class": "bus", "track_id": None}]
     size = {"frame_width": 1920, "frame_height": 1080}
+    seen, unseen = {"inferred": True}, {"inferred": False}
     frames: list[dict[str, object]] = [
-        {"source": 1, "pts": 5, "frame_id": 8, "detections": boxes} | size,
-        {"source": 0, "pts": 5, "frame_id": 9, "detections": []} | size,
+        {"source": 1, "pts": 5, "frame_id": 8, "detections": boxes} | size | seen,
+        {"source": 0, "pts": 5, "frame_id": 9, "detections": []} | size | seen,
+        {"source": 0, "pts": 6, "frame_id": 10, "detections": []} | size | unseen,
     ]
+    # A frame that inference has not seen must not say that nothing is there.
     events = detection_events(frames, pipeline_id=7, camera_ids=[30, 40], ts=12.5)
+    assert len(events) == 2
     assert events[0] == {
         "pipeline_id": 7,
         "camera_id": 40,

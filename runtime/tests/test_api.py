@@ -1,4 +1,5 @@
 import logging
+import time
 from collections.abc import Iterator
 
 import pytest
@@ -30,6 +31,20 @@ def test_start_list_stop(client: TestClient) -> None:
     assert old.json()["details"] == {"run_id": 2}
     stopped = client.post("/v1/pipelines/1/stop", json={"run_id": 2})
     assert (stopped.status_code, stopped.json()["state"]) == (200, "STOPPED")
+
+
+def test_display(client: TestClient) -> None:
+    client.post("/v1/pipelines", json=request())
+    for _ in range(500):
+        [status] = client.get("/v1/pipelines").json()["pipelines"]
+        if status["state"] == "RUNNING":
+            break
+        time.sleep(0.02)
+    path = "/v1/pipelines/1/display"
+    answer = client.post(path, json={"run_id": 1, "min_score": 0.8})
+    assert (answer.status_code, answer.json()["display_min_score"]) == (200, 0.8)
+    assert client.post(path, json={"run_id": 2, "min_score": 0.8}).status_code == 409
+    assert client.post(path, json={"run_id": 1, "min_score": 1.1}).status_code == 422
 
 
 @pytest.mark.parametrize(

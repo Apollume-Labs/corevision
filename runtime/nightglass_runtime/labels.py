@@ -8,6 +8,7 @@ from nightglass_runtime.contract import Refused
 BUILT_IN = Path(__file__).parent.parent / "labels" / "coco80.txt"
 MAX_BYTES = 64 * 1024
 MAX_CLASSES = 1000
+MAX_NAME_BYTES = 127  # DeepStream keeps names in 128 bytes, with a zero at the end
 _FILE_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*")
 
 
@@ -40,8 +41,12 @@ def read_labels(name: str | None, folder: Path) -> list[str]:
             422, "bad_labels", f"The labels file has more than {MAX_CLASSES} lines or 64 kB."
         )
     # An empty line would move all later names to the wrong class.
-    if not all(label and len(label) <= 100 and label.isprintable() for label in labels):
+    if not all(
+        label and len(label.encode()) <= MAX_NAME_BYTES and label.isprintable() for label in labels
+    ):
         raise Refused(
-            422, "bad_labels", "Each line of the labels file must be a name of 1 to 100 characters."
+            422,
+            "bad_labels",
+            f"Each line of the labels file must be a name of 1 to {MAX_NAME_BYTES} bytes.",
         )
     return labels

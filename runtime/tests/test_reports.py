@@ -1,25 +1,52 @@
 import asyncio
 import json
 import logging
+from typing import Any
 
 import pytest
 
-from nightglass_runtime.reports import Message, Outbox, send_reports
+from nightglass_runtime.reports import MAX_REQUEST_BYTES, Outbox, send_reports
+from tests.conftest import waiting
 
 
 def test_a_full_outbox_drops_the_oldest() -> None:
-    outbox = Outbox(size=3)
+    outbox = Outbox(count=3)
     for i in range(5):
         outbox.add({"n": i})
     assert outbox.dropped == 2
-    assert outbox.take(2) == [{"n": 2}, {"n": 3}]
-    assert outbox.take() == [{"n": 4}]
-    assert outbox.take() == []
+    assert waiting(outbox) == [{"n": 2}, {"n": 3}, {"n": 4}]
+    assert outbox.take("abc") is None
 
 
-def send(outbox: Outbox, answers: list[Exception | None]) -> list[list[Message]]:
+def test_an_outbox_is_also_full_by_size() -> None:
+    outbox = Outbox(size=1000)
+    for i in range(50):
+        outbox.add({"n": i, "text": "x" * 80})
+    kept = len(outbox)
+    assert 5 < kept < 12
+    assert outbox.dropped == 50 - kept
+    assert waiting(outbox)[-1]["n"] == 49
+    outbox.add({"n": 50})  # taking messages made room again
+    assert (len(outbox), outbox.dropped) == (1, 50 - kept)
+
+
+def test_requests_have_a_largest_size() -> None:
+    outbox = Outbox()
+    for i in range(30):
+        outbox.add({"n": i, "text": "x" * 200_000})
+    outbox.add({"text": "x" * MAX_REQUEST_BYTES})  # would never fit
+    assert outbox.dropped == 1
+    sizes = []
+    while body := outbox.take("abc"):
+        sizes.append(len(body))
+        assert json.loads(body)["runtime_instance"] == "abc"
+    assert len(sizes) == 3
+    assert max(sizes) <= MAX_REQUEST_BYTES
+
+
+def send(outbox: Outbox, answers: list[Exception | None]) -> list[list[dict[str, Any]]]:
     """Send until every answer was given once."""
-    bodies: list[list[Message]] = []
+    bodies: list[list[dict[str, Any]]] = []
 
     async def main() -> None:
         done = asyncio.Event()

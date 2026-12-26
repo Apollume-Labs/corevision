@@ -1,0 +1,152 @@
+"""The camera reader against real GStreamer and a real RTSP server."""
+
+import socket
+import time
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+
+from nightglass_runtime.deepstream.stats import CameraStats
+from tests.gst import Gst, Server, until
+
+from nightglass_runtime.deepstream import camera  # isort: skip
+
+VIDEO = "videotestsrc is-live=true ! video/x-raw,width=320,height=240,framerate=25/1 "
+H264 = VIDEO + "! openh264enc gop-size=5 ! h264parse ! rtph264pay name=pay0 pt=96 "
+JPEG = VIDEO + "! videoconvert ! video/x-raw,format=I420 ! jpegenc ! rtpjpegpay name=pay0 pt=26 "
+
+
+@pytest.fixture(scope="module")
+def server() -> Iterator[Server]:
+    server = Server()
+    yield server
+    server.loop.quit()
+
+
+class FakeGraph:
+    """Takes the frames instead of a decoder."""
+
+    def __init__(self) -> None:
+        self.codecs: list[str] = []
+        self.removed: list[int] = []
+        self.frames: list[int] = []
+        self.pipes: list[Any] = []
+
+    def running_time(self) -> int:
+        return time.monotonic_ns()
+
+    def add_decoder(self, index: int, codec: str) -> Any:
+        self.codecs.append(codec)
+        pipe = Gst.parse_launch("appsrc name=in is-live=true format=time ! appsink name=out")
+        sink = pipe.get_by_name("out")
+        sink.set_property("emit-signals", True)
+        sink.set_property("sync", False)
+        sink.connect("new-sample", self._on_sample)
+        pipe.set_state(Gst.State.PLAYING)
+        self.pipes.append(pipe)
+        return pipe.get_by_name("in")
+
+    def remove_decoder(self, index: int) -> None:
+        self.removed.append(index)
+        if self.pipes:
+            self.pipes[-1].set_state(Gst.State.NULL)
+
+    def _on_sample(self, sink: Any) -> Any:
+        self.frames.append(sink.emit("pull-sample").get_buffer().pts)
+        return Gst.FlowReturn.OK
+
+
+@pytest.fixture
+def graph() -> Iterator[FakeGraph]:
+    graph = FakeGraph()
+    yield graph
+    for pipe in graph.pipes:
+        pipe.set_state(Gst.State.NULL)
+
+
+def reader(graph: FakeGraph, url: str) -> camera.CameraReader:
+    return camera.CameraReader(graph, 0, url, CameraStats(1))
+
+
+def test_frames_arrive_with_rising_timestamps(server: Server, graph: FakeGraph) -> None:
+    server.serve("good", H264)
+    reader(graph, server.url("good")).start()
+    assert until(lambda: len(graph.frames) > 20)
+    assert graph.codecs == ["h264"]
+    assert graph.frames == sorted(set(graph.frames))
+    assert graph.frames[-1] <= time.monotonic_ns()  # never from the future
+
+
+@pytest.mark.parametrize("connected", [False, True])
+def test_every_session_frees_its_pipeline(
+    server: Server, graph: FakeGraph, monkeypatch: pytest.MonkeyPatch, connected: bool
+) -> None:
+    server.serve("leak", H264)
+    monkeypatch.setattr(camera, "OFFLINE_AFTER", 1.0)
+    if connected:
+        # Ends the session although video is arriving.
+        monkeypatch.setattr(camera.CameraReader, "_on_sample", lambda *_a: Gst.FlowReturn.EOS)
+        url = server.url("leak")
+    else:
+        with socket.socket() as unused:
+            unused.bind(("127.0.0.1", 0))
+            url = f"rtsp://127.0.0.1:{unused.getsockname()[1]}/x"
+    made, freed = [0], [0]
+    new = Gst.Pipeline.new
+
+    def counted(name: str | None) -> Any:
+        pipe = new(name)
+        made[0] += 1
+        pipe.weak_ref(lambda: freed.__setitem__(0, freed[0] + 1))
+        return pipe
+
+    monkeypatch.setattr(Gst.Pipeline, "new", counted)
+    one = reader(graph, url)
+    for _ in range(5):
+        one._session()
+    assert made[0] == 5
+    assert until(lambda: freed[0] == 5, 5), f"{freed[0]} of 5 freed"
+
+
+def test_an_unsupported_codec_has_its_own_reason(server: Server, graph: FakeGraph) -> None:
+    server.serve("jpeg", JPEG)
+    one = reader(graph, server.url("jpeg"))
+    one._session()
+    assert one.reason == "unsupported video codec"
+    assert graph.codecs == []
+
+
+def test_another_codec_gets_a_new_decoder(server: Server, graph: FakeGraph) -> None:
+    server.serve("changed", H264)
+    one = reader(graph, server.url("changed"))
+    one._codec, one._appsrc = "h265", object()  # as after a session with H.265
+    one._session()
+    assert one.reason == "the camera changed its video codec"
+    one._replace_decoder()
+    assert graph.removed == [0]
+    one.start()
+    assert until(lambda: len(graph.frames) > 5)
+    assert graph.codecs == ["h264"]
+
+
+def test_a_failed_decoder_is_replaced(
+    server: Server, graph: FakeGraph, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(camera, "RETRY_EVERY", 0.1)
+    server.serve("broken", H264)
+    one = reader(graph, server.url("broken"))
+    one.start()
+    assert until(lambda: len(graph.frames) > 5)
+    one.decoder_failed()
+    assert until(lambda: graph.codecs == ["h264", "h264"])
+    assert graph.removed == [0]
+    before = len(graph.frames)
+    assert until(lambda: len(graph.frames) > before + 5)
+    assert one._reason == "the video cannot be decoded"
+
+
+def test_a_missing_stream(server: Server, graph: FakeGraph) -> None:
+    one = reader(graph, server.url("nothing"))
+    one._session()
+    assert one.reason == "stream not found"

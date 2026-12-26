@@ -9,29 +9,52 @@ from collections.abc import Callable
 
 log = logging.getLogger(__name__)
 
-Message = dict[str, object]
 MAX_WAITING = 5000
+MAX_WAITING_BYTES = 32 * 1024 * 1024
 MAX_PER_REQUEST = 500
+MAX_REQUEST_BYTES = 2 * 1024 * 1024  # the backend relies on this one, see docs/adr/0003
 TIMEOUT = 2.0
 
 
 class Outbox:
-    """Messages waiting for the backend. When it is full, the oldest ones go."""
+    """Messages waiting for the backend. When it is full, the oldest ones go.
 
-    def __init__(self, size: int = MAX_WAITING) -> None:
-        self._waiting: deque[Message] = deque(maxlen=size)
+    Each is turned into JSON when it comes in, so that a request is only put together from parts:
+    encoding hundreds of messages at once would hold up everything else.
+    """
+
+    def __init__(self, count: int = MAX_WAITING, size: int = MAX_WAITING_BYTES) -> None:
+        self._count, self._size = count, size
+        self._waiting: deque[bytes] = deque()
+        self._bytes = 0
         self.dropped = 0
 
     def __len__(self) -> int:
         return len(self._waiting)
 
-    def add(self, message: Message) -> None:
-        if len(self._waiting) == self._waiting.maxlen:
+    def add(self, message: dict[str, object]) -> None:
+        data = json.dumps(message, separators=(",", ":")).encode()
+        if len(data) > MAX_REQUEST_BYTES - 1000:
             self.dropped += 1
-        self._waiting.append(message)
+            return
+        self._waiting.append(data)
+        self._bytes += len(data)
+        while len(self._waiting) > self._count or self._bytes > self._size:
+            self._bytes -= len(self._waiting.popleft())
+            self.dropped += 1
 
-    def take(self, limit: int = MAX_PER_REQUEST) -> list[Message]:
-        return [self._waiting.popleft() for _ in range(min(len(self._waiting), limit))]
+    def take(self, instance: str) -> bytes | None:
+        """The body of the next request."""
+        head = f'{{"runtime_instance":"{instance}","messages":['.encode()
+        parts: list[bytes] = []
+        size = len(head) + 2
+        while self._waiting and len(parts) < MAX_PER_REQUEST:
+            size += len(self._waiting[0]) + 1
+            if size > MAX_REQUEST_BYTES:
+                break
+            parts.append(self._waiting.popleft())
+            self._bytes -= len(parts[-1])
+        return head + b",".join(parts) + b"]}" if parts else None
 
 
 # No proxy and no redirects: reports go to the configured address or nowhere.
@@ -65,9 +88,8 @@ async def send_reports(
     working = True
     while True:
         await asyncio.sleep(interval)
-        if not (messages := outbox.take()):
+        if (body := outbox.take(instance)) is None:
             continue
-        body = json.dumps({"runtime_instance": instance, "messages": messages}).encode()
         try:
             await asyncio.to_thread(post, body)
         except Exception as e:  # nothing a backend answers may end this loop

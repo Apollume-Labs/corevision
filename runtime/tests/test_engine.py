@@ -125,13 +125,28 @@ def test_a_link_out_is_refused_by_where_it_leads(
 
 @pytest.mark.parametrize(
     "content",
-    [b"", b"a\n\nb\n", b"a\n" * 1001, b"x" * 101, b"\xff\xfe", b"a\x00b\n", b"a" * 70_000],
+    [
+        b"",
+        b"a\n\nb\n",
+        b"a\n" * 1001,
+        b"x" * 128,
+        "\u00e9".encode() * 64,
+        b"\xff\xfe",
+        b"a\x00b\n",
+        b"a" * 70_000,
+    ],
 )
 def test_bad_labels(labels: Path, content: bytes) -> None:
     (labels / "bad.txt").write_bytes(content)
     with pytest.raises(Refused) as error:
         read_labels("bad.txt", labels)
     assert error.value.code == "bad_labels"
+
+
+def test_the_longest_label(labels: Path) -> None:
+    name = "\u00e9" * 63 + "x"  # 127 bytes: DeepStream has room for that and a zero
+    (labels / "long.txt").write_text(name + "\n", encoding="utf-8")
+    assert read_labels("long.txt", labels) == [name]
 
 
 def test_config_from_the_environment() -> None:

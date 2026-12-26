@@ -12,7 +12,7 @@ from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from nightglass_runtime.config import Config
-from nightglass_runtime.contract import Id, Refused, Start, Stop
+from nightglass_runtime.contract import Display, Id, Refused, Start, Stop
 from nightglass_runtime.deepstream.engine import DeepStreamEngine
 from nightglass_runtime.logs import configure_logging
 from nightglass_runtime.reports import Outbox, http_post, send_reports
@@ -104,6 +104,10 @@ def create_app(supervisor: Supervisor, report_url: str = "") -> FastAPI:
     @app.post("/v1/pipelines/{pipeline_id}/stop")
     async def stop(pipeline_id: Annotated[Id, Path()], body: Stop) -> dict[str, object]:
         return await supervisor.stop(pipeline_id, body.run_id)
+
+    @app.post("/v1/pipelines/{pipeline_id}/display")
+    async def display(pipeline_id: Annotated[Id, Path()], body: Display) -> dict[str, object]:
+        return supervisor.display(pipeline_id, body.run_id, body.min_score)
 
     return app
 

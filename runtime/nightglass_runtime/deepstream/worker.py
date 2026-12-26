@@ -8,10 +8,10 @@ import itertools
 import json
 import os
 import signal
-import socket
 import sys
 import threading
 import time
+from collections.abc import Callable
 from typing import Any, TextIO
 
 import gi
@@ -23,6 +23,7 @@ from gi.repository import GLib, Gst, GstRtspServer
 
 from nightglass_runtime.contract import Start
 from nightglass_runtime.deepstream.camera import CameraReader
+from nightglass_runtime.deepstream.decoders import Decoders
 from nightglass_runtime.deepstream.stats import (
     CameraStats,
     InferenceTimer,
@@ -39,15 +40,17 @@ TRACKERS = {
 }
 LIBRARY = "/app/libng_ds.so"
 FIRST_FRAME_TIMEOUT = 25  # seconds
-INFERENCE_TIMEOUT = 15
 
 
 def load_library() -> ctypes.CDLL:
     library = ctypes.CDLL(LIBRARY)
-    library.ng_batch_json.argtypes = [
+    library.ng_batch_inferred.argtypes = [ctypes.c_void_p]
+    library.ng_batch.argtypes = [
         ctypes.c_void_p,
         ctypes.c_float,
         ctypes.c_float,
+        ctypes.c_float,
+        ctypes.c_int,
         ctypes.c_char_p,
         ctypes.c_int,
     ]
@@ -55,7 +58,7 @@ def load_library() -> ctypes.CDLL:
 
 
 class Worker:
-    def __init__(self, start: Start, config_path: str, out: TextIO) -> None:
+    def __init__(self, start: Start, config_path: str, out: TextIO, orders: bytes) -> None:
         self._start, self._settings = start, start.settings
         self._out, self._out_lock = out, threading.Lock()
         self._library = load_library()
@@ -63,6 +66,9 @@ class Worker:
         self._loop = GLib.MainLoop()
         self._code = 0
         self._running = False
+        self._min_score = start.settings.threshold  # of the boxes that are drawn
+        self._orders = orders  # what has already been read of them
+        self._probe_failed = False
         self._created = time.monotonic()
         self._timer = InferenceTimer()
         self._stats = [CameraStats(camera.id) for camera in start.cameras]
@@ -75,7 +81,7 @@ class Worker:
     def run(self) -> int:
         for number in (signal.SIGTERM, signal.SIGINT):
             GLib.unix_signal_add(GLib.PRIORITY_HIGH, number, self._loop.quit)
-        threading.Thread(target=self._wait_for_stop, daemon=True).start()
+        threading.Thread(target=self._read_orders, daemon=True).start()
         bus = self._pipe.get_bus()
         if self._pipe.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
             message = bus.pop_filtered(Gst.MessageType.ERROR)
@@ -96,28 +102,11 @@ class Worker:
         return int(clock.get_time() - self._pipe.get_base_time()) if clock else 0
 
     def add_decoder(self, index: int, codec: str) -> Any:
-        """On a camera's first frame ever: only then its codec is known."""
-        source = self._make(
-            "appsrc", f"in{index}", is_live=True, format="time", max_buffers=0, max_bytes=0
-        )
-        caps = f"video/x-{codec},stream-format=byte-stream,alignment=au"
-        source.set_property("caps", Gst.Caps.from_string(caps))
-        decoder = self._make("nvv4l2decoder", f"dec{index}")
-        # When inference is late, old frames go instead of piling up.
-        fresh = self._make(
-            "queue",
-            f"fresh{index}",
-            leaky="downstream",
-            max_size_buffers=2,
-            max_size_bytes=0,
-            max_size_time=0,
-        )
-        source.link(decoder)
-        decoder.link(fresh)
-        fresh.get_static_pad("src").link(self._mux.request_pad_simple(f"sink_{index}"))
-        for element in (fresh, decoder, source):
-            element.sync_state_with_parent()
-        return source
+        """On the first frame of a camera: only then its codec is known."""
+        return self._decoders.add(index, codec)
+
+    def remove_decoder(self, index: int) -> None:
+        self._decoders.remove(index)
 
     # The graph
 
@@ -134,12 +123,16 @@ class Worker:
         self._pipe.add(element)
         return element
 
+    @staticmethod
+    def _make_decoder(name: str) -> Any:
+        decoder = Gst.ElementFactory.make("nvv4l2decoder", name)
+        if decoder is None:
+            raise RuntimeError("The GStreamer element nvv4l2decoder is not available.")
+        return decoder
+
     def _build(self, config_path: str) -> None:
         settings, cameras = self._settings, len(self._start.cameras)
-        width, height = settings.width, settings.height
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-            probe.bind(("127.0.0.1", 0))
-            udp_port: int = probe.getsockname()[1]
+        width, height, port = settings.width, settings.height, settings.output_rtsp_port
         self._pipe = Gst.Pipeline.new("pipeline")
         self._mux = self._make(
             "nvstreammux",
@@ -152,6 +145,7 @@ class Worker:
             # Must be set: without it one silent camera holds back all the others.
             batched_push_timeout=40_000,
         )
+        self._decoders = Decoders(self._pipe, self._mux, self._make_decoder)
         infer = self._make(
             "nvinferserver",
             "infer",
@@ -159,8 +153,12 @@ class Worker:
             batch_size=settings.batch_size,
             interval=settings.infer_interval,
         )
-        infer.get_static_pad("sink").add_probe(Gst.PadProbeType.BUFFER, self._on_infer_in)
-        infer.get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, self._on_infer_out)
+        infer.get_static_pad("sink").add_probe(
+            Gst.PadProbeType.BUFFER, self._probe(self._on_infer_in)
+        )
+        infer.get_static_pad("src").add_probe(
+            Gst.PadProbeType.BUFFER, self._probe(self._on_infer_out)
+        )
         chain = [self._mux, infer]
         if settings.tracker_enabled:
             tracker = self._make(
@@ -170,7 +168,9 @@ class Worker:
                 ll_config_file=TRACKERS[settings.tracker],
             )
             chain.append(tracker)
-        chain[-1].get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, self._on_result)
+        chain[-1].get_static_pad("src").add_probe(
+            Gst.PadProbeType.BUFFER, self._probe(self._on_result)
+        )
         rows, columns = grid(cameras)
         chain += [
             self._make("queue", "qosd", max_size_buffers=4, max_size_bytes=0, max_size_time=0),
@@ -196,22 +196,24 @@ class Worker:
             ),
             self._make("h264parse", "parse"),
             self._make("rtph264pay", "pay", pt=96, config_interval=1, mtu=1200),
-            self._make(
-                "udpsink", "sink", host="127.0.0.1", port=udp_port, sync=False, async_=False
-            ),
+            self._make("udpsink", "sink", host="127.0.0.1", port=port, sync=False, async_=False),
         ]
         for a, b in itertools.pairwise(chain):
             if not a.link(b):
                 raise RuntimeError(f"Cannot link {a.name} to {b.name}.")
-        self._serve(settings.output_rtsp_port, udp_port)
+        self._serve(port)
 
-    def _serve(self, port: int, udp_port: int) -> None:
-        """One encoder for everyone who watches: the RTSP server only repeats its packets."""
+    def _serve(self, port: int) -> None:
+        """One encoder for everyone who watches: the RTSP server only repeats its packets.
+
+        They come over UDP inside the container, on the same number as the RTSP port over TCP: that
+        one belongs to this pipeline alone.
+        """
         self._server = GstRtspServer.RTSPServer.new()
         self._server.set_service(str(port))
         factory = GstRtspServer.RTSPMediaFactory.new()
         factory.set_launch(
-            f"( udpsrc port={udp_port} address=127.0.0.1 buffer-size=2097152 "
+            f"( udpsrc port={port} address=127.0.0.1 buffer-size=2097152 "
             'caps="application/x-rtp,media=video,clock-rate=90000,encoding-name=H264,payload=96" '
             "! rtph264depay ! h264parse ! rtph264pay name=pay0 pt=96 config-interval=1 )"
         )
@@ -223,36 +225,53 @@ class Worker:
 
     # Called for every batch, by GStreamer's threads
 
-    def _on_infer_in(self, _pad: Any, info: Any) -> Any:
-        self._timer.enter(info.get_buffer().pts, time.monotonic())
-        return Gst.PadProbeReturn.OK
+    def _probe(self, handle: Callable[[Any], None]) -> Callable[[Any, Any], Any]:
+        """Whatever goes wrong with one batch, the video must go on."""
 
-    def _on_infer_out(self, _pad: Any, info: Any) -> Any:
-        self._timer.leave(info.get_buffer().pts, time.monotonic())
-        return Gst.PadProbeReturn.OK
+        def probe(_pad: Any, info: Any) -> Any:
+            try:
+                handle(info.get_buffer())
+            except Exception as e:
+                if not self._probe_failed:
+                    self._probe_failed = True
+                    sys.stderr.write(f"cannot handle a batch: {type(e).__name__}: {e}\n")
+            return Gst.PadProbeReturn.OK
 
-    def _on_result(self, _pad: Any, info: Any) -> Any:
-        now, ts = time.monotonic(), round(time.time(), 3)
+        return probe
+
+    def _on_infer_in(self, buffer: Any) -> None:
+        self._timer.enter(buffer.pts, time.monotonic())
+
+    def _on_infer_out(self, buffer: Any) -> None:
         # The hash of a PyGObject buffer is its address.
-        length = self._library.ng_batch_json(
-            hash(info.get_buffer()),
+        inferred = not self._settings.infer_interval or bool(
+            self._library.ng_batch_inferred(hash(buffer))
+        )
+        self._timer.leave(buffer.pts, time.monotonic(), inferred)
+
+    def _on_result(self, buffer: Any) -> None:
+        now, ts = time.monotonic(), round(time.time(), 3)
+        length = self._library.ng_batch(
+            hash(buffer),
             self._settings.width,
             self._settings.height,
+            self._min_score,
+            grid(len(self._stats))[1],
             self._json,
             len(self._json),
         )
         if length < 0:
-            return Gst.PadProbeReturn.OK
+            return
         frames = json.loads(self._json.raw[:length])
         for frame in frames:
             self._stats[frame["source"]].came_out(frame["pts"], now)
-        if not self._running:
+            frame["inferred"] |= not self._settings.infer_interval
+        if frames and not self._running:
             self._running = True
             self._report(type="started")
         camera_ids = [stats.camera_id for stats in self._stats]
-        events = detection_events(frames, self._start.pipeline_id, camera_ids, ts)
-        self._report(type="events", events=events)
-        return Gst.PadProbeReturn.OK
+        if events := detection_events(frames, self._start.pipeline_id, camera_ids, ts):
+            self._report(type="events", events=events)
 
     # The main loop
 
@@ -266,9 +285,13 @@ class Worker:
             ],
             avg_inference_latency_ms=self._timer.average_ms(now),
         )
-        if self._timer.silent_for(now) > INFERENCE_TIMEOUT:
+        if self._timer.is_stuck(now):
             self._fail(f"Triton stopped answering for the model '{self._model}'.")
-        elif not self._running and now - self._created > FIRST_FRAME_TIMEOUT:
+        elif (
+            not self._running
+            and not self._timer.has_work()
+            and now - self._created > FIRST_FRAME_TIMEOUT
+        ):
             reasons = ", ".join(
                 f"camera {stats.camera_id}: {reader.reason or 'no video received'}"
                 for stats, reader in zip(self._stats, self._readers, strict=True)
@@ -277,14 +300,28 @@ class Worker:
         return True
 
     def _on_message(self, _bus: Any, message: Any) -> None:
-        if message.type == Gst.MessageType.ERROR:
-            self._fail(self._explain(message))
-        elif message.type == Gst.MessageType.EOS:
+        if message.type == Gst.MessageType.EOS:
             self._fail("The video stream ended.")
+        elif message.type == Gst.MessageType.ERROR:
+            text, name = self._explain(message), message.src.get_name()
+            camera = self._decoders.camera_of(name)
+            if camera is None:
+                self._fail(text)
+            elif self._decoders.is_current(name):
+                self._readers[camera].decoder_failed()
 
-    def _wait_for_stop(self) -> None:
-        while os.read(0, 4096):
-            pass
+    def _read_orders(self) -> None:
+        """What the supervisor sends after the start request, until it closes the pipe."""
+        waiting = self._orders
+        while True:
+            *lines, waiting = waiting.split(b"\n")
+            for line in lines:
+                order = json.loads(line)
+                if order["type"] == "display":
+                    self._min_score = order["min_score"]
+            if not (part := os.read(0, 4096)):
+                break
+            waiting += part
         GLib.idle_add(self._loop.quit)
 
     @property
@@ -293,7 +330,7 @@ class Worker:
 
     def _explain(self, message: Any) -> str:
         error, debug = message.parse_error()
-        name = message.src.name
+        name = message.src.get_name()
         sys.stderr.write(f"error from {name}: {error.message} {debug}\n")
         if name == "infer":
             return f"Triton could not run the model '{self._model}' ({error.message})."
@@ -314,15 +351,16 @@ def main() -> None:
     out = os.fdopen(os.dup(1), "w", buffering=1, encoding="utf-8")
     os.dup2(2, 1)
     # Unbuffered, so that nothing is left for the thread that waits for the end of stdin.
-    line = b""
-    while not line.endswith(b"\n"):
+    data = b""
+    while b"\n" not in data:
         if not (part := os.read(0, 65536)):
             os._exit(0)
-        line += part
+        data += part
+    request, _, orders = data.partition(b"\n")
     code = 1
     try:
         Gst.init(None)
-        code = Worker(Start.model_validate_json(line), sys.argv[1], out).run()
+        code = Worker(Start.model_validate_json(request), sys.argv[1], out, orders).run()
     except RuntimeError as e:
         out.write(json.dumps({"type": "error", "error": str(e)}) + "\n")
     # The process owns everything (GPU memory, ports): ending it frees all of it, and a teardown

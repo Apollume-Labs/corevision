@@ -31,8 +31,10 @@ class Supervisor:
         self.instance = str(uuid.uuid4())
         self._limits = limits or Limits()
         self._runs: dict[int, Run] = {}  # the latest run of each pipeline, also when it has ended
-        # The highest run that was stopped before its start arrived.
-        self._stopped_early: dict[int, int] = {}
+        # The highest run that was asked for, also when its start was refused.
+        self._newest: dict[int, int] = {}
+        # The highest run that was stopped, also before its start arrived.
+        self._stopped: dict[int, int] = {}
         self._locks: defaultdict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._closing = False
 
@@ -46,6 +48,7 @@ class Supervisor:
             if old and old.run_id == start.run_id:
                 return old.status()
             self._check_not_stopped(start)
+            self._newest[start.pipeline_id] = start.run_id
             if old:
                 await old.stop()
                 self._check_not_stopped(start)  # a stop may have come in meanwhile
@@ -54,14 +57,14 @@ class Supervisor:
     def _check_not_stopped(self, start: Start) -> None:
         if self._closing:
             raise Refused(503, "shutting_down", "The video runtime is shutting down.")
-        old = self._runs.get(start.pipeline_id)
-        latest = max(old.run_id if old else 0, self._stopped_early.get(start.pipeline_id, 0))
-        if start.run_id <= latest:
+        newest = self._newest.get(start.pipeline_id, 0)
+        stopped = self._stopped.get(start.pipeline_id, 0)
+        if start.run_id < newest or start.run_id <= stopped:
             raise Refused(
                 409,
                 "run_stopped",
                 "This run was already stopped or replaced by a newer one.",
-                {"run_id": latest},
+                {"run_id": max(newest, stopped)},
             )
 
     def _launch(self, start: Start) -> Run:
@@ -85,10 +88,16 @@ class Supervisor:
         if run and run.run_id == run_id:
             await run.stop()
             return run.status()
-        if run is None or run_id > run.run_id:
-            # Its start may still be on the way.
-            self._stopped_early[pipeline_id] = max(run_id, self._stopped_early.get(pipeline_id, 0))
+        # Its start may still be on the way.
+        self._stopped[pipeline_id] = max(run_id, self._stopped.get(pipeline_id, 0))
         return {"pipeline_id": pipeline_id, "run_id": run_id, "state": "STOPPED"}
+
+    def display(self, pipeline_id: int, run_id: int, min_score: float) -> dict[str, object]:
+        run = self._runs.get(pipeline_id)
+        if run is None or run.run_id != run_id:
+            raise Refused(409, "not_running", "This run is not running.")
+        run.set_display(min_score)
+        return run.status()
 
     async def close(self) -> None:
         self._closing = True

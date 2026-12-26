@@ -2,8 +2,9 @@
 
 The program is started once per run and talks over its standard streams:
 
-* stdin: the start request as one line of JSON. It stays open; end of file means "stop". So a
-  worker also ends when the supervisor is gone.
+* stdin: the start request as one line of JSON. It stays open for orders, one per line:
+  `{"type": "display", "min_score": 0.7}` draws only boxes with at least this score.
+  End of file means "stop". So a worker also ends when the supervisor is gone.
 * stdout: one JSON object per line:
   `{"type": "started"}` once, when the first frame has been through inference,
   `{"type": "stats", "cameras": [...], "avg_inference_latency_ms": 1.5}` every second,
