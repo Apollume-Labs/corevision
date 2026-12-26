@@ -25,6 +25,10 @@ class Invalid(NightglassError):
     status = 422
 
 
+class TooLarge(NightglassError):
+    status = 413
+
+
 class BadGateway(NightglassError):
     status = 502
 

@@ -61,9 +61,12 @@ class Live:
         self._lock = threading.Lock()
         self._runs: dict[int, _Run] = {}
         self._highest: dict[int, int] = {}
+        self._deleted: set[int] = set()  # the database never uses a number again
 
     def set_current(self, pipeline_id: int, run_id: int) -> None:
         with self._lock:
+            if pipeline_id in self._deleted:
+                return  # the caller read the database before that
             run = self._runs.get(pipeline_id)
             if run is None or run.run_id < run_id:
                 self._runs[pipeline_id] = _Run(run_id)
@@ -71,6 +74,7 @@ class Live:
 
     def forget(self, pipeline_id: int) -> None:
         with self._lock:
+            self._deleted.add(pipeline_id)
             _end(self._runs.pop(pipeline_id, None), DELETED)
 
     def saw_run(self, pipeline_id: int, run_id: int) -> None:

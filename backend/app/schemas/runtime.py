@@ -6,9 +6,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.pipeline import PipelineState
 
+Id = Annotated[int, Field(ge=1, le=2**31 - 1)]  # what the database can hold
+
 
 class CameraState(BaseModel):
-    camera_id: int
+    camera_id: Id
     online: bool
     reason: str | None = None
     fps: float | None = None
@@ -22,8 +24,8 @@ class RunMetrics(BaseModel):
 
 
 class RunStatus(BaseModel):
-    pipeline_id: int
-    run_id: int
+    pipeline_id: Id
+    run_id: Id
     state: PipelineState
     last_error: str | None = None
     cameras: list[CameraState] = []
@@ -53,8 +55,8 @@ class Detection(BaseModel):
 class DetectionEvent(BaseModel):
     """What one camera shows in one frame."""
 
-    pipeline_id: int
-    camera_id: int
+    pipeline_id: Id
+    camera_id: Id
     ts: float = Field(description="Unix seconds, taken when detection was done")
     frame_id: int
     frame_width: int
@@ -69,7 +71,7 @@ class StatusMessage(BaseModel):
 
 class DetectionsMessage(BaseModel):
     type: Literal["detections"]
-    run_id: int
+    run_id: Id
     event: DetectionEvent
 
 

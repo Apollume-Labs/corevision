@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.redact import mask_credentials
 from app.infrastructure.runtime_client import RuntimeClient, RuntimeFailed, RuntimeUnavailable
 from app.models.camera import Camera, CameraStatus
-from app.models.pipeline import Pipeline, PipelineState
+from app.models.pipeline import Pipeline, PipelineCamera, PipelineState
 from app.schemas.runtime import CameraState, RunStatus
 from app.services.live import Live
 from app.services.pipeline_state import ACTIVE_STATES, report_failure, transition
@@ -25,6 +25,8 @@ S = PipelineState
 POLL_SECONDS = 5
 GRACE_SECONDS = 10  # for a start that is still on its way to the runtime
 UNREACHABLE_SECONDS = 15
+# What the runtime reports, see docs/adr/0003, when a stop has failed for good.
+CANNOT_END = "The video process cannot be ended. Restart the video runtime."
 
 logger = logging.getLogger(__name__)
 
@@ -34,10 +36,11 @@ def record(engine: Engine, live: Live, statuses: Iterable[RunStatus]) -> None:
     with Session(engine) as db:
         for status in statuses:
             _record_state(db, status)
-            for camera in status.cameras:
+            # In one order, so that two pipelines with the same cameras cannot block each other.
+            for camera in sorted(status.cameras, key=lambda c: c.camera_id):
                 # Without a running pipeline "offline" only means something with a reason.
                 if status.state is S.RUNNING or camera.reason:
-                    _record_camera(db, camera)
+                    _record_camera(db, status.pipeline_id, camera)
             db.commit()
             live.recorded(status)
 
@@ -47,6 +50,9 @@ def _record_state(db: Session, status: RunStatus) -> None:
     changed = False
     if status.state is S.RUNNING:
         changed = transition(*run, S.RUNNING)
+    elif status.state is S.ERROR and status.last_error == CANNOT_END:
+        # Something of the run is left, so it must not look stopped.
+        changed = transition(*run, S.ERROR, error=CANNOT_END, sources=ACTIVE_STATES)
     elif status.state in (S.ERROR, S.STOPPED):
         # A run that is being stopped has ended, one way or the other. Any other did not mean to.
         changed = transition(*run, S.STOPPED) or report_failure(
@@ -56,13 +62,16 @@ def _record_state(db: Session, status: RunStatus) -> None:
         _log(status.pipeline_id, status.run_id, f"The runtime reports {status.state}")
 
 
-def _record_camera(db: Session, camera: CameraState) -> None:
+def _record_camera(db: Session, pipeline_id: int, camera: CameraState) -> None:
     status = CameraStatus.ONLINE if camera.online else CameraStatus.OFFLINE
     reason = None if camera.online else mask_credentials(camera.reason or "no video received")
     db.execute(
         update(Camera)
         .where(
             Camera.id == camera.camera_id,
+            Camera.id.in_(
+                select(PipelineCamera.camera_id).where(PipelineCamera.pipeline_id == pipeline_id)
+            ),
             or_(Camera.status != status, Camera.status_reason.is_distinct_from(reason)),
         )
         .values(status=status, status_reason=reason, checked_at=datetime.now(UTC))
@@ -114,7 +123,10 @@ class Reconciler:
 
         if listed is None:
             if now - self._last_answer >= UNREACHABLE_SECONDS:
-                self._fail(active, "The video runtime cannot be reached.")
+                # A new run may have been started since the last answer.
+                since = now - UNREACHABLE_SECONDS
+                old = [p for p in active if self._first_seen[p.id, p.run_id] <= since]
+                self._fail(old, "The video runtime cannot be reached.")
             return
         self._compare(pipelines, listed)
         known = {(status.pipeline_id, status.run_id) for status in listed}

@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
@@ -132,7 +133,7 @@ def listed(pipeline_id: int, run_id: int, state: str, **fields: Any) -> RunStatu
         (S.RUNNING, "STOPPED", "ERROR"),
         (S.RUNNING, "RUNNING", "RUNNING"),
         (S.STOPPING, "STOPPED", "STOPPED"),
-        (S.STOPPING, "ERROR", "STOPPED"),
+        (S.STOPPING, "ERROR", "STOPPED"),  # it broke just before the stop
         (S.ERROR, "ERROR", "ERROR"),
         (S.STOPPED, "STOPPED", "STOPPED"),
     ],
@@ -181,6 +182,7 @@ def test_an_unreachable_runtime(
     error: Exception,
 ) -> None:
     pipeline_id = started(client)
+    reconciler.check()
     runtime.error = error
     clock.now += 14
     reconciler.check()
@@ -194,6 +196,72 @@ def test_an_unreachable_runtime(
     reconciler.check()
     assert (runtime.stopped, runtime.stopped_runs) == ([pipeline_id], [1])
     assert result(client, pipeline_id)[0] == "ERROR"
+
+
+def test_a_process_that_cannot_be_ended_is_an_error(
+    client: TestClient, engine: Engine, runtime: FakeRuntime, reconciler: Reconciler
+) -> None:
+    """It may still hold the GPU, so the pipeline must not look stopped."""
+    pipeline_id = started(client)
+    set_state(engine, pipeline_id, S.STOPPING)
+    error = "The video process cannot be ended. Restart the video runtime."
+    runtime.listed = [listed(pipeline_id, 1, "ERROR", last_error=error)]
+    reconciler.check()
+    assert result(client, pipeline_id) == ("ERROR", error)
+
+
+def test_a_new_run_gets_its_time_also_when_the_runtime_is_away(
+    client: TestClient, runtime: FakeRuntime, reconciler: Reconciler, clock: Any
+) -> None:
+    runtime.error = RuntimeUnavailable("x")
+    clock.now += 100
+    reconciler.check()
+    runtime.error = None
+    pipeline_id = started(client)
+    runtime.error = RuntimeUnavailable("x")
+    reconciler.check()
+    clock.now += 14
+    reconciler.check()
+    assert result(client, pipeline_id)[0] == "STARTING"
+    clock.now += 1
+    reconciler.check()
+    assert result(client, pipeline_id)[0] == "ERROR"
+
+
+def test_a_pipeline_deleted_during_a_comparison_stays_forgotten(client: TestClient) -> None:
+    pipeline_id = int(add_pipeline(client)["id"])
+    live: Live = client.app.state.services.live  # type: ignore[attr-defined]
+    client.delete(f"{URL}/{pipeline_id}")
+    live.set_current(pipeline_id, 1)  # what a comparison does that has read the database before
+    assert not live.update(listed(pipeline_id, 1, "RUNNING"))  # it has no such run
+    assert live.running(pipeline_id) is None
+
+
+def test_only_cameras_of_the_pipeline_are_changed(client: TestClient) -> None:
+    pipeline_id = started(client)
+    other = add_camera(client, "other")
+    lost = [camera(c, online=False, reason="stream not found") for c in (other["id"], 1)]
+    report(client, status_of(pipeline_id, 1, "RUNNING", cameras=lost))
+    assert client.get(f"{API}/cameras/{other['id']}").json() == other
+    assert client.get(f"{API}/cameras/1").json()["status"] == "offline"
+
+
+def test_cameras_are_written_in_one_order(client: TestClient, engine: Engine) -> None:
+    """Two pipelines with the same cameras in another order must not wait for each other."""
+    ids = [add_camera(client, name)["id"] for name in "abc"]
+    pipeline_id = int(add_pipeline(client, camera_ids=ids)["id"])
+    client.post(f"{URL}/{pipeline_id}/start")
+    own: Engine = client.app.state.services.engine  # type: ignore[attr-defined]
+    written = []
+
+    def note(_c: Any, _cursor: Any, statement: str, values: Any, *_: Any) -> None:
+        if statement.startswith("UPDATE cameras"):
+            written.append(next(v for k, v in values.items() if k.startswith("id")))
+
+    sqlalchemy_event.listen(own, "before_cursor_execute", note)
+    lost = [camera(c, online=False, reason="stream not found") for c in reversed(ids)]
+    report(client, status_of(pipeline_id, 1, "RUNNING", cameras=lost))
+    assert written == ids
 
 
 def test_runs_that_nobody_wants_are_ended(

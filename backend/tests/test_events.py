@@ -152,6 +152,23 @@ def test_reports_are_only_taken_on_the_internal_port(client: TestClient) -> None
     assert "/internal" not in client.get("/openapi.json").text
 
 
+def test_reports_have_limits(client: TestClient) -> None:
+    def send(body: Any) -> int:
+        headers = {"Content-Type": "application/json"}
+        return client.post(REPORTS, content=body, headers=headers).status_code
+
+    empty = b'{"messages": []}'
+    limit = 2 * 1024 * 1024
+    assert send(empty + b" " * (limit - len(empty))) == 204
+    assert send(empty + b" " * (limit - len(empty) + 1)) == 413
+    assert send(iter([empty, b" " * limit])) == 413  # without Content-Length
+    for wrong in (0, 2**31):
+        report(client, message(1, event(wrong)), expect=422)
+        report(client, status_of(1, wrong, "RUNNING"), expect=422)
+        cameras = [{"camera_id": wrong, "online": True}]
+        report(client, status_of(1, 1, "RUNNING", cameras=cameras), expect=422)
+
+
 def test_metrics(client: TestClient) -> None:
     cameras = [
         add_camera(client, name, rtsp_url=f"rtsp://u:S3cretX@192.168.1.{i}/s")["id"]
