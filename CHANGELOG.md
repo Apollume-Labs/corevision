@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Pipelines run in the video runtime. Their state follows it, also after the backend or the runtime
+  restarted.
+- Live detections: the WebSocket `/ws/pipelines/{id}/events` and
+  `GET /pipelines/{id}/detections/latest`.
+- `GET /pipelines/{id}/metrics`, and `/metrics` for Prometheus.
+- `PUT /pipelines/{id}/display` changes which boxes the preview shows.
+- The dashboard at `/`, and `GET /config` with its settings.
+- `/health/ready` reports the video runtime.
 - Cameras are checked over RTSP when they are saved or their address changes, and on request with
   `POST /cameras/{id}/check`. The API shows `status`, `status_reason` and `checked_at`.
 - Models show whether Triton can serve them: `available`, `missing` or `error`.
@@ -18,10 +26,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- Starting a pipeline no longer pretends: without a video runtime it fails with
+- Starting a pipeline no longer pretends: when the video runtime cannot be reached it fails with
   `runtime_unavailable` and the pipeline is in `ERROR`. Pipelines recorded as running by earlier
   versions become `STOPPED`.
 - Cameras, models and pipelines cannot be changed or deleted in a way that breaks an active pipeline.
+- `batch_size` is `null` when it follows the number of cameras.
+- `labels_file` must be a plain file name.
+- Output ports are assigned from 8601 to 8620. Existing pipelines keep theirs; give those outside this
+  range a new one, because Compose publishes no others.
 - Input is validated, and unknown fields are refused.
 - Migrations run by themselves before the API starts.
 - `DATABASE_URL` is required and Compose needs `POSTGRES_PASSWORD` in `.env`. An existing database

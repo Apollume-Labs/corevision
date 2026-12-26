@@ -9,13 +9,16 @@ this repository. Versions are in `backend/uv.lock`.
 |---|---|
 | MIT | alembic, annotated-doc, annotated-types, anyio, fastapi, h11, Mako, pydantic, pydantic-core, pydantic-settings, python-rapidjson, SQLAlchemy, typing-inspection, urllib3 |
 | MIT and PSF-2.0 | greenlet |
-| BSD-3-Clause | click, idna, MarkupSafe, protobuf, python-dotenv, starlette, tritonclient, uvicorn |
+| BSD-3-Clause | click, httpcore, httpx, idna, MarkupSafe, protobuf, python-dotenv, starlette, tritonclient, uvicorn, websockets |
 | BSD-3-Clause, 0BSD, MIT, Zlib, CC0-1.0 | numpy |
 | Apache-2.0 | grpcio, ml_dtypes, opentelemetry-api, packaging (or BSD-2-Clause) |
+| Apache-2.0 and BSD-2-Clause | prometheus-client |
+| MPL-2.0 | certifi, the list of certificate authorities |
 | PSF-2.0 | typing_extensions, Python |
 | **LGPL-3.0-only** | psycopg and psycopg-binary, the PostgreSQL driver |
 
-All can be used by an MIT project. psycopg is the only copyleft one. It is used as an
+All can be used by an MIT project. psycopg and certifi are copyleft. certifi asks that
+changes to its own files be published. psycopg is used as an
 unmodified, separate library that can be replaced, which the LGPL allows; whoever distributes a changed
 psycopg must publish those changes.
 The image is based on Debian, whose packages have their own licences.

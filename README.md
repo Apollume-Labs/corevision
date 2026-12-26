@@ -10,9 +10,9 @@ A night glass is the optical instrument sailors used to see in the dark.
 This one is made for cameras.
 
 > **Status: early development.** The control API below works today. The video
-> runtime that decodes streams and runs detection is not built yet, so starting
-> a pipeline fails with `runtime_unavailable`. See the [roadmap](docs/ROADMAP.md)
-> for what is planned.
+> runtime that decodes streams and runs detection is new and has not been run
+> together with the rest yet. See the [roadmap](docs/ROADMAP.md) for what is
+> planned.
 
 ## What works today
 

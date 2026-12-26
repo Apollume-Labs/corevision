@@ -32,6 +32,8 @@ docker compose -f compose.test.yml run --rm -v ./backend:/app checks pytest test
   and keep existing data. A test compares the migrations with the models.
 - Only `begin_run`, `transition` and `report_failure` in `app/services/pipeline_state.py` change a
   pipeline's state.
+- What the runtime reports often, such as detections and metrics, stays in memory
+  (`app/services/live.py`). Write to the database only when a state changes.
 - Call `lock_configuration` before reading what you check when you change what pipelines use.
 - Report problems with the exceptions in `app/core/errors.py`. Their codes are part of the API.
 - Return camera addresses through `mask_url`, and put text that can contain one through

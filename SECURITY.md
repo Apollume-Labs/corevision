@@ -15,12 +15,16 @@ Only the latest version gets fixes.
   API through your browser. Requests are refused when their host name is not in `ALLOWED_HOSTS`, or
   when they come from a web page on another address than the API's own. `ALLOWED_ORIGINS` is only for
   a proxy that changes the Host header; it does not turn on CORS. This also holds for WebSockets. It does not stop programs on your computer.
+- **The backend and the video runtime trust each other without a password**, over the network inside
+  Compose. The runtime reports to port 8001 of the backend, which serves nothing else, and port 8000
+  does not take reports. The runtime's own port 8080 takes camera passwords. Never publish 8001 or
+  8080. Other containers in the same Docker network can reach both.
 - **The backend connects to addresses its users choose.** Saving a camera makes the server open
   a connection to it. Only the networks in `CAMERA_ALLOWED_NETWORKS` are contacted, by default the
   private ranges; public and link-local (cloud metadata) addresses are refused. The name is looked up
   once and the connection goes to the address that was checked. What this does not prevent:
   - Someone with access to the API can find out which hosts and ports answer inside these networks.
-  - The backend's own database and Triton are refused, but other containers on the same Docker
+  - The backend's own database, Triton and the video runtime are refused, but other containers on the same Docker
     network are inside the private ranges, so they can be reached.
   - Loopback addresses are refused, but they mean the container. Docker Desktop also gives your
     computer a private address (`host.docker.internal`), and through it the backend can reach
