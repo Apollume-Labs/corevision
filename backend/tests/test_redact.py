@@ -18,11 +18,17 @@ STORED = "rtsp://user:S3cretX@host:554/live?pwd=S3cretX"
         ("RTSPS://user:S3@cretX@host/s", "RTSPS://user:***@host/s"),
         ("rtsp://:S3cretX@host/s", "rtsp://:***@host/s"),
         ("rtsp://user@host/s", "rtsp://user@host/s"),
-        ("rtsp://host/a:b@c", "rtsp://host/a:b@c"),
+        ("rtsp://host/a:b@c", "rtsp://***:***@c"),
         ("rtsp://host/?user=u&password=S3cretX&ch=1", "rtsp://host/?user=u&password=***&ch=1"),
         ("rtsp://host/user=u_password=S3cretX_ch=1", "rtsp://host/user=u_password=***"),
         ("a rtsp://u:x@h/1 b rtsp://u:y@h/2", "a rtsp://u:***@h/2"),
         ("nothing here", "nothing here"),
+        ("rtsp://h/?password=ab;S3cretB&c=1", "rtsp://h/?password=***&c=1"),
+        ("rtsp://h/?psw=S3cretB", "rtsp://h/?psw=***"),
+        ("rtsp://me@mail.com:S3cret@h/s", "rtsp://***:***@h/s"),
+        ("rtsp://my name:S3cret@h/s", "rtsp://***:***@h/s"),
+        ("rtsp://a/b:S3cret@h/s", "rtsp://***:***@h/s"),
+        ("rtsp://u%3AS3cret@h/s", "rtsp://u:***@h/s"),
         ("http://user:S3cretX@host/s", "http://user:***@host/s"),
         ("saved rtsp://user:S3 cr/etX@host/s", "saved rtsp://user:***@host/s"),
         ("rtsp://u:x@h/1,rtsp://u:S3cretX@h/2", "rtsp://u:***@h/2"),
@@ -79,3 +85,35 @@ def test_log_lines_are_json_and_masked() -> None:
     assert entry["pipeline_id"] == 7
     assert entry["time"].endswith("+00:00")
     assert "RuntimeError" in entry["exception"]
+
+
+@pytest.mark.parametrize(
+    ("url", "masked"),
+    [
+        ("rtsp://h/?password=ab;S3cretB", "rtsp://h/?password=***"),
+        ("rtsp://h/?psw=S3cretB", "rtsp://h/?psw=***"),
+        ("rtsp://u%3AS3cret@h/s", "rtsp://u:***@h/s"),
+        ("rtsp://u%3as3cret@h/s", "rtsp://u:***@h/s"),
+    ],
+)
+def test_mask_url(url: str, masked: str) -> None:
+    assert mask_url(url) == masked
+    assert keep_stored_password(masked, url) == url
+
+
+def test_the_row_in_a_database_error_is_not_logged() -> None:
+    """PostgreSQL shortens long values, so what is left of an address cannot be recognised."""
+    try:
+        try:
+            raise ValueError(
+                "null value\nDETAIL:  Failing row contains (1, rtsp://user:S3cretX...,\nS3cretY)."
+            )
+        except ValueError as cause:
+            raise RuntimeError("wrapped\n[SQL: INSERT INTO cameras]") from cause
+    except RuntimeError:
+        info = sys.exc_info()
+    record = logging.LogRecord("app", logging.ERROR, __file__, 1, "failed", (), info)
+    line = JsonFormatter().format(record)
+    assert "S3cret" not in line
+    assert "null value" in line
+    assert "INSERT INTO cameras" in line

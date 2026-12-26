@@ -3,7 +3,7 @@
 import re
 from urllib.parse import SplitResult, urlsplit
 
-from app.core.redact import MASK, mask_parameters
+from app.core.redact import MASK, mask_parameters, mask_userinfo
 
 
 def parse_camera_url(url: str) -> SplitResult:
@@ -36,9 +36,8 @@ def mask_url(url: str) -> str:
         parts = parse_camera_url(url)
     except ValueError:
         return MASK
-    user, colon, _ = parts.netloc.rpartition("@")[0].partition(":")
-    host = parts.netloc.rpartition("@")[2]
-    login = f"{user}:{MASK}@" if colon else f"{user}@" if user else ""
+    userinfo, at, host = parts.netloc.rpartition("@")
+    login = mask_userinfo(userinfo) + at
     rest = url.split("://", 1)[1][len(parts.netloc) :]
     return f"{parts.scheme}://{login}{host}{mask_parameters(rest)}"
 

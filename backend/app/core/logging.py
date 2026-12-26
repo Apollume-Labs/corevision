@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 import sys
 from contextvars import ContextVar
 from datetime import UTC, datetime
@@ -12,6 +13,16 @@ request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
 
 # Attributes passed with `extra=` that belong in the output.
 _EXTRA = ("pipeline_id", "run_id", "method", "path", "status", "duration_ms")
+
+
+# PostgreSQL adds the values of the failing row, shortened so that masking cannot recognise them.
+_DATABASE_DETAIL = re.compile(
+    r"\nDETAIL:.*?(?=\n\[SQL:|\n\(Background|\n\nThe above|\n\nDuring handling|\Z)", re.DOTALL
+)
+
+
+def _clean(text: str) -> str:
+    return mask_credentials(_DATABASE_DETAIL.sub("", text))
 
 
 class JsonFormatter(logging.Formatter):
@@ -29,9 +40,7 @@ class JsonFormatter(logging.Formatter):
                 entry[name] = value
         if record.exc_info:
             entry["exception"] = self.formatException(record.exc_info)
-        return json.dumps(
-            {k: mask_credentials(v) if isinstance(v, str) else v for k, v in entry.items()}
-        )
+        return json.dumps({k: _clean(v) if isinstance(v, str) else v for k, v in entry.items()})
 
 
 def configure_logging(level: str, *, sql: bool = False) -> None:
