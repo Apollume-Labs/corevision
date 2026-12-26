@@ -2,11 +2,12 @@ import { api } from "./api.js";
 import { createPlayer, hls, webrtc } from "./player.js";
 import { crop, previewUrls } from "./preview.js";
 
+let config = null; // where previews are, the same for all pipelines
+
 // The picture of one pipeline: one connection and one video element, whatever is shown of it.
 // The large view is that video, cut to one tile. The small views are drawn from the same video.
 export function createPicture(video, onChange) {
-  let config = null;
-  let asking = false;
+  let askedAt = -Infinity;
   let player = null;
   let playing = null; // the run and port of the open player
   let current = null;
@@ -18,14 +19,13 @@ export function createPicture(video, onChange) {
   }
 
   async function loadConfig() {
-    if (asking) return;
-    asking = true;
+    if (Date.now() - askedAt < 5000) return;
+    askedAt = Date.now();
     try {
       config = await api.config();
     } catch {
       report("failed");
     }
-    asking = false;
     if (config && current) follow(current);
   }
 
