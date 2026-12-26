@@ -36,6 +36,10 @@ class CameraChecker(Protocol):
         """Raises Invalid for a forbidden address, Unavailable when too many checks are running."""
 
 
+class _TooEarly(Exception):
+    """Our own services are not known yet, so this could be the address of one."""
+
+
 class _Offline(Exception):
     pass
 
@@ -50,6 +54,8 @@ class RtspCameraChecker:
         self._timeout = timeout
         self._allowed = allowed
         self._own_services = {host.lower(): _Service(host) for host in own_hosts}
+        for service in self._own_services.values():
+            service.refresh()  # so that the answers are there for the first camera
         self._slots = threading.BoundedSemaphore(MAX_CHECKS)
         self._lookups = threading.BoundedSemaphore(MAX_LOOKUPS)
 
@@ -71,6 +77,9 @@ class RtspCameraChecker:
         try:
             address = self._choose_address(parts, deadline)
             _Conversation(parts, address, deadline).describe()
+        except _TooEarly:
+            reason = "Not checked yet, because Nightglass has just started. Check it again."
+            return CheckResult(CameraStatus.UNKNOWN, reason)
         except _Offline as error:
             return CheckResult(CameraStatus.OFFLINE, str(error))
         except TimeoutError:
@@ -105,10 +114,16 @@ class RtspCameraChecker:
         if _is_this_machine(address):
             return True
         # Ask for all at once, then wait: names that do not exist can take long.
-        until = min(deadline, time.monotonic() + 1)
-        for service in self._own_services.values():
+        services = self._own_services.values()
+        for service in services:
             service.refresh()
-        return any(address in service.addresses(until) for service in self._own_services.values())
+        until = min(deadline, time.monotonic() + 1)
+        known = [s.addresses(until if s.was_found_out else deadline) for s in services]
+        if any(address in addresses for addresses in known if addresses is not None):
+            return True
+        if None in known:
+            raise _TooEarly
+        return False
 
     def _look_up(self, host: str, deadline: float) -> list[Address] | None:
         """getaddrinfo has no timeout, so it runs in a thread that can be left behind."""
@@ -136,10 +151,15 @@ class _Service:
     def __init__(self, host: str) -> None:
         self._host = host
         self._lock = threading.Lock()
-        self._known: list[Address] = []
+        self._known: list[Address] | None = None  # None: never answered yet
         self._expires = 0.0
         self._answered = threading.Event()
         self._answered.set()
+
+    @property
+    def was_found_out(self) -> bool:
+        """Also true when the answer was that the service does not exist."""
+        return self._known is not None
 
     def refresh(self) -> None:
         with self._lock:
@@ -155,7 +175,7 @@ class _Service:
         finally:
             self._answered.set()
 
-    def addresses(self, until: float) -> list[Address]:
+    def addresses(self, until: float) -> list[Address] | None:
         """Without an answer in time, the last known ones. The lookup goes on for the next check."""
         self._answered.wait(max(until - time.monotonic(), 0))
         return self._known

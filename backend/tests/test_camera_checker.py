@@ -250,6 +250,44 @@ def test_a_slow_name_does_not_hide_the_other_services(monkeypatch: pytest.Monkey
         checker.check("rtsp://10.0.0.3:1/live")
 
 
+def test_an_own_service_that_was_never_found_yet(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its address must not be accepted just because the first lookup is slow."""
+    real, answer = socket.getaddrinfo, threading.Event()
+
+    def lookup(host: str, *args: Any, **kwargs: Any) -> Any:
+        if host == "postgres":
+            answer.wait(10)
+            return real("10.0.0.4", *args, **kwargs)
+        return real(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+    checker = RtspCameraChecker(1.5, (ip_network("10.0.0.0/8"),), ("postgres",))
+    result = checker.check("rtsp://10.0.0.4:1/live")
+    assert result.status == CameraStatus.UNKNOWN
+    assert "just started" in str(result.reason)
+    answer.set()
+    with pytest.raises(Invalid):
+        checker.check("rtsp://10.0.0.4:1/live")
+
+
+def test_a_missing_service_does_not_block_cameras(
+    server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real, calls = socket.getaddrinfo, []
+
+    def lookup(host: str, *args: Any, **kwargs: Any) -> Any:
+        if host == "triton":
+            calls.append(host)
+            time.sleep(0.5 if len(calls) == 1 else 5)
+            raise OSError
+        return real(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+    checker = RtspCameraChecker(3, (ip_network("127.0.0.0/8"),), ("triton",))
+    for _ in range(2):  # the second time, the next lookup does not answer in time
+        assert checker.check(server.url()).status == CameraStatus.ONLINE
+
+
 def test_the_backend_itself_is_refused_without_a_lookup() -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         probe.connect(("192.0.2.1", 9))  # sends nothing, only chooses the local address
