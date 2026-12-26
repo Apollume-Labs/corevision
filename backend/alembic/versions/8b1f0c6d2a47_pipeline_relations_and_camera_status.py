@@ -104,7 +104,9 @@ def _carry_over() -> None:
         if pipeline.id not in ports:
             ports[pipeline.id] = next(free)
         camera_ids = pipeline.camera_ids or []
-        for position, camera_id in enumerate(dict.fromkeys(camera_ids)):
+        # A downgrade writes 0 for each deleted camera.
+        places = [c for i, c in enumerate(camera_ids) if c == 0 or c not in camera_ids[:i]]
+        for position, camera_id in enumerate(places):
             exists = camera_id in cameras
             db.execute(
                 sa.text(
@@ -140,8 +142,8 @@ def downgrade() -> None:
         camera_ids = list(
             db.execute(
                 sa.text(
-                    "SELECT camera_id FROM pipeline_cameras"
-                    " WHERE pipeline_id = :id AND camera_id IS NOT NULL ORDER BY position"
+                    "SELECT coalesce(camera_id, 0) FROM pipeline_cameras"
+                    " WHERE pipeline_id = :id ORDER BY position"
                 ),
                 {"id": pipeline_id},
             ).scalars()

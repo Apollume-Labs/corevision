@@ -86,7 +86,7 @@ def test_existing_data_survives_upgrade_and_downgrade(empty_database: Engine) ->
     old = "SELECT name, camera_ids::text, model_id, batch_size FROM pipelines ORDER BY id"
     assert rows(empty_database, old) == [
         ("a", "[2, 1]", 1, 2),
-        ("b", "[1]", 0, 4),
+        ("b", "[1, 0]", 0, 4),
         ("c", "[]", 1, None),
         ("d", "[1]", 1, 1),
     ]
@@ -130,3 +130,27 @@ def test_migrate_stops_at_once_when_the_server_refuses(
     assert time.monotonic() - started < 10
     assert "password authentication failed" in result.stdout
     assert "S3cretX" not in result.stdout + result.stderr
+
+
+def test_gaps_left_by_deleted_cameras_survive_a_downgrade(empty_database: Engine) -> None:
+    config = Config(ALEMBIC_INI)
+    command.upgrade(config, "head")
+    with empty_database.begin() as connection:
+        connection.execute(
+            text(
+                """
+                INSERT INTO cameras (name, rtsp_url, enabled) VALUES ('one', 'rtsp://a/1', true);
+                INSERT INTO pipelines
+                    (name, infer_interval, threshold, tracker_enabled, output_rtsp_port,
+                     width, height, state)
+                VALUES ('p', 0, 0.5, true, 8601, 1280, 720, 'STOPPED');
+                INSERT INTO pipeline_cameras VALUES
+                    (1, 0, NULL, 'Gate'), (1, 1, 1, NULL), (1, 2, NULL, 'Yard');
+                """
+            )
+        )
+    command.downgrade(config, INITIAL)
+    assert rows(empty_database, "SELECT camera_ids::text FROM pipelines") == [("[0, 1, 0]",)]
+    command.upgrade(config, "head")
+    links = "SELECT position, camera_id, missing_camera FROM pipeline_cameras ORDER BY position"
+    assert rows(empty_database, links) == [(0, None, "id 0"), (1, 1, None), (2, None, "id 0")]
