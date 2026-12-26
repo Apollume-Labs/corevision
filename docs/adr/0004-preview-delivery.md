@@ -20,7 +20,7 @@ paths:
   "~^live/([0-9]{4,5})$":
     source: rtsp://runtime:$G1/live
     sourceOnDemand: yes
-    sourceProtocol: tcp
+    rtspTransport: tcp
 ```
 
 | Use | Address |
@@ -47,7 +47,7 @@ paths:
 
 Tried on the target PC with this path rule, on other host ports:
 
-- An RTSP client reads `/live` as H.264 Constrained Baseline, 1280x720, 25 frames per second.
+- An RTSP client reads `/live` as H.264 Constrained Baseline, 1280x720.
 - A Chromium-based browser played a four-camera grid over WebRTC, with boxes, class names, scores and
   track numbers.
 - The HLS playlist was served. HLS playback in a browser and Firefox were not tried.

@@ -26,7 +26,8 @@ messages can arrive late, so calls cannot be trusted to arrive in order.
 1. A start with the `run_id` the runtime already has returns its status and starts nothing.
 2. A start with a higher `run_id` than the current one ends that run first, and then starts. The old
    run ends also when the new start is then refused for another reason, such as a busy port.
-3. A start with a lower `run_id` is refused with `run_stopped`.
+3. A start with a lower `run_id` than any start before it is refused with `run_stopped`, also when that
+   newer start was refused. The refused one itself can be sent again.
 4. A stop acts only if its `run_id` is the current run of that pipeline. Otherwise it changes nothing
    and answers `STOPPED`, which is true for that run.
 5. A stop that arrives before its start wins: that start, and any older one, is refused with
@@ -88,6 +89,18 @@ first, that can take 8 s, so allow 15 s in the client.
 Body `{"run_id": 7}`. Answers 200 when nothing of that run is left. The process gets 8 s to end,
 then it is killed. Allow 15 s in the client. A run that already failed stays `ERROR`.
 
+500 `stop_failed` when even killing it does not end the process, for example because it hangs in the GPU
+driver. The run is then in `ERROR`, and only a restart of the runtime helps.
+
+### `POST /v1/pipelines/{pipeline_id}/display`
+
+Body `{"run_id": 7, "min_score": 0.7}`. Changes at once, without a restart, which boxes are drawn into
+the preview, for everyone who watches it. Events stay complete. Answers 200 with the status object.
+
+- 409 `not_running` if the run is not the current one or not `RUNNING`.
+- 422 `invalid_request` if `min_score` is above 1 or below the pipeline's own threshold.
+- A new run starts at its threshold.
+
 ### `GET /v1/pipelines`
 
 ```json
@@ -110,11 +123,12 @@ runtime restarts.
   "state": "RUNNING",
   "last_error": null,
   "output_rtsp_port": 8601,
+  "display_min_score": 0.5,
   "cameras": [
     {"camera_id": 3, "online": true, "reason": null, "fps": 25.0, "frames_dropped": 0},
     {"camera_id": 4, "online": false, "reason": "stream not found", "fps": 0.0, "frames_dropped": 0}
   ],
-  "metrics": {"avg_inference_latency_ms": 23.5, "frames_dropped": 0, "pipeline_uptime_seconds": 61}
+  "metrics": {"avg_inference_latency_ms": 12.3, "frames_dropped": 0, "pipeline_uptime_seconds": 61}
 }
 ```
 
@@ -122,13 +136,16 @@ runtime restarts.
   spends in `nvinferserver`, including the trip to Triton. Numbers above are examples.
 - `frames_dropped` counts, since the start, frames received from the camera that never left inference.
 - When the state is not `RUNNING`, `fps`, latency and uptime are `null` and `online` is false.
+- `display_min_score` is the lowest score of the boxes that are drawn into the preview.
 - `reason` is one of `cannot connect`, `stream not found`, `wrong user name or password`,
-  `no video received`, `the camera ended the stream`, or `null`.
+  `no video received`, `the camera ended the stream`, `unsupported video codec`, `the camera changed its
+  video codec`, `the video cannot be decoded`, or `null`.
 
 ## Reports from the runtime to the backend
 
 `POST {NG_REPORT_URL}`, for example `http://backend:8000/internal/runtime/reports`. The backend answers
-2xx within 2 s. Sent up to ten times a second when there is something to send, at most 500 messages each.
+2xx within 2 s. Sent up to ten times a second when there is something to send, at most 500 messages and
+2 MiB (2,097,152 bytes) each. The backend accepts bodies up to that size, and may refuse larger ones.
 
 ```json
 {
@@ -145,11 +162,11 @@ runtime restarts.
 ```
 
 - `status` comes at each change of state and once a second while a pipeline runs.
-- `detections` is one event per camera and frame, also when `detections` is empty, so that a display
-  can clear old boxes. `event` is the public event of the spec.
+- `detections` is one event per camera and frame that has been through inference, also when it is empty,
+  so that a display can clear old boxes. Frames that `infer_interval` skips give no event. `event` is the public event of the spec.
 - `ts` is Unix seconds, taken when inference and tracking are done. `xyxy` is in pixels of the camera's
   own frame. `track_id` is `null` without a tracker, and starts again with every run.
-- Delivery is best effort. A failed request is not repeated, and at most 5000 messages wait. Nothing may
+- Delivery is best effort. A failed request is not repeated, and at most 5000 messages or 32 MiB wait; the oldest go first. Nothing may
   depend on one report arriving: see "Reconciling".
 
 ## States
@@ -168,9 +185,10 @@ runtime restarts.
 |---|---|
 | One camera is lost, or missing at start | State stays or becomes `RUNNING`; the camera is offline after 5 s; the others go on. It is retried every 2 s. |
 | All cameras are lost while running | Stays `RUNNING`, all offline, retried without end. |
+| One camera sends video that cannot be decoded, or returns with another codec | Only its decoder is replaced, every 2 s if needed. The others go on. |
 | No camera at start | `ERROR`, `last_error` names each camera and its reason. |
 | Triton stops | `ERROR` naming the model. The user starts again. |
-| Triton takes a request but gives no answer for 15 s | The same. |
+| Triton takes a request but gives no answer for 15 s, or 25 s for the first one | The same. |
 | A child process dies, or reports nothing for 15 s | That pipeline becomes `ERROR`. Others are not affected. |
 | The backend restarts | Pipelines go on. Reports are lost until it is back; it then reconciles. |
 | The runtime restarts or crashes | All pipelines end: a child stops when its supervisor is gone. The runtime comes back empty; the backend sets them to `ERROR`. |
