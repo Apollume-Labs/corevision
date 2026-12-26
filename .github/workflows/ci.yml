@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Lint, types, migrations and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The same command as on a developer's machine, with its own Postgres.
+      - run: docker compose -f compose.test.yml up --build --abort-on-container-exit --exit-code-from checks
+
+  image:
+    name: Image and startup
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compose refuses to start without a password
+        run: |
+          if docker compose config --quiet; then exit 1; fi
+      - name: Build and start without Triton, which needs a GPU
+        run: |
+          echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" > .env
+          docker compose up --build --wait backend
+          curl --fail --silent --show-error http://127.0.0.1:8000/health/ready
+          test "$(curl --fail --silent http://127.0.0.1:8000/api/v1/cameras)" = "[]"
+      - name: Logs
+        if: failure()
+        run: docker compose logs
