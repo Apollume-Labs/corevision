@@ -383,3 +383,23 @@ def test_stop_during_launch_is_not_a_failure(client: TestClient, runtime: FakeRu
     response = client.post(f"{path}/start")
     assert (response.status_code, response.json()["state"]) == (200, "STOPPED")
     assert client.get(path).json()["last_error"] is None
+
+
+@pytest.mark.parametrize("error", [RuntimeFailed("could not stop"), KeyError("bug")])
+def test_a_launch_that_outlives_a_failed_stop_is_cleaned_up(
+    client: TestClient, runtime: FakeRuntime, error: Exception
+) -> None:
+    pipeline = add_pipeline(client)
+    path = f"{URL}/{pipeline['id']}"
+    launch = runtime.start
+
+    def slow_start(spec: Any) -> None:
+        launch(spec)
+        runtime.error = error
+        assert client.post(f"{path}/stop").status_code >= 500
+        runtime.error = None
+
+    runtime.start = slow_start  # type: ignore[method-assign]
+    assert client.post(f"{path}/start").json()["state"] == "ERROR"
+    # Once by the request that failed, once more after the launch.
+    assert len(runtime.stopped) == 2

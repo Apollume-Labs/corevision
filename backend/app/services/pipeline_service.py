@@ -119,7 +119,7 @@ class PipelineService:
         return (
             now is not None
             and now.run_id == run_id
-            and now.state not in (PipelineState.STOPPING, PipelineState.STOPPED)
+            and now.state in (PipelineState.STARTING, PipelineState.RUNNING)
         )
 
     def _stop_run(self, pipeline_id: int, run_id: int) -> None:
