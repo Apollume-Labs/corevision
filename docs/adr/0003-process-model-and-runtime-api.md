@@ -92,7 +92,9 @@ Body `{"run_id": 7}`. Answers 200 when nothing of that run is left. The process 
 then it is killed. Allow 15 s in the client. A run that already failed stays `ERROR`.
 
 500 `stop_failed` when even killing it does not end the process, for example because it hangs in the GPU
-driver. The run is then in `ERROR`, and only a restart of the runtime helps.
+driver. The run is then in `ERROR`, and only a restart of the runtime helps. Its `last_error` is exactly
+"The video process cannot be ended. Restart the video runtime." The backend recognises this text: any
+other `ERROR` of a run that is being stopped counts as stopped.
 
 ### `POST /v1/pipelines/{pipeline_id}/display`
 
@@ -158,7 +160,8 @@ further file once 2 s have passed, and keeps an answer for 30 s.
 
 `POST {NG_REPORT_URL}`, for example `http://backend:8001/internal/runtime/reports`. The backend answers
 2xx within 2 s. Sent up to ten times a second when there is something to send, at most 500 messages and
-2 MiB (2,097,152 bytes) each. The backend accepts bodies up to that size, and may refuse larger ones.
+2 MiB (2,097,152 bytes) each. The backend accepts bodies up to that size, and refuses larger ones with 413.
+Ids are from 1 to 2,147,483,647. Only cameras of the reported pipeline are updated.
 
 ```json
 {
@@ -214,11 +217,11 @@ The backend calls `GET /v1/pipelines` when it starts and every 5 s, and compares
 
 - A run it has as active that the runtime does not list, first seen more than 10 s ago: `ERROR`,
   "The video runtime was restarted."
-- A run whose state differs: take the runtime's state.
+- A run whose state differs: take the runtime's state. The one exception is under `stop` above.
 - An active run that is not the pipeline's current one: stop it, with its own `run_id`.
 
-If the runtime cannot be reached for 15 s, active pipelines become `ERROR`, "The video runtime cannot be
-reached." The runs may still exist; the third rule removes them later.
+If the runtime cannot be reached for 15 s, active pipelines that the backend has seen for as long become
+`ERROR`, "The video runtime cannot be reached." The runs may still exist; the third rule removes them later.
 
 ## Passwords
 
@@ -234,7 +237,12 @@ lost and back, missing at start, and all missing. A search of the runtime's file
 found nothing.
 
 The rules above are covered by unit tests with child processes that only pretend to handle video
-(`runtime/tests`). The changed runtime has not run with real video yet. The backend's side, including reconciling, has not been built or tried.
+(`runtime/tests`). The changed runtime has not run with real video yet.
+
+The backend's side is covered by its own tests (`backend/tests`). It was also run as a real process with
+the real supervisor, both outside containers, and with a child process that only pretends to handle
+video: start, events, a killed backend, ten restarts in a row, and a runtime that restarts or stays away
+behaved as described here. The backend has not run with real video, DeepStream and Triton yet.
 
 ## Consequences
 

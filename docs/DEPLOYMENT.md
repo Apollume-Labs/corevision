@@ -44,6 +44,9 @@ Open `http://127.0.0.1:8889/live/8601/` in a browser to watch the pipeline with 
   there with its `pipeline_id` and `run_id`, without camera passwords, at most 200 lines per run and
   the last 20 when it fails.
 - When the runtime restarts, all its pipelines end and have to be started again.
+- When the backend cannot reach the runtime for 15 seconds, it gives up all active pipelines: they show
+  `ERROR`, "The video runtime cannot be reached." Runs that are still going are ended when the runtime
+  answers again. Start the pipelines again then.
 
 ### Check it
 
