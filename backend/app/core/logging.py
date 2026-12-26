@@ -49,7 +49,7 @@ def configure_logging(level: str, *, sql: bool = False) -> None:
     logging.basicConfig(level=level, handlers=[handler], force=True)
     # Not `echo=True`: that adds a second, plain text handler.
     logging.getLogger("sqlalchemy.engine").setLevel(logging.INFO if sql else logging.WARNING)
-    # Uvicorn installs its own text handlers before it loads the app.
+    # When started by its own command, Uvicorn installs text handlers before it loads the app.
     for name in ("uvicorn", "uvicorn.error"):
         logger = logging.getLogger(name)
         logger.handlers.clear()
@@ -57,3 +57,6 @@ def configure_logging(level: str, *, sql: bool = False) -> None:
     # Our own middleware logs requests, without the query string.
     logging.getLogger("httpx").setLevel(logging.WARNING)  # each call to the runtime
     logging.getLogger("uvicorn.access").disabled = True
+    # These two log the full address of each WebSocket below these levels.
+    logging.getLogger("uvicorn.error").setLevel(logging.WARNING)
+    logging.getLogger("websockets").setLevel(logging.INFO)
