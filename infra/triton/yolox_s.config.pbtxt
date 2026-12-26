@@ -1,0 +1,12 @@
+name: "yolox_s"
+backend: "onnxruntime"
+# The most pictures in one request: a pipeline's batch_size must not be higher.
+max_batch_size: 8
+input [
+  { name: "images" data_type: TYPE_FP32 dims: [ 3, 640, 640 ] }
+]
+output [
+  { name: "output" data_type: TYPE_FP32 dims: [ 8400, 85 ] }
+]
+instance_group [ { count: 1 kind: KIND_GPU } ]
+dynamic_batching { max_queue_delay_microseconds: 2000 }

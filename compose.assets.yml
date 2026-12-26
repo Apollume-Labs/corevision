@@ -1,0 +1,39 @@
+# Fetches the default model and the sample clip. Neither is stored in the repository.
+#   docker compose -f compose.assets.yml run --rm model    the detector, needed
+#   docker compose -f compose.assets.yml run --rm clip     video for the demo camera
+#   docker compose -f compose.assets.yml run --rm engine   optional, a TensorRT engine for this GPU
+name: nightglass-assets
+
+services:
+  model:
+    image: python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
+    command: >-
+      sh -c "pip install --quiet --root-user-action=ignore --disable-pip-version-check
+      onnx==1.24.0 onnxruntime==1.32.0 numpy==2.5.5
+      && python /scripts/prepare_model.py /models /config.pbtxt"
+    volumes:
+      - ./scripts:/scripts:ro
+      - ./infra/triton/yolox_s.config.pbtxt:/config.pbtxt:ro
+      - ./infra/triton/model_repo:/models
+
+  clip:
+    # The variant with FFmpeg contains GPL software (docs/THIRD_PARTY.md).
+    image: bluenviron/mediamtx:1.23.0-ffmpeg@sha256:5eaaa67d61e2202458684c8b7da2c4f91f9536970a69db37858b3044a8b016d0
+    entrypoint: ["sh", "/scripts/prepare_clip.sh", "/media/clips"]
+    volumes:
+      - ./scripts:/scripts:ro
+      - ./infra/media:/media
+
+  engine:
+    image: nvcr.io/nvidia/tritonserver:25.12-py3@sha256:895d0ad4c8a5cca1b089c757bd3449114444f31c711e48623fa1b4d94a43bc7d
+    entrypoint: ["sh", "/scripts/build_engine.sh", "/models"]
+    volumes:
+      - ./scripts:/scripts:ro
+      - ./infra/triton/model_repo:/models
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
