@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { createPlayer } from "../../app/dashboard/js/player.js";
+import { previewUrls, previewView, tiles } from "../../app/dashboard/js/preview.js";
+
+test("tiles are placed as the runtime places them", () => {
+  assert.deepEqual(tiles(1), [{ left: 0, top: 0, width: 100, height: 100 }]);
+  assert.deepEqual(tiles(2).map((t) => [t.left, t.top, t.height]), [[0, 0, 100], [50, 0, 100]]);
+  assert.deepEqual(tiles(3).map((t) => [t.left, t.top]), [[0, 0], [50, 0], [0, 50]]);
+  assert.equal(tiles(5).length, 5);
+  assert.deepEqual(tiles(0), []);
+});
+
+test("the picture is only shown while the pipeline runs and frames arrive", () => {
+  for (const state of ["CREATED", "STARTING", "RUNNING", "STOPPING", "STOPPED", "ERROR"]) {
+    for (const player of ["connecting", "live", "stalled", "failed"]) {
+      const view = previewView({ state, player, offline: [false] });
+      assert.equal(view.picture, state === "RUNNING" && player === "live", `${state} ${player}`);
+      assert.ok(view.picture || view.title, `${state} ${player} needs words`);
+    }
+  }
+});
+
+test("a picture of cameras that are all offline is not shown", () => {
+  assert.equal(previewView({ state: "RUNNING", player: "live", offline: [true] }).title, "Camera offline");
+  assert.equal(previewView({ state: "RUNNING", player: "live", offline: [true, true] }).title, "All cameras offline");
+  assert.equal(previewView({ state: "RUNNING", player: "live", offline: [true, false] }).picture, true);
+});
+
+test("preview addresses", () => {
+  const config = { webrtc_url: "http://h:8889/", hls_url: "http://h:8888" };
+  assert.deepEqual(previewUrls(config, 8601), {
+    webrtc: "http://h:8889/live/8601/whep",
+    hls: "http://h:8888/live/8601/index.m3u8",
+  });
+  assert.deepEqual(previewUrls({}, 8601), { webrtc: null, hls: null });
+});
+
+// The player, with short times and a video that only counts frames.
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const times = { firstFrame: 120, stall: 120, tick: 10, retry: [40] };
+
+function setup(plan) {
+  const video = { count: 0, moving: false };
+  const states = [];
+  const closed = [];
+  const opened = [];
+  const clock = setInterval(() => video.moving && (video.count += 1), 5);
+  const transport = (name) => ({
+    name,
+    async open() {
+      opened.push(name);
+      const works = plan[name]?.shift();
+      if (works === undefined) throw new Error("does not work");
+      video.moving = works;
+      return () => {
+        video.moving = false;
+        closed.push(name);
+      };
+    },
+  });
+  const player = createPlayer(video, [transport("webrtc"), transport("hls")], (s) => states.push(s.via ? `${s.state} ${s.via}` : s.state), {
+    frames: (v) => v.count,
+    isHidden: () => false,
+    times,
+  });
+  return {
+    video, states, opened, closed, player,
+    async until(condition) {
+      for (let i = 0; i < 300 && !condition(); i += 1) await pause(10);
+      assert.ok(condition(), `states were ${states}`);
+    },
+    end() {
+      player.close();
+      clearInterval(clock);
+    },
+  };
+}
+
+test("WebRTC is used when it shows a picture", async () => {
+  const t = setup({ webrtc: [true] });
+  await t.until(() => t.states.includes("live webrtc"));
+  assert.deepEqual(t.opened, ["webrtc"]);
+  t.end();
+});
+
+test("HLS takes over when WebRTC connects but shows nothing", async () => {
+  const t = setup({ webrtc: [false], hls: [true] });
+  await t.until(() => t.states.includes("live hls"));
+  assert.deepEqual(t.states, ["connecting", "live hls"]);
+  assert.deepEqual(t.closed, ["webrtc"]);
+  t.end();
+});
+
+test("a picture that stops is reported, and the player starts again", async () => {
+  const t = setup({ webrtc: [true, true] });
+  await t.until(() => t.states.includes("live webrtc"));
+  t.video.moving = false;
+  await t.until(() => t.states.filter((s) => s === "live webrtc").length === 2);
+  assert.deepEqual(t.states, ["connecting", "live webrtc", "stalled", "live webrtc"]);
+  t.end();
+});
+
+test("when nothing works it says so and keeps trying", async () => {
+  const t = setup({});
+  await t.until(() => t.opened.length >= 4);
+  assert.deepEqual(t.states.slice(0, 2), ["connecting", "failed"]);
+  t.end();
+});
+
+test("after close everything is closed and nothing is reported", async () => {
+  const t = setup({ webrtc: [true] });
+  await t.until(() => t.states.includes("live webrtc"));
+  t.end();
+  const before = t.states.length;
+  await pause(200);
+  assert.deepEqual(t.closed, ["webrtc"]);
+  assert.equal(t.states.length, before);
+});

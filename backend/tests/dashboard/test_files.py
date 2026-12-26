@@ -1,0 +1,84 @@
+"""What can be checked about the dashboard without a browser. The logic has tests in *.test.js."""
+
+import json
+import re
+import threading
+import urllib.request
+from collections.abc import Iterator
+
+import pytest
+
+from app.api.dashboard import FILES
+from app.core.config import Settings
+from app.main import create_app
+from tests.dashboard.mock_server import serve
+
+SOURCES = {path: path.read_text("utf-8") for path in FILES.rglob("*") if path.is_file()}
+SCRIPTS = {path: text for path, text in SOURCES.items() if path.suffix == ".js"}
+
+
+def test_text_never_becomes_html_or_code() -> None:
+    forbidden = r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser|\beval\(|srcdoc"
+    for path, text in SCRIPTS.items():
+        assert not re.search(forbidden, text), path
+
+
+def test_the_page_works_with_a_strict_policy() -> None:
+    page = SOURCES[FILES / "index.html"]
+    assert not re.search(r"<style|\sstyle=|\son[a-z]+=|javascript:", page)
+    assert re.findall(r"<script(.*?)>(.*?)</script>", page) == [
+        (' type="module" src="js/app.js"', "")
+    ]
+
+
+def test_nothing_comes_from_other_sites() -> None:
+    for path, text in SOURCES.items():
+        addresses = set(re.findall(r"(?:https?:)?//[\w-]+\.[\w.-]+", text))
+        assert addresses <= {"http://www.w3.org"}, path  # the name space of SVG
+
+
+def test_every_import_exists() -> None:
+    for path, text in SCRIPTS.items():
+        for name in re.findall(r'from "([^"]+)"', text):
+            assert (path.parent / name).resolve() in SCRIPTS, f"{path}: {name}"
+
+
+def test_the_api_has_every_route_the_page_uses() -> None:
+    settings = Settings(database_url="postgresql://nobody@nowhere/nothing")
+    routes = {
+        (method.upper(), re.sub(r"\{\w+\}", "{id}", path))
+        for path, methods in create_app(settings).openapi()["paths"].items()
+        for method in methods
+    }
+    script = SCRIPTS[FILES / "js" / "api.js"]
+    used = {
+        (method, "/api/v1" + path.replace("${id}", "{id}"))
+        for method, path in re.findall(r'call\("([A-Z]+)", ["`]([^"`]+)["`]', script)
+    }
+    used |= {("GET", f"/api/v1{path}") for path in re.findall(r'\ball\("([^"]+)"', script)}
+    used |= {("GET", path) for path in re.findall(r'request\("GET", "([^"]+)"', script)}
+    assert len(used) > 20
+    assert used <= routes
+
+
+@pytest.fixture
+def mock() -> Iterator[str]:
+    servers = serve(0)
+    for server in servers:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{servers[0].server_address[1]}"
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+
+
+def test_the_mock_server_answers(mock: str) -> None:
+    """Its answers go through the real schemas, so a changed field breaks this."""
+
+    def get(path: str) -> object:
+        with urllib.request.urlopen(mock + path) as response:
+            return json.load(response)
+
+    for path in ("cameras", "models", "pipelines", "pipelines/6/metrics", "config"):
+        assert get(f"/api/v1/{path}")
+    assert get("/api/v1/pipelines/6/detections/latest") == []

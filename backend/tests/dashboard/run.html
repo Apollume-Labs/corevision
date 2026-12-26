@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><title>Running</title>
+<script type="importmap">{"imports": {"node:test": "./browser.js", "node:assert/strict": "./browser.js"}}</script>
+</head>
+<body><pre id="report"></pre>
+<script type="module">
+import { report } from "./browser.js";
+for (const name of ["status", "errors", "sightings", "stream", "preview", "poll"]) await import(`./${name}.test.js`);
+await report();
+</script>
+</body>
+</html>
