@@ -18,11 +18,13 @@ RETRY_EVERY = 2.0
 # picture stays current.
 MAX_WAITING = 12
 RESUME_BELOW = 3
-# A decoder that takes no frame for so long will never go on: nothing behind it can hold it up.
+# A decoder that takes no frame for so long will never go on. Only late inference can hold it up:
+# then all picture buffers are in use.
 STUCK_AFTER = 5.0
 # Decoders that did not end. More of them would fill the GPU memory, which all cameras share.
 MAX_LEFT_BEHIND = 3
 UNDECODABLE = "the video cannot be decoded"
+NO_ANSWER = "the model does not answer"
 
 
 class Graph(Protocol):
@@ -32,6 +34,8 @@ class Graph(Protocol):
         """False if it did not end and still holds its GPU memory."""
 
     def running_time(self) -> int: ...
+
+    def inference_is_late(self) -> bool: ...
 
 
 class CameraReader:
@@ -67,7 +71,8 @@ class CameraReader:
         now = time.monotonic()
         receiving = 0 < self._first_packet < now - OFFLINE_AFTER and now - self._last_packet < 1
         if receiving and not self._problem:
-            return UNDECODABLE  # video arrives, but no picture comes out
+            # Video arrives, but no picture comes out.
+            return NO_ANSWER if self._graph.inference_is_late() else UNDECODABLE
         return self._reason
 
     def decoder_failed(self) -> None:
@@ -159,7 +164,7 @@ class CameraReader:
 
     def _is_stuck(self, waiting: int) -> bool:
         """While frames are skipped, nothing is added, so the number must go down."""
-        if waiting < RESUME_BELOW or not self._skipping:
+        if waiting < RESUME_BELOW or not self._skipping or self._graph.inference_is_late():
             self._full = None
         elif self._full is None or self._full[0] != waiting:
             self._full = waiting, time.monotonic()

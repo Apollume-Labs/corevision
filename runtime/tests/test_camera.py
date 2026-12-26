@@ -35,9 +35,13 @@ class FakeGraph:
         self.pipes: list[Any] = []
         self.stuck = False
         self.gone = True
+        self.late = False
 
     def running_time(self) -> int:
         return time.monotonic_ns()
+
+    def inference_is_late(self) -> bool:
+        return self.late
 
     def add_decoder(self, index: int, codec: str) -> Any:
         self.codecs.append(codec)
@@ -184,6 +188,22 @@ def test_a_hang_is_found_when_the_session_ends_before_the_queue_is_full(
     graph.stuck = False
     assert until(lambda: graph.codecs == ["h264", "h264"])
     assert until(lambda: len(graph.frames) > 5)
+
+
+def test_a_decoder_that_waits_for_inference_is_kept(
+    server: Server, graph: FakeGraph, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(camera, "RETRY_EVERY", 0.1)
+    monkeypatch.setattr(camera, "STUCK_AFTER", 0.5)
+    monkeypatch.setattr(camera, "OFFLINE_AFTER", 1.0)
+    server.serve("late", H264)
+    graph.stuck = graph.late = True
+    one = reader(graph, server.url("late"))
+    one.start()
+    assert until(lambda: one._skipping and one._seen_key_frame)
+    time.sleep(2)
+    assert graph.removed == []
+    assert one.reason == "the model does not answer"
 
 
 def test_a_camera_that_keeps_breaking_decoders_is_given_up(

@@ -8,6 +8,7 @@ OFFLINE_AFTER = 5.0  # seconds without a frame
 WINDOW = 10  # seconds that rates and latencies are averaged over
 INFERENCE_TIMEOUT = 15  # seconds
 FIRST_INFERENCE_TIMEOUT = 25
+LATE_AFTER = 1.0  # seconds without progress in inference
 MIN_STEP = 2_000_000  # ns between the timestamps of two frames of one camera
 
 
@@ -95,6 +96,10 @@ class InferenceTimer:
             # The first request can take longer, as Triton prepares the model for it.
             limit = INFERENCE_TIMEOUT if self._finished else FIRST_INFERENCE_TIMEOUT
             return self._waiting_since is not None and now - self._waiting_since > limit
+
+    def is_late(self, now: float) -> bool:
+        with self._lock:
+            return self._waiting_since is not None and now - self._waiting_since > LATE_AFTER
 
     def has_work(self) -> bool:
         with self._lock:

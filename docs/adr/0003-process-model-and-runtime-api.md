@@ -153,7 +153,7 @@ further file once 2 s have passed, and keeps an answer for 30 s.
 - `display_min_score` is the lowest score of the boxes that are drawn into the preview.
 - `reason` is one of `cannot connect`, `stream not found`, `wrong user name or password`,
   `no video received`, `the camera ended the stream`, `unsupported video codec`, `the camera changed its
-  video codec`, `the video cannot be decoded`, `the video decoder stopped, start the pipeline again`, or
+  video codec`, `the video cannot be decoded`, `the model does not answer`, `the video decoder stopped, start the pipeline again`, or
   `null`.
 
 ## Reports from the runtime to the backend

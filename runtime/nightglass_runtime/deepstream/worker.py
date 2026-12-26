@@ -101,6 +101,9 @@ class Worker:
         clock = self._pipe.get_clock()
         return int(clock.get_time() - self._pipe.get_base_time()) if clock else 0
 
+    def inference_is_late(self) -> bool:
+        return self._timer.is_late(time.monotonic())
+
     def add_decoder(self, index: int, codec: str) -> Any:
         """On the first frame of a camera: only then its codec is known."""
         return self._decoders.add(index, codec)

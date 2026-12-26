@@ -78,6 +78,16 @@ def test_inference_that_stops_answering() -> None:
     assert timer.is_stuck(532.0)
 
 
+def test_late_inference() -> None:
+    timer = InferenceTimer()
+    assert not timer.is_late(100.0)
+    timer.enter(1, now=100.0)
+    assert not timer.is_late(100.5)
+    assert timer.is_late(101.5)
+    timer.leave(1, now=102.0, inferred=True)
+    assert not timer.is_late(200.0)
+
+
 def test_a_hang_is_seen_whatever_the_order_of_the_threads() -> None:
     """Batches enter in one thread while others leave in a second one."""
     timer = InferenceTimer()
