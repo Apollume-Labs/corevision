@@ -19,6 +19,7 @@ from app.infrastructure.camera_checker import CameraChecker, RtspCameraChecker
 from app.infrastructure.database import make_engine
 from app.infrastructure.runtime_client import HttpRuntimeClient, RuntimeClient
 from app.infrastructure.triton_client import Triton, TritonClient
+from app.services.class_names import ClassNames
 from app.services.live import Live
 from app.services.runtime_sync import POLL_SECONDS, Reconciler
 
@@ -64,6 +65,7 @@ def create_app(
         triton=triton or TritonClient(settings.triton_url, settings.triton_timeout_seconds),
         runtime=runtime,
         live=live,
+        class_names=ClassNames(runtime, live),
     )
     add_error_handlers(app)
     app.add_middleware(

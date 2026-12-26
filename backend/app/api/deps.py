@@ -12,6 +12,7 @@ from app.infrastructure.camera_checker import CameraChecker
 from app.infrastructure.runtime_client import RuntimeClient
 from app.infrastructure.triton_client import Triton
 from app.services.camera_service import CameraService
+from app.services.class_names import ClassNames
 from app.services.live import Live
 from app.services.model_service import ModelService
 from app.services.pipeline_service import PipelineService
@@ -27,6 +28,7 @@ class Services:
     triton: Triton
     runtime: RuntimeClient
     live: Live
+    class_names: ClassNames
 
 
 async def get_services(connection: HTTPConnection) -> Services:
@@ -49,7 +51,7 @@ def camera_service(db: DbDep, services: ServicesDep) -> CameraService:
 
 
 def model_service(db: DbDep, services: ServicesDep) -> ModelService:
-    return ModelService(db, services.triton)
+    return ModelService(db, services.triton, services.class_names)
 
 
 def pipeline_service(db: DbDep, services: ServicesDep) -> PipelineService:

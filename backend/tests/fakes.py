@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 from app.core.errors import Unavailable
 from app.infrastructure.camera_checker import CheckResult
-from app.infrastructure.runtime_client import PipelineSpec
+from app.infrastructure.runtime_client import PipelineSpec, RuntimeFailed
 from app.models.camera import CameraStatus
 from app.models.model import ModelStatus
 from app.schemas.runtime import RunStatus
@@ -55,6 +55,9 @@ class FakeRuntime:
         self.error: Exception | None = None
         self.listed: list[RunStatus] = []
         self.displays: list[tuple[int, int, float]] = []
+        self.label_files: dict[str | None, list[str]] = {None: ["person", "bicycle"]}
+        self.labels_asked: list[str | None] = []
+        self.before_labels: Callable[[], object] = lambda: None
 
     def start(self, spec: PipelineSpec) -> None:
         self.started.append(spec)
@@ -65,6 +68,15 @@ class FakeRuntime:
         if self.error:
             raise self.error
         self.displays.append((pipeline_id, run_id, min_score))
+
+    def labels(self, file: str | None) -> list[str]:
+        self.labels_asked.append(file)
+        self.before_labels()
+        if self.error:
+            raise self.error
+        if file not in self.label_files:
+            raise RuntimeFailed("The labels file is not a file in the labels folder.")
+        return self.label_files[file]
 
     def pipelines(self) -> list[RunStatus]:
         if self.error:

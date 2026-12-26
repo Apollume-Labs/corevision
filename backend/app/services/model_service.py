@@ -8,13 +8,15 @@ from app.infrastructure.triton_client import Triton
 from app.models.model import Model, ModelStatus
 from app.models.pipeline import Pipeline
 from app.schemas.model import ModelCreate, ModelResponse
+from app.services.class_names import ClassNames
 from app.services.pipeline_state import refuse_if_in_use
 
 
 class ModelService:
-    def __init__(self, db: Session, triton: Triton) -> None:
+    def __init__(self, db: Session, triton: Triton, class_names: ClassNames) -> None:
         self.db = db
         self.triton = triton
+        self.class_names = class_names
 
     def create(self, data: ModelCreate) -> ModelResponse:
         name, version = data.triton_model_name, data.triton_model_version
@@ -34,7 +36,9 @@ class ModelService:
             if violated_constraint(error) != "ix_models_name":
                 raise
             raise Conflict("name_taken", f"A model named '{data.name}' already exists.") from None
-        return _response(model, status)
+        response = _response(model, status)
+        self.db.rollback()  # gives the connection back
+        return self._with_classes([response])[0]
 
     def get(self, model_id: int) -> ModelResponse:
         return self._with_status([self._find(model_id)])[0]
@@ -70,10 +74,16 @@ class ModelService:
         try:
             statuses = self.triton.model_statuses()
         except Unavailable:
-            return responses
+            return self._with_classes(responses)
         for model in responses:
             key = (model.triton_model_name, model.triton_model_version)
             model.status = statuses.get(key, ModelStatus.MISSING)
+        return self._with_classes(responses)
+
+    def _with_classes(self, responses: list[ModelResponse]) -> list[ModelResponse]:
+        names = self.class_names.of(model.labels_file for model in responses)
+        for model in responses:
+            model.classes = names[model.labels_file]
         return responses
 
 

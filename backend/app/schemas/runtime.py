@@ -31,6 +31,10 @@ class RunStatus(BaseModel):
     metrics: RunMetrics = RunMetrics()
 
 
+class Labels(BaseModel):
+    classes: list[str]
+
+
 class Listing(BaseModel):
     pipelines: list[RunStatus]
 

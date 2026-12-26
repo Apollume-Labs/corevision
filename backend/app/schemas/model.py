@@ -36,3 +36,6 @@ class ModelResponse(Response):
     input_shape: str | None
     parser_type: str | None
     status: ModelStatus = Field(description="Whether Triton can serve the model right now")
+    classes: list[str] | None = Field(
+        default=None, description="What it can detect. null when the video runtime cannot tell"
+    )

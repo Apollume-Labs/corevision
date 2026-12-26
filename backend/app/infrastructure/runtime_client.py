@@ -4,9 +4,9 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 import httpx
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
-from app.schemas.runtime import Listing, RunStatus
+from app.schemas.runtime import Labels, Listing, RunStatus
 
 
 @dataclass(frozen=True)
@@ -66,6 +66,9 @@ class RuntimeClient(Protocol):
     def set_display(self, pipeline_id: int, run_id: int, min_score: float) -> None:
         """Draw only boxes from this score on into the preview, until the run ends."""
 
+    def labels(self, file: str | None) -> list[str]:
+        """The class names in a labels file, or the built-in ones without a file."""
+
     def pipelines(self) -> list[RunStatus]:
         """The latest run of each pipeline since the runtime started."""
 
@@ -110,20 +113,35 @@ class HttpRuntimeClient:
         body = {"run_id": run_id, "min_score": min_score}
         self._call("POST", f"/v1/pipelines/{pipeline_id}/display", body)
 
+    def labels(self, file: str | None) -> list[str]:
+        query = {} if file is None else {"file": file}
+        return self._get(Labels, "/v1/labels", query, timeout=2).classes
+
     def pipelines(self) -> list[RunStatus]:
-        response = self._call("GET", "/v1/pipelines", timeout=5)
+        return self._get(Listing, "/v1/pipelines", {}, timeout=5).pipelines
+
+    def _get[T: BaseModel](
+        self, answer: type[T], path: str, query: dict[str, str], *, timeout: float
+    ) -> T:
+        response = self._call("GET", path, query=query, timeout=timeout)
         try:
-            return Listing.model_validate_json(response.content).pipelines
+            return answer.model_validate_json(response.content)
         except ValidationError:
             raise RuntimeFailed("The video runtime gave an unexpected answer.") from None
 
     def _call(
-        self, method: str, path: str, body: Any = None, timeout: float = 15
+        self,
+        method: str,
+        path: str,
+        body: Any = None,
+        *,
+        query: dict[str, str] | None = None,
+        timeout: float = 15,
     ) -> httpx.Response:
         # Stopping takes up to 8 s, also when a start has to end an older run first.
-        limits = httpx.Timeout(timeout, connect=3)
+        limits = httpx.Timeout(timeout, connect=min(timeout, 3))
         try:
-            response = self._http.request(method, path, json=body, timeout=limits)
+            response = self._http.request(method, path, json=body, params=query, timeout=limits)
         except httpx.TransportError as error:
             raise RuntimeUnavailable(
                 "The video runtime cannot be reached. It runs only with the Compose profile 'gpu'."

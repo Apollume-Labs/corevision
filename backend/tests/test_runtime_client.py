@@ -107,6 +107,20 @@ def test_requests_have_the_agreed_form(server: Server) -> None:
     ]
 
 
+def test_labels(server: Server) -> None:
+    client = HttpRuntimeClient(server.url)
+    server.answer = (200, {"classes": ["person"]})
+    assert client.labels(None) == ["person"]
+    client.labels("a.txt")
+    assert [path for _, path, _ in server.requests] == ["/v1/labels", "/v1/labels?file=a.txt"]
+    server.answer = (422, {"code": "bad_labels", "message": "Not UTF-8."})
+    with pytest.raises(RuntimeFailed, match="Not UTF-8"):
+        client.labels("a.txt")
+    server.answer = (200, {"names": []})
+    with pytest.raises(RuntimeFailed, match="unexpected"):
+        client.labels("a.txt")
+
+
 def test_the_list_may_have_unknown_fields(server: Server) -> None:
     run = {"pipeline_id": 1, "run_id": 7, "state": "ERROR", "last_error": "gone", "new": 1}
     server.answer = (200, {"runtime_instance": "x", "pipelines": [run]})

@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Live detections: the WebSocket `/ws/pipelines/{id}/events` and
   `GET /pipelines/{id}/detections/latest`.
 - `GET /pipelines/{id}/metrics`, and `/metrics` for Prometheus.
+- Models show the `classes` they can detect.
 - `PUT /pipelines/{id}/display` changes which boxes the preview shows.
 - The dashboard at `/`, and `GET /config` with its settings.
 - `/health/ready` reports the video runtime.

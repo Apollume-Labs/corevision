@@ -112,6 +112,16 @@ the preview, for everyone who watches it. Events stay complete. Answers 200 with
 It lists the latest run of each pipeline since the runtime started, also when it has ended. `runtime_instance` changes when the
 runtime restarts.
 
+### `GET /v1/labels`
+
+`{"classes": ["person", "bicycle"]}`, the class names in the order of the model's classes. With
+`?file=<name>` those of a file in the labels folder, without it the built-in ones. Refusals are the same
+as for a start: 422 `labels_not_found` and `bad_labels`.
+
+Only the runtime reads the labels files. The backend shows the names as `classes` on a model, or `null`
+when the runtime does not tell. It asks once per file, waits 2 s at most for an answer, asks for no
+further file once 2 s have passed, and keeps an answer for 30 s.
+
 ### `GET /health`
 
 `{"status": "ok", "runtime_instance": "5b0c...", "engine": "deepstream"}`
