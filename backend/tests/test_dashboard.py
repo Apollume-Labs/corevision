@@ -1,8 +1,8 @@
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import HttpUrl
 
 from app.api.dashboard import Dashboard
 from app.core.config import Settings
@@ -14,16 +14,12 @@ from tests.helpers import API, BASE_URL, error_code
 def page(settings: Settings, tmp_path: Path) -> TestClient:
     (tmp_path / "index.html").write_text("<title>Nightglass</title>")
     (tmp_path / "app.js").write_text("export {}")
-    custom = settings.model_copy(update={"preview_hls_url": "https://video.example:8443/x"})
-    app: FastAPI = create_app(Settings.model_validate(custom.model_dump()))
-    app.router.routes[-1] = Dashboard(custom_settings(app), tmp_path)
+    custom = settings.model_copy(
+        update={"preview_hls_url": HttpUrl("https://video.example:8443/x")}
+    )
+    app = create_app(custom)
+    app.router.routes[-1] = Dashboard(custom, tmp_path)
     return TestClient(app, base_url=BASE_URL)
-
-
-def custom_settings(app: FastAPI) -> Settings:
-    settings = app.state.services.settings
-    assert isinstance(settings, Settings)
-    return settings
 
 
 def test_the_page_and_its_headers(page: TestClient) -> None:
