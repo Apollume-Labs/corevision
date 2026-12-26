@@ -13,12 +13,41 @@ from app.schemas.runtime import DetectionEvent, RunStatus
 MAX_WAITING = 250
 
 
+# Why a WebSocket is closed.
+NEW_RUN = (4001, "new run")
+DELETED = (4404, "The pipeline was deleted.")
+
+
+class Listener:
+    """One client that follows one run. Belongs to the event loop that made it."""
+
+    def __init__(self) -> None:
+        self._loop = asyncio.get_running_loop()
+        self.events: asyncio.Queue[str] = asyncio.Queue(MAX_WAITING)
+        self.ended: asyncio.Future[tuple[int, str]] = self._loop.create_future()
+
+    def add(self, event: str) -> None:
+        if self.events.full():
+            self.events.get_nowait()
+        self.events.put_nowait(event)
+
+    def end(self, reason: tuple[int, str]) -> None:
+        """From any thread."""
+        self._loop.call_soon_threadsafe(self._end, reason)
+
+    def _end(self, reason: tuple[int, str]) -> None:
+        if not self.ended.done():
+            self.ended.set_result(reason)
+
+
 @dataclass
 class _Run:
     run_id: int
     status: RunStatus | None = None
     latest: dict[int, DetectionEvent] = field(default_factory=dict)  # by camera
     recorded: object = None
+    # Kept with the run: a listener of an older run can never get events of a newer one.
+    listeners: set[Listener] = field(default_factory=set)
 
 
 class Live:
@@ -32,17 +61,17 @@ class Live:
         self._lock = threading.Lock()
         self._runs: dict[int, _Run] = {}
         self._highest: dict[int, int] = {}
-        self._listeners: dict[int, set[asyncio.Queue[str]]] = {}
 
     def set_current(self, pipeline_id: int, run_id: int) -> None:
         with self._lock:
             run = self._runs.get(pipeline_id)
             if run is None or run.run_id < run_id:
                 self._runs[pipeline_id] = _Run(run_id)
+                _end(run, NEW_RUN)
 
     def forget(self, pipeline_id: int) -> None:
         with self._lock:
-            self._runs.pop(pipeline_id, None)
+            _end(self._runs.pop(pipeline_id, None), DELETED)
 
     def saw_run(self, pipeline_id: int, run_id: int) -> None:
         with self._lock:
@@ -74,12 +103,10 @@ class Live:
         if run is None:
             return
         run.latest[event.camera_id] = event
-        if listeners := self._listeners.get(event.pipeline_id):
+        if run.listeners:
             text = event.model_dump_json()
-            for queue in listeners:
-                if queue.full():
-                    queue.get_nowait()
-                queue.put_nowait(text)
+            for listener in run.listeners:
+                listener.add(text)
 
     def latest_events(self, pipeline_id: int) -> list[DetectionEvent]:
         run = self._runs.get(pipeline_id)
@@ -87,18 +114,26 @@ class Live:
         return sorted(list(run.latest.values()), key=lambda e: e.camera_id) if run else []
 
     @contextmanager
-    def listen(self, pipeline_id: int) -> Iterator[asyncio.Queue[str]]:
-        queue: asyncio.Queue[str] = asyncio.Queue(MAX_WAITING)
-        listeners = self._listeners.setdefault(pipeline_id, set())
-        listeners.add(queue)
+    def listen(self, pipeline_id: int) -> Iterator[Listener]:
+        """Follow the current run, or the first one if there was none yet."""
+        listener = Listener()
+        with self._lock:
+            run = self._runs.setdefault(pipeline_id, _Run(0))
+            run.listeners.add(listener)
         try:
-            yield queue
+            yield listener
         finally:
-            listeners.discard(queue)
+            with self._lock:
+                run.listeners.discard(listener)
 
     def _current(self, pipeline_id: int, run_id: int) -> _Run | None:
         run = self._runs.get(pipeline_id)
         return run if run and run.run_id == run_id else None
+
+
+def _end(run: _Run | None, reason: tuple[int, str]) -> None:
+    for listener in run.listeners if run else ():
+        listener.end(reason)
 
 
 def _to_record(status: RunStatus) -> object:

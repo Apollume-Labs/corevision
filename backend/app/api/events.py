@@ -1,4 +1,5 @@
 import asyncio
+from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
@@ -14,7 +15,11 @@ NOT_FOUND = 4404
 
 @router.websocket("/ws/pipelines/{pipeline_id}/events")
 async def pipeline_events(socket: WebSocket, pipeline_id: PathId, services: ServicesDep) -> None:
-    """Sends each DetectionEvent as JSON. A stop or restart of the pipeline does not end it."""
+    """Sends each DetectionEvent of the current run as JSON.
+
+    Closed with 4001 when a new run starts, because track ids start again: connect again then.
+    Closed with 4404 when the pipeline does not exist.
+    """
 
     def exists() -> bool:
         with Session(services.engine) as db:
@@ -24,24 +29,29 @@ async def pipeline_events(socket: WebSocket, pipeline_id: PathId, services: Serv
         await socket.accept()  # only an accepted connection can be closed with a reason
         await socket.close(NOT_FOUND, f"Pipeline {pipeline_id} does not exist.")
         return
-    with services.live.listen(pipeline_id) as events:
+    with services.live.listen(pipeline_id) as listener:
         await socket.accept()  # listening already, so nothing is missed from here on
 
         async def send() -> None:
             while True:
-                await socket.send_text(await events.get())
+                await socket.send_text(await listener.events.get())
 
         async def wait_for_the_end() -> None:
             while (await socket.receive())["type"] != "websocket.disconnect":
                 pass
 
-        tasks = {asyncio.create_task(send()), asyncio.create_task(wait_for_the_end())}
+        sender = asyncio.create_task(send())
+        receiver = asyncio.create_task(wait_for_the_end())
+        waiting: set[asyncio.Future[Any]] = {sender, receiver, listener.ended}
         try:
-            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
         finally:
-            for task in tasks:
-                task.cancel()
-            results = await asyncio.gather(*tasks, return_exceptions=True)
+            sender.cancel()
+            receiver.cancel()
+            results = await asyncio.gather(sender, receiver, return_exceptions=True)
         for result in results:
             if isinstance(result, Exception) and not isinstance(result, WebSocketDisconnect):
                 raise result
+        # Both were still at work, so the client is still there.
+        if listener.ended.done() and sender.cancelled() and receiver.cancelled():
+            await socket.close(*listener.ended.result())

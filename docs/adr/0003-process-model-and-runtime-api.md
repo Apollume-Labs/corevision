@@ -36,7 +36,9 @@ messages can arrive late, so calls cannot be trusted to arrive in order.
    pipeline. After a reset of the database the numbers begin at 1 again while the runtime remembers
    higher ones; the backend then continues above this number and those in `GET /v1/pipelines`.
 7. The backend ignores every status or event whose `run_id` is not the pipeline's current one.
-   Do not show `run_id` in the public API.
+   Do not show `run_id` in the public API. As `track_id` starts again with each run, a new run closes
+   the pipeline's event WebSockets with code 4001, "new run". One connection never carries events of
+   two runs; clients connect again.
 
 ## Runtime API
 
@@ -143,7 +145,7 @@ runtime restarts.
 
 ## Reports from the runtime to the backend
 
-`POST {NG_REPORT_URL}`, for example `http://backend:8000/internal/runtime/reports`. The backend answers
+`POST {NG_REPORT_URL}`, for example `http://backend:8001/internal/runtime/reports`. The backend answers
 2xx within 2 s. Sent up to ten times a second when there is something to send, at most 500 messages and
 2 MiB (2,097,152 bytes) each. The backend accepts bodies up to that size, and may refuse larger ones.
 

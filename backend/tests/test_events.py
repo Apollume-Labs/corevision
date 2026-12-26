@@ -75,9 +75,32 @@ def test_events_arrive_over_the_websocket(client: TestClient, pipeline_id: int) 
         one.close()
         report(client, message(1, event(pipeline_id, frame_id=2)))
         assert [two.receive_json()["frame_id"] for _ in range(2)] == [1, 2]
-        client.post(f"{URL}/{pipeline_id}/restart")
-        report(client, message(1, event(pipeline_id)), message(2, event(pipeline_id, frame_id=3)))
-        assert two.receive_json()["frame_id"] == 3
+
+
+def test_a_new_run_closes_the_websockets(client: TestClient, pipeline_id: int) -> None:
+    """Track ids start again, so events of two runs must not come over one connection."""
+    path = f"{SOCKETS}/{pipeline_id}/events"
+    with client.websocket_connect(path) as old:
+        client.post(f"{URL}/{pipeline_id}/stop")
+        report(client, message(1, event(pipeline_id, frame_id=1)))
+        assert old.receive_json()["frame_id"] == 1  # stopping alone does not close it
+        client.post(f"{URL}/{pipeline_id}/start")
+        with client.websocket_connect(path) as new:
+            late, first = event(pipeline_id, frame_id=2), event(pipeline_id, frame_id=3)
+            report(client, message(1, late), message(2, first))
+            assert new.receive_json()["frame_id"] == 3
+        with pytest.raises(WebSocketDisconnect) as closed:
+            old.receive_text()
+    assert (closed.value.code, closed.value.reason) == (4001, "new run")
+
+
+def test_deleting_a_pipeline_closes_the_websockets(client: TestClient) -> None:
+    pipeline_id = add_pipeline(client)["id"]
+    with client.websocket_connect(f"{SOCKETS}/{pipeline_id}/events") as socket:
+        assert client.delete(f"{URL}/{pipeline_id}").status_code == 204
+        with pytest.raises(WebSocketDisconnect) as closed:
+            socket.receive_text()
+    assert closed.value.code == 4404
 
 
 def test_foreign_web_pages_get_no_events(client: TestClient, pipeline_id: int) -> None:
@@ -91,7 +114,8 @@ def test_a_client_that_does_not_read_loses_only_its_own_oldest_events() -> None:
     async def run() -> None:
         live = Live()
         live.set_current(1, 1)
-        with live.listen(1) as slow, live.listen(1) as fast:
+        with live.listen(1) as one, live.listen(1) as two:
+            slow, fast = one.events, two.events
             for number in range(MAX_WAITING + 10):
                 live.add_event(1, DetectionEvent.model_validate(event(1, frame_id=number)))
                 assert json.loads(fast.get_nowait())["frame_id"] == number
@@ -99,6 +123,21 @@ def test_a_client_that_does_not_read_loses_only_its_own_oldest_events() -> None:
             assert json.loads(slow.get_nowait())["frame_id"] == 10
         live.add_event(1, DetectionEvent.model_validate(event(1)))
         assert fast.qsize() == 0
+
+    asyncio.run(run())
+
+
+def test_nothing_of_a_new_run_reaches_an_old_listener() -> None:
+    async def run() -> None:
+        live = Live()
+        live.set_current(1, 1)
+        with live.listen(1) as old:
+            await asyncio.to_thread(live.set_current, 1, 2)
+            # Even before the event loop has told the listener.
+            for run_id in (1, 2):
+                live.add_event(run_id, DetectionEvent.model_validate(event(1)))
+            assert old.events.empty()
+            assert await asyncio.wait_for(old.ended, 1) == (4001, "new run")
 
     asyncio.run(run())
 
