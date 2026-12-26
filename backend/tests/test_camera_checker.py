@@ -5,6 +5,7 @@ import contextlib
 import hashlib
 import re
 import socket
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -148,11 +149,15 @@ def test_reasons_differ(server: Server, checker: RtspCameraChecker) -> None:
         result = checker.check(server.url())
         assert result.status == CameraStatus.OFFLINE
         reasons.add(result.reason)
-    server.listener.close()
-    reasons.add(checker.check("rtsp://127.0.0.1:1/live").reason)
     reasons.add(checker.check("rtsp://does-not-exist.invalid/live").reason)
     assert None not in reasons
-    assert len(reasons) == 7
+    assert len(reasons) == 6
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows takes 2 s to refuse a connection")
+def test_nobody_listens(checker: RtspCameraChecker) -> None:
+    result = checker.check("rtsp://127.0.0.1:1/live")
+    assert "refused" in str(result.reason)
 
 
 def test_slow_drip_cannot_exceed_the_timeout(server: Server, checker: RtspCameraChecker) -> None:
