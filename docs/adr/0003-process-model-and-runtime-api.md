@@ -151,7 +151,8 @@ further file once 2 s have passed, and keeps an answer for 30 s.
 - `display_min_score` is the lowest score of the boxes that are drawn into the preview.
 - `reason` is one of `cannot connect`, `stream not found`, `wrong user name or password`,
   `no video received`, `the camera ended the stream`, `unsupported video codec`, `the camera changed its
-  video codec`, `the video cannot be decoded`, or `null`.
+  video codec`, `the video cannot be decoded`, `the video decoder stopped, start the pipeline again`, or
+  `null`.
 
 ## Reports from the runtime to the backend
 
@@ -198,6 +199,8 @@ further file once 2 s have passed, and keeps an answer for 30 s.
 | One camera is lost, or missing at start | State stays or becomes `RUNNING`; the camera is offline after 5 s; the others go on. It is retried every 2 s. |
 | All cameras are lost while running | Stays `RUNNING`, all offline, retried without end. |
 | One camera sends video that cannot be decoded, or returns with another codec | Only its decoder is replaced, every 2 s if needed. The others go on. |
+| A damaged stream makes a decoder hang | After 5 s without progress the camera gets a new decoder. The old one cannot be ended: it keeps its GPU memory until the pipeline stops. After three of them the camera stays offline until the pipeline is started again. |
+| A damaged stream crashes the video process all the same | Only that pipeline becomes `ERROR`, and `last_error` says so. It is not started again by itself. |
 | No camera at start | `ERROR`, `last_error` names each camera and its reason. |
 | Triton stops | `ERROR` naming the model. The user starts again. |
 | Triton takes a request but gives no answer for 15 s, or 25 s for the first one | The same. |

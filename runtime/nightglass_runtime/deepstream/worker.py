@@ -105,8 +105,8 @@ class Worker:
         """On the first frame of a camera: only then its codec is known."""
         return self._decoders.add(index, codec)
 
-    def remove_decoder(self, index: int) -> None:
-        self._decoders.remove(index)
+    def remove_decoder(self, index: int) -> bool:
+        return self._decoders.remove(index)
 
     # The graph
 

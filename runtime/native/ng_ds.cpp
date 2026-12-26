@@ -70,7 +70,7 @@ static void style(NvDsObjectMeta *o, float score, float font_size, float shrink,
   label.y_offset = at.y;
   label.font_params.font_name = font;
   label.font_params.font_size = static_cast<unsigned>(font_size);
-  label.font_color = NvOSD_ColorParams{0.08, 0.06, 0.06, 1.0};  // dark, to be readable on the accent
+  label.font_params.font_color = NvOSD_ColorParams{0.08, 0.06, 0.06, 1.0};  // readable on the accent
   label.set_bg_clr = 1;
   label.text_bg_clr = accent;
 }

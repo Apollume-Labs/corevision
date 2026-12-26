@@ -1,6 +1,7 @@
 import logging
 import time
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -31,6 +32,20 @@ def test_start_list_stop(client: TestClient) -> None:
     assert old.json()["details"] == {"run_id": 2}
     stopped = client.post("/v1/pipelines/1/stop", json={"run_id": 2})
     assert (stopped.status_code, stopped.json()["state"]) == (200, "STOPPED")
+
+
+def test_labels(tmp_path: Path) -> None:
+    (tmp_path / "ppe.txt").write_text("helmet\nvest\n")
+    supervisor = Supervisor(FakeEngine(labels=tmp_path), Outbox())
+    with TestClient(create_app(supervisor)) as client:
+        assert client.get("/v1/labels").json()["classes"][:2] == ["person", "bicycle"]
+        own = client.get("/v1/labels", params={"file": "ppe.txt"})
+        assert (own.status_code, own.json()) == (200, {"classes": ["helmet", "vest"]})
+        for name in ("", "../ppe.txt", "/etc/passwd", "missing.txt"):
+            answer = client.get("/v1/labels", params={"file": name})
+            assert (answer.status_code, answer.json()["code"]) == (422, "labels_not_found")
+        too_long = client.get("/v1/labels", params={"file": "x" * 256})
+        assert (too_long.status_code, too_long.json()["code"]) == (422, "invalid_request")
 
 
 def test_display(client: TestClient) -> None:

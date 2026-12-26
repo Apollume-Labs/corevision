@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import FastAPI, Path
+from fastapi import FastAPI, Path, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.requests import Request
@@ -92,6 +92,10 @@ def create_app(supervisor: Supervisor, report_url: str = "") -> FastAPI:
             "runtime_instance": supervisor.instance,
             "engine": supervisor.engine.name,
         }
+
+    @app.get("/v1/labels")
+    def labels(file: Annotated[str | None, Query(max_length=255)] = None) -> dict[str, list[str]]:
+        return {"classes": supervisor.engine.classes(file)}
 
     @app.get("/v1/pipelines")
     async def index() -> dict[str, object]:

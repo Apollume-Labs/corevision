@@ -10,6 +10,8 @@ import gi
 gi.require_version("Gst", "1.0")
 from gi.repository import Gst
 
+# A damaged stream can make the decoder library wait for ever, also when it is asked to end.
+REMOVE_WITHIN = 5.0
 _NAME = re.compile(r"(?:in|dec|fresh)(\d+)_(\d+)")
 
 
@@ -59,17 +61,28 @@ class Decoders:
         self._branches[index] = branch
         return source
 
-    def remove(self, index: int) -> None:
+    def remove(self, index: int) -> bool:
+        """False if the decoder does not end. It is left behind and keeps its GPU memory, but
+        the camera can get a new one."""
         branch = self._branches.pop(index, None)
         if branch is None:
-            return
+            return True
         # From the end, so that nothing keeps waiting for the element behind it.
-        for element in reversed(branch):
-            element.set_locked_state(True)
-            element.set_state(Gst.State.NULL)
-        branch[-1].get_static_pad("src").unlink(self._inputs[index])
         for element in branch:
-            self._pipe.remove(element)
+            element.set_locked_state(True)
+        branch[-1].set_state(Gst.State.NULL)
+        branch[-1].get_static_pad("src").unlink(self._inputs[index])
+
+        def end() -> None:
+            for element in reversed(branch):
+                element.set_state(Gst.State.NULL)
+            for element in branch:
+                self._pipe.remove(element)
+
+        thread = threading.Thread(target=end, daemon=True, name=f"end-decoder-{index}")
+        thread.start()
+        thread.join(REMOVE_WITHIN)
+        return not thread.is_alive()
 
     def camera_of(self, name: str) -> int | None:
         """The camera that the element with this name works for, None for all other elements."""

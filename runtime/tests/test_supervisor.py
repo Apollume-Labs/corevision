@@ -2,7 +2,9 @@
 
 import asyncio
 import logging
+import signal
 import socket
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -201,6 +203,24 @@ def test_a_crash_is_an_error_and_touches_no_other_pipeline(play: RunScenario) ->
         await bench.supervisor.start(start_request(2, 2))
         await bench.wait_for("RUNNING", 2)
 
+    play(scenario)
+
+
+def test_a_crash_is_explained_in_plain_words(play: RunScenario) -> None:
+    async def scenario(bench: Bench) -> None:
+        await bench.supervisor.start(start_request())
+        await bench.wait_for("RUNNING")
+        process = bench.supervisor._runs[1]._process
+        assert process is not None
+        process.send_signal(signal.SIGSEGV)
+        status = await bench.wait_for("ERROR")
+        assert "crashed" in status["last_error"]
+        assert "damaged camera stream" in status["last_error"]
+        await bench.supervisor.start(start_request(run_id=2))
+        await bench.wait_for("RUNNING")
+
+    if sys.platform == "win32":
+        pytest.skip("needs signals")
     play(scenario)
 
 

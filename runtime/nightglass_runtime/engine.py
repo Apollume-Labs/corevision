@@ -23,6 +23,9 @@ class Engine(Protocol):
     @property
     def name(self) -> str: ...
 
+    def classes(self, labels_file: str | None) -> list[str]:
+        """The class names of a labels file, or the built-in ones. Raises Refused."""
+
     def prepare(self, start: Start, folder: Path) -> list[str]:
         """Write what the worker needs into the empty `folder` and return its command line.
 

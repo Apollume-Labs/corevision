@@ -1,7 +1,9 @@
 """Checks the real chain: cameras, decoding, Triton, tracking, preview and reports. Needs a GPU.
 
     docker compose --profile gpu --profile demo up --build -d
-    docker compose exec runtime python3 smoke.py
+    docker compose exec runtime python3 smoke.py [MODEL]
+
+MODEL is a YOLOX model in Triton with the COCO classes, yolox_s if not given.
 
 It starts a second supervisor inside the container, with ports of its own, so the backend and its
 pipelines are not involved. Ports 8619 and 8620 must be free. Ends with code 0 when all is well.
@@ -154,10 +156,10 @@ def online(pipeline_id: int) -> list[bool]:
     return [c["online"] and c["fps"] > 0 for c in status(pipeline_id)["cameras"]]
 
 
-def scenario(supervisor: subprocess.Popen[bytes], log: Path) -> None:
+def scenario(supervisor: subprocess.Popen[bytes], log: Path, model: str) -> None:
     wait("the supervisor answers", healthy, 30, log.read_text)
 
-    start(901, 1, 8619, ["cam-1", "cam-2"], "yolox_s")
+    start(901, 1, 8619, ["cam-1", "cam-2"], model)
     wait_for(901, "RUNNING", 60)  # a first start loads all plugins
     wait("both cameras are online", lambda: online(901) == [True, True], 15, lambda: status(901))
     for camera_id in (1, 2):
@@ -174,8 +176,19 @@ def scenario(supervisor: subprocess.Popen[bytes], log: Path) -> None:
     ]
     check(all(inside), "all boxes are inside the camera's frame", inside.count(False))
     check(preview_works(8619), "the preview can be read over RTSP")
+    code, answer = call("/v1/pipelines/901/display", {"run_id": 1, "min_score": 0.9})
+    check(
+        (code, answer["display_min_score"]) == (200, 0.9), "the drawn boxes can be limited", answer
+    )
+    messages.clear()
+    wait(
+        "events still have boxes below that score",
+        lambda: any(b["score"] < 0.9 for b in boxes(901, 1)),
+        15,
+        lambda: status(901),
+    )
 
-    start(902, 1, 8620, ["cam-3", "missing"], "yolox_s")
+    start(902, 1, 8620, ["cam-3", "missing"], model)
     wait_for(902, "RUNNING", 60)
     wait(
         "a missing camera is offline with a reason",
@@ -193,7 +206,7 @@ def scenario(supervisor: subprocess.Popen[bytes], log: Path) -> None:
     error = status(902)["last_error"]
     check("not_a_model" in error, "an unknown model is named in the error", error)
 
-    start(901, 2, 8619, ["cam-1"], "yolox_s")
+    start(901, 2, 8619, ["cam-1"], model)
     check(status(901)["run_id"] == 2, "a newer run replaces the active one on the same port")
     wait_for(901, "RUNNING", 40)
     began = time.monotonic()
@@ -202,7 +215,7 @@ def scenario(supervisor: subprocess.Popen[bytes], log: Path) -> None:
     check(time.monotonic() - began < 15, "within 15 s")
     check(workers() == [], "no worker is left", workers())
 
-    start(901, 3, 8619, ["cam-1"], "yolox_s")
+    start(901, 3, 8619, ["cam-1"], model)
     wait_for(901, "RUNNING", 40)
     supervisor.kill()
     wait("workers end when the supervisor is gone", lambda: workers() == [], 10, workers)
@@ -230,7 +243,7 @@ def main() -> None:
                 command, env=environment, stdout=output, stderr=subprocess.STDOUT
             )
         try:
-            scenario(supervisor, log)
+            scenario(supervisor, log, sys.argv[1] if len(sys.argv) > 1 else "yolox_s")
         except SystemExit:
             print(log.read_text()[-5000:].replace(PASSWORD, "***"))
             raise

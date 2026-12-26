@@ -3,6 +3,7 @@
 The decoder here runs on the CPU, and a funnel stands in for the batcher.
 """
 
+import threading
 from collections import Counter
 from collections.abc import Iterator
 from typing import Any
@@ -11,6 +12,7 @@ import pytest
 
 from tests.gst import Gst, until
 
+from nightglass_runtime.deepstream import decoders  # isort: skip
 from nightglass_runtime.deepstream.decoders import Decoders  # isort: skip
 
 
@@ -25,6 +27,7 @@ class Graph:
         self.pipe.add(sink)
         self.mux.link(sink)
         self.fail_after = -1
+        self.hang: threading.Event | None = None
         self.pictures: Counter[int] = Counter()
         self.decoders = Decoders(self.pipe, self.mux, self.make_decoder)
         self.pipe.set_state(Gst.State.PLAYING)
@@ -35,7 +38,11 @@ class Graph:
         index = self.decoders.camera_of(name)
         assert index is not None
 
+        hang = self.hang
+
         def count(*_args: Any) -> Any:
+            if hang:
+                hang.wait()
             self.pictures[index] += 1
             return Gst.PadProbeReturn.OK
 
@@ -85,6 +92,26 @@ def test_one_failing_decoder_is_replaced_and_the_others_go_on(graph: Graph) -> N
     push(good)
     assert until(lambda: graph.pictures[0] == 5 and graph.pictures[1] == 5)
     assert graph.errors() == []
+
+
+def test_a_decoder_that_never_ends_is_left_behind(
+    graph: Graph, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(decoders, "REMOVE_WITHIN", 0.5, raising=False)
+    good = graph.decoders.add(1, "h264")
+    graph.hang = hang = threading.Event()
+    push(graph.decoders.add(0, "h264"))
+    threading.Timer(8, hang.set).start()  # so that a failing test ends
+    assert graph.decoders.remove(0) is False
+    assert not hang.is_set()
+    graph.hang = None
+    push(graph.decoders.add(0, "h264"))
+    push(good)
+    assert until(lambda: graph.pictures[0] == 5 and graph.pictures[1] == 5)
+    assert graph.decoders.remove(0) is True
+    hang.set()
+    # The old one tidies up after itself when it does end.
+    assert until(lambda: graph.pipe.numchildren == 5)
 
 
 def test_many_replacements_leave_nothing_behind(graph: Graph) -> None:

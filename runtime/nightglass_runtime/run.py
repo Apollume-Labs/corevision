@@ -164,6 +164,11 @@ class Run:
         try:
             code = await self._work(command, request)
             error = f"The video process ended unexpectedly (code {code})."
+            if code < 0:
+                error = (
+                    f"The video process crashed (signal {-code}). A damaged camera stream can "
+                    "cause this. Start the pipeline again."
+                )
         except Exception as e:
             self._log.exception("The video process could not be run")
             error = f"The video process could not run ({type(e).__name__})."

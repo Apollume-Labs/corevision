@@ -42,8 +42,11 @@ class DeepStreamEngine:
     labels: Path
     name: str = "deepstream"
 
+    def classes(self, labels_file: str | None) -> list[str]:
+        return read_labels(labels_file, self.labels)
+
     def prepare(self, start: Start, folder: Path) -> list[str]:
-        labels = read_labels(start.model.labels_file, self.labels)
+        labels = self.classes(start.model.labels_file)
         labels_path = folder / "labels.txt"
         labels_path.write_text("\n".join(labels) + "\n", encoding="utf-8", newline="\n")
         config = folder / "nvinferserver.pbtxt"

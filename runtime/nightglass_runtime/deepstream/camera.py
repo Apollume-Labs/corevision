@@ -10,19 +10,26 @@ import gi
 gi.require_version("Gst", "1.0")
 from gi.repository import Gst
 
+from nightglass_runtime.deepstream.bitstream import has_parameter_sets, parameter_sets
 from nightglass_runtime.deepstream.stats import MIN_STEP, OFFLINE_AFTER, CameraStats
 
 RETRY_EVERY = 2.0
 # Compressed frames waiting for the decoder. Above it, skip to a later key frame, so that the
 # picture stays current.
 MAX_WAITING = 12
+RESUME_BELOW = 3
+# A decoder that takes no frame for so long will never go on: nothing behind it can hold it up.
+STUCK_AFTER = 5.0
+# Decoders that did not end. More of them would fill the GPU memory, which all cameras share.
+MAX_LEFT_BEHIND = 3
 UNDECODABLE = "the video cannot be decoded"
 
 
 class Graph(Protocol):
     def add_decoder(self, index: int, codec: str) -> Any: ...
 
-    def remove_decoder(self, index: int) -> None: ...
+    def remove_decoder(self, index: int) -> bool:
+        """False if it did not end and still holds its GPU memory."""
 
     def running_time(self) -> int: ...
 
@@ -39,11 +46,15 @@ class CameraReader:
         self._reason: str | None = None
         self._problem: str | None = None  # ends the current session
         self._new_decoder = False
+        self._left_behind = 0
         self._codec: str | None = None
         self._appsrc: Any = None
+        self._first_packet = 0.0  # of the current session
         self._last_packet = 0.0
+        self._parameter_sets = b""
         self._offset: int | None = None  # from the camera's time to the graph's
         self._sent = 0  # timestamp of the last frame handed over
+        self._full: tuple[int, float] | None = None  # frames waiting, and since when unchanged
         self._skipping = True
         self._seen_key_frame = False
 
@@ -53,8 +64,9 @@ class CameraReader:
     @property
     def reason(self) -> str | None:
         """Why the camera is offline, safe to show. Only useful while it is."""
-        receiving = time.monotonic() - self._last_packet < 1
-        if receiving and self._appsrc is not None and not self._problem:
+        now = time.monotonic()
+        receiving = 0 < self._first_packet < now - OFFLINE_AFTER and now - self._last_packet < 1
+        if receiving and not self._problem:
             return UNDECODABLE  # video arrives, but no picture comes out
         return self._reason
 
@@ -64,7 +76,7 @@ class CameraReader:
         self._problem = UNDECODABLE
 
     def _run(self) -> None:
-        while True:
+        while self._left_behind < MAX_LEFT_BEHIND:
             try:
                 self._session()
                 if self._new_decoder:
@@ -73,11 +85,13 @@ class CameraReader:
                 self._reason = "cannot connect"
                 sys.stderr.write(f"camera {self._index}: {type(e).__name__}: {e}\n")
             time.sleep(RETRY_EVERY)
+        self._reason = "the video decoder stopped, start the pipeline again"
 
     def _replace_decoder(self) -> None:
         if self._appsrc is not None:
             self._appsrc = None
-            self._graph.remove_decoder(self._index)
+            if not self._graph.remove_decoder(self._index):
+                self._left_behind += 1
         self._codec = None
         self._new_decoder = False
 
@@ -91,8 +105,8 @@ class CameraReader:
         # Do not pass `pipe` along: it would hold itself through its own child, and never be freed.
         source.connect("pad-added", self._on_pad)
         pipe.add(source)
-        self._offset, self._skipping, self._problem = None, True, None
-        self._last_packet = time.monotonic()
+        self._offset, self._skipping, self._problem, self._full = None, True, None, None
+        self._first_packet, self._last_packet = 0.0, time.monotonic()
         pipe.set_state(Gst.State.PLAYING)
         bus = pipe.get_bus()
         reason = "no video received"
@@ -131,9 +145,10 @@ class CameraReader:
             self._problem = "the camera changed its video codec"
             return
         self._codec = codec
+        self._parameter_sets = parameter_sets(codec, caps.get_string)
+        # Without h264parse: a damaged stream can crash it, and with it all cameras.
         chain = Gst.parse_bin_from_description(
-            f"rtp{codec}depay ! {codec}parse config-interval=-1 "
-            f"! video/x-{codec},stream-format=byte-stream,alignment=au "
+            f"rtp{codec}depay ! video/x-{codec},stream-format=byte-stream,alignment=au "
             "! appsink name=out emit-signals=true sync=false max-buffers=100",
             True,
         )
@@ -142,18 +157,32 @@ class CameraReader:
         chain.sync_state_with_parent()
         pad.link(chain.get_static_pad("sink"))
 
+    def _is_stuck(self, waiting: int) -> bool:
+        """While frames are skipped, nothing is added, so the number must go down."""
+        if waiting < RESUME_BELOW or not self._skipping:
+            self._full = None
+        elif self._full is None or self._full[0] != waiting:
+            self._full = waiting, time.monotonic()
+        return self._full is not None and time.monotonic() - self._full[1] > STUCK_AFTER
+
     def _on_sample(self, sink: Any, codec: str) -> Any:
         sample = sink.emit("pull-sample")
         if sample is None or self._problem:
             return Gst.FlowReturn.EOS
         buffer = sample.get_buffer()
         self._last_packet = time.monotonic()
+        self._first_packet = self._first_packet or self._last_packet
+        key_frame = not buffer.has_flags(Gst.BufferFlags.DELTA_UNIT)
         if self._appsrc is None:
             self._appsrc = self._graph.add_decoder(self._index, codec)
         waiting = self._appsrc.get_property("current-level-buffers")
+        if self._is_stuck(waiting):
+            sys.stderr.write(f"camera {self._index}: the decoder hangs, making a new one\n")
+            self.decoder_failed()
+            return Gst.FlowReturn.EOS
         if waiting > MAX_WAITING:
             self._skipping = True
-        elif not buffer.has_flags(Gst.BufferFlags.DELTA_UNIT) and waiting < 3:
+        elif key_frame and waiting < RESUME_BELOW:
             self._skipping = False
         if self._skipping:
             if self._seen_key_frame:  # before the first one nothing could be shown anyway
@@ -168,6 +197,10 @@ class CameraReader:
         self._stats.sent(self._sent)
         # A plain copy() is read-only with the Python bindings of GStreamer 1.28.
         out = buffer.copy_deep()
+        if key_frame and self._parameter_sets:
+            data = buffer.extract_dup(0, buffer.get_size())
+            if not has_parameter_sets(codec, data):
+                out = Gst.Buffer.new_wrapped(self._parameter_sets + data)
         out.pts, out.dts = self._sent, Gst.CLOCK_TIME_NONE
         self._appsrc.set_property("caps", sample.get_caps())
         self._appsrc.emit("push-buffer", out)

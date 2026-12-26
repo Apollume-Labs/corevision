@@ -1,6 +1,7 @@
 """The camera reader against real GStreamer and a real RTSP server."""
 
 import socket
+import threading
 import time
 from collections.abc import Iterator
 from typing import Any
@@ -32,6 +33,8 @@ class FakeGraph:
         self.removed: list[int] = []
         self.frames: list[int] = []
         self.pipes: list[Any] = []
+        self.stuck = False
+        self.gone = True
 
     def running_time(self) -> int:
         return time.monotonic_ns()
@@ -40,17 +43,21 @@ class FakeGraph:
         self.codecs.append(codec)
         pipe = Gst.parse_launch("appsrc name=in is-live=true format=time ! appsink name=out")
         sink = pipe.get_by_name("out")
-        sink.set_property("emit-signals", True)
         sink.set_property("sync", False)
-        sink.connect("new-sample", self._on_sample)
+        if self.stuck:  # nobody takes the frames, and there is no error
+            sink.set_property("max-buffers", 1)
+        else:
+            sink.set_property("emit-signals", True)
+            sink.connect("new-sample", self._on_sample)
         pipe.set_state(Gst.State.PLAYING)
         self.pipes.append(pipe)
         return pipe.get_by_name("in")
 
-    def remove_decoder(self, index: int) -> None:
+    def remove_decoder(self, index: int) -> bool:
         self.removed.append(index)
         if self.pipes:
             self.pipes[-1].set_state(Gst.State.NULL)
+        return self.gone
 
     def _on_sample(self, sink: Any) -> Any:
         self.frames.append(sink.emit("pull-sample").get_buffer().pts)
@@ -144,6 +151,55 @@ def test_a_failed_decoder_is_replaced(
     before = len(graph.frames)
     assert until(lambda: len(graph.frames) > before + 5)
     assert one._reason == "the video cannot be decoded"
+
+
+def test_a_decoder_that_hangs_without_an_error_is_replaced(
+    server: Server, graph: FakeGraph, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(camera, "RETRY_EVERY", 0.1)
+    monkeypatch.setattr(camera, "STUCK_AFTER", 1.0, raising=False)
+    server.serve("stuck", H264)
+    graph.stuck = True
+    one = reader(graph, server.url("stuck"))
+    one.start()
+    assert until(lambda: graph.codecs == ["h264"])
+    graph.stuck = False
+    assert until(lambda: graph.codecs == ["h264", "h264"])
+    assert graph.removed == [0]
+    assert until(lambda: len(graph.frames) > 5)
+    assert one._reason == "the video cannot be decoded"
+
+
+def test_a_hang_is_found_when_the_session_ends_before_the_queue_is_full(
+    server: Server, graph: FakeGraph, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(camera, "RETRY_EVERY", 0.1)
+    monkeypatch.setattr(camera, "STUCK_AFTER", 1.0)
+    server.serve("halffull", H264)
+    graph.stuck = True
+    one = reader(graph, server.url("halffull"))
+    one.start()
+    assert until(lambda: one._appsrc and one._appsrc.get_property("current-level-buffers") >= 5)
+    one._problem = "the camera ended the stream"
+    graph.stuck = False
+    assert until(lambda: graph.codecs == ["h264", "h264"])
+    assert until(lambda: len(graph.frames) > 5)
+
+
+def test_a_camera_that_keeps_breaking_decoders_is_given_up(
+    server: Server, graph: FakeGraph, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(camera, "RETRY_EVERY", 0.1)
+    monkeypatch.setattr(camera, "STUCK_AFTER", 0.5)
+    server.serve("breaking", H264)
+    graph.stuck, graph.gone = True, False
+    one = reader(graph, server.url("breaking"))
+    thread = threading.Thread(target=one._run, daemon=True)
+    thread.start()
+    thread.join(20)
+    assert not thread.is_alive()
+    assert graph.removed == [0] * camera.MAX_LEFT_BEHIND
+    assert one.reason == "the video decoder stopped, start the pipeline again"
 
 
 def test_a_missing_stream(server: Server, graph: FakeGraph) -> None:

@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from nightglass_runtime.contract import Start
+from nightglass_runtime.labels import read_labels
 from nightglass_runtime.reports import Outbox
 from nightglass_runtime.run import Limits
 from nightglass_runtime.supervisor import Supervisor
@@ -54,6 +55,11 @@ class FakeEngine:
     behaviour: str = "normal"
     name: str = "fake"
     folders: list[Path] = field(default_factory=list)
+
+    labels: Path = Path("missing")
+
+    def classes(self, labels_file: str | None) -> list[str]:
+        return read_labels(labels_file, self.labels)
 
     def prepare(self, start: Start, folder: Path) -> list[str]:
         self.folders.append(folder)
