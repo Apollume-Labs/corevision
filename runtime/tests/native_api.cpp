@@ -1,5 +1,6 @@
 // Makes the headers in native/ callable from test_native.py.
 #include <cstring>
+#include <vector>
 
 #include "../native/overlay.h"
 #include "../native/yolox.h"
@@ -22,9 +23,29 @@ extern "C" float test_font_size(float height, int columns) { return ng::font_siz
 
 extern "C" void test_label(const char *name, float score, float left, float top, float font_size,
                            float shrink, float width, float height, char *text, unsigned *at) {
-  const auto label = ng::label_text(name, score, font_size, width / shrink);
-  std::strcpy(text, label.c_str());
-  const auto point = ng::place_label(label, left, top, font_size, shrink, width, height);
-  at[0] = point.x;
-  at[1] = point.y;
+  const auto label = ng::lay_out({{name, score, left, top, 10, 10}}, font_size, shrink, width, height)[0];
+  std::strcpy(text, label.text.c_str());
+  at[0] = label.at.x;
+  at[1] = label.at.y;
+}
+
+// `boxes` holds score, left, top, width and height of each. Gives the place and the size of each label,
+// in pixels of the tile, and a width of 0 where a box gets none. `places` are those of the picture before,
+// 0 for none, and become those of this one.
+extern "C" void test_layout(const char *const *names, const float *boxes, int count, int *places,
+                            float font_size, float shrink, float width, float height, float *out) {
+  std::vector<ng::Object> all;
+  for (int i = 0; i < count; i++) {
+    const float *b = boxes + 5 * i;
+    all.push_back({names[i], b[0], b[1], b[2], b[3], b[4], static_cast<ng::Place>(places[i])});
+  }
+  for (const auto &label : ng::lay_out(all, font_size, shrink, width, height)) {
+    const bool shown = !label.text.empty();
+    const float values[] = {label.at.x / shrink, label.at.y / shrink,
+                            shown ? ng::text_width(label.text, font_size) : 0,
+                            shown ? ng::text_height(font_size) : 0};
+    std::memcpy(out, values, sizeof values);
+    out += 4;
+    *places++ = static_cast<int>(label.place);
+  }
 }

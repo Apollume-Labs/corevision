@@ -3,6 +3,7 @@
 import ctypes
 import importlib.util
 import math
+import random
 import shutil
 import subprocess
 import sys
@@ -159,9 +160,9 @@ def test_labels_stay_inside_their_tile(
 @pytest.mark.parametrize(
     ("height", "sizes"),
     [
-        (720, {1: 14, 2: 11, 3: 10, 4: 9, 5: 8, 8: 8}),
+        (720, {1: 14, 2: 11, 3: 10, 8: 10}),
         (1080, {1: 22, 2: 17, 3: 15, 8: 11}),
-        (270, {1: 8, 3: 8}),  # smaller letters cannot be read
+        (270, {1: 10, 3: 10}),  # nvdsosd draws no smaller letters
     ],
 )
 def test_letters_are_smaller_in_a_grid(
@@ -173,15 +174,30 @@ def test_letters_are_smaller_in_a_grid(
     assert found == sizes
 
 
-@pytest.mark.parametrize("columns", [2, 3, 4])
-def test_labels_at_the_size_for_a_grid(library: ctypes.CDLL, columns: int) -> None:
-    library.test_font_size.restype = ctypes.c_float
-    size = library.test_font_size(ctypes.c_float(720), columns)
-    text, x, y = label(library, "handbag", 1275, 718, columns, 0.86, font_size=size)
-    assert text == "Handbag 86%"
-    # As wide and as high as 14 points, measured, in proportion.
-    assert x / columns + 144 * size / 14 <= 1280 / columns
-    assert y / columns + 28 * size / 14 <= 720 / columns
+NAMES = ("Person 94%", "Bicycle 87%", "Handbag 51%", "Traffic light 87%")
+# What nvdsosd draws at these letter sizes, measured from the place of a label: how far
+# down it goes, and how far to the right with each of the names. 8 and 9 points give the same as 10.
+MEASURED = [
+    (10, 21, (86, 89, 100, 118)),
+    (11, 22, (96, 99, 112, 130)),
+    (14, 29, (124, 127, 146, 168)),
+    (15, 30, (132, 137, 156, 180)),
+    (17, 36, (150, 151, 174, 200)),
+    (22, 45, (196, 199, 230, 264)),
+]
+
+
+@pytest.mark.parametrize(("size", "down", "right"), MEASURED)
+def test_a_label_has_the_room_that_is_drawn(
+    library: ctypes.CDLL, size: int, down: int, right: tuple[int, ...]
+) -> None:
+    for text, drawn in zip(NAMES, right, strict=True):
+        name, _, percent = text.rpartition(" ")
+        # In the lower right corner the place of a label shows how much room it was given.
+        found, x, y = label(library, name, 1279, 719, score=int(percent[:-1]) / 100, font_size=size)
+        assert found == text
+        assert 0 <= 1280 - x - drawn <= 4, text
+        assert 0 <= 720 - y - down <= 4, text
 
 
 def test_a_label_that_is_wider_than_its_tile_is_cut(library: ctypes.CDLL) -> None:
@@ -195,3 +211,116 @@ def test_a_label_that_is_wider_than_its_tile_is_cut(library: ctypes.CDLL) -> Non
     # At least the score is left, and nothing at all when even that has no room.
     assert label(library, "bus", 0, 300, shrink=16)[0] == "94%"
     assert label(library, "bus", 0, 300, shrink=40)[0] == ""
+
+
+Label = tuple[float, float, float, float]  # x, y, width, height in the tile
+
+
+def lay_out(
+    library: ctypes.CDLL,
+    boxes: list[tuple[float, float, float, float, float]],
+    side: int = 1,
+    height: int = 720,
+    name: str = "person",
+    places: list[int] | None = None,
+) -> list[Label | None]:
+    """`boxes` are score, left, top, width and height, in pixels of the tile. `places` are where the
+    labels of the picture before were, and change to the new ones."""
+    kept = (ctypes.c_int * len(boxes))(*(places or []))
+    library.test_font_size.restype = ctypes.c_float
+    size = library.test_font_size(ctypes.c_float(height), side)
+    values = [v if i == 0 else v * side for box in boxes for i, v in enumerate(box)]
+    out = (ctypes.c_float * (4 * len(boxes)))()
+    library.test_layout(
+        (ctypes.c_char_p * len(boxes))(*[name.encode()] * len(boxes)),
+        (ctypes.c_float * len(values))(*values),
+        len(boxes),
+        kept,
+        *(ctypes.c_float(v) for v in (size, side, height * 16 / 9, height)),
+        out,
+    )
+    if places is not None:
+        places[:] = kept
+    labels = [(out[i], out[i + 1], out[i + 2], out[i + 3]) for i in range(0, len(out), 4)]
+    return [label if label[2] else None for label in labels]
+
+
+def overlap(a: Label, b: Label) -> bool:
+    def common(i: int) -> float:
+        return min(a[i] + a[i + 2], b[i] + b[i + 2]) - max(a[i], b[i])
+
+    return common(0) > 0.01 and common(1) > 0.01
+
+
+@pytest.mark.parametrize(("height", "side"), [(720, 1), (720, 2), (1080, 3), (270, 3), (720, 8)])
+def test_no_label_covers_another_one(library: ctypes.CDLL, height: int, side: int) -> None:
+    tile_width, tile_height = height * 16 / 9 / side, height / side
+    chance = random.Random(1)
+    for count in (1, 2, 5, 20, 100) * 10:
+        boxes = []
+        for _ in range(count):
+            left, top = chance.uniform(0, tile_width - 2), chance.uniform(0, tile_height - 2)
+            width, tall = chance.uniform(1, tile_width - left), chance.uniform(1, tile_height - top)
+            if chance.random() < 0.7:  # most objects are small
+                width, tall = min(width, tile_width / 12), min(tall, tile_height / 8)
+            boxes.append((chance.uniform(0.2, 1), left, top, width, tall))
+        places = [chance.randrange(4) for _ in boxes]  # wherever they were before
+        labels = lay_out(library, boxes, side, height, places=places)
+        assert labels[max(range(count), key=lambda i: boxes[i][0])]
+        shown = [label for label in labels if label]
+        for i, (x, y, width, tall) in enumerate(shown):
+            assert x >= 0
+            assert y >= 0
+            assert x + width <= tile_width + 0.01
+            assert y + tall <= tile_height + 0.01
+            assert not any(overlap(shown[i], other) for other in shown[:i])
+
+
+def test_the_places_of_a_label(library: ctypes.CDLL) -> None:
+    def place(*boxes: tuple[float, float, float, float, float]) -> Label | None:
+        return lay_out(library, [*boxes])[-1]
+
+    first = (0.9, 100.0, 300.0, 200.0, 200.0)
+    above = place(first)
+    assert above
+    assert above[0] == 100
+    assert above[1] + above[3] <= 300
+    inside = place(first, (0.8, 110.0, 300.0, 200.0, 200.0))
+    assert inside
+    assert inside[:2] == (110, 300)
+    below = place(first, (0.8, 110.0, 300.0, 200.0, 200.0), (0.7, 120.0, 300.0, 200.0, 200.0))
+    assert below
+    assert below[:2] == (120, 500)
+    four = [(0.9 - i / 10, 100.0 + 10 * i, 300.0, 200.0, 200.0) for i in range(4)]
+    assert place(*four) is None
+    # A label would hide a small object, so it goes below.
+    small = place((0.9, 100.0, 300.0, 20.0, 30.0), (0.8, 110.0, 300.0, 20.0, 30.0))
+    assert small
+    assert small[:2] == (110, 330)
+    # No room above: into the box, however small it is.
+    assert place((0.9, 100.0, 5.0, 20.0, 30.0)) == (100, 5, above[2], above[3])
+
+
+def test_the_order_of_the_boxes_does_not_matter(library: ctypes.CDLL) -> None:
+    boxes = [(0.9 - i / 10, 100.0 + 10 * i, 300.0, 200.0, 200.0) for i in range(4)]
+    assert lay_out(library, boxes[::-1]) == lay_out(library, boxes)[::-1]
+
+
+def test_labels_do_not_jump_when_scores_change_a_little(library: ctypes.CDLL) -> None:
+    def scene(*scores: float) -> list[tuple[float, float, float, float, float]]:
+        return [(s, 100.0 + 10 * i, 300.0, 20.0, 30.0) for i, s in enumerate(scores)]
+
+    above, below, none = 1, 3, 0
+    places = [0, 0, 0]
+    lay_out(library, scene(0.80, 0.79, 0.78), places=places)
+    assert places == [above, below, none]
+    for scores in ((0.79, 0.80, 0.78), (0.78, 0.79, 0.80), (0.80, 0.70, 0.79)):
+        kept = list(places)
+        lay_out(library, scene(*scores), places=kept)
+        if max(scores) == scores[2]:
+            assert kept[2] != none  # the highest score always has its label
+        else:
+            assert kept == places
+    # One that is clearly higher gets the place.
+    lay_out(library, scene(0.80, 0.60, 0.75), places=places)
+    assert places == [above, none, below]

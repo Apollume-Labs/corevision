@@ -45,6 +45,8 @@ strict content security policy (`backend/app/api/dashboard.py`).
 - The boxes are part of the video. The slider asks the API to draw fewer of them, which changes the
   picture for everyone who watches. It filters "Just seen" in the page, and not the events page. It cannot
   go below the threshold of the pipeline, because nothing below it is reported.
+- No label covers another one, so in a crowded picture some boxes have no name. The object with the highest
+  score always has its label. An object without one still counts and is in the events.
 - "Just seen" and the events page show objects, not events: one line per tracked object. Without
   tracking, one line per class and camera until it has been gone for 2 s. They start when the page is
   opened, and keep 200 lines for each pipeline.

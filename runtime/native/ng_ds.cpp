@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -53,28 +54,20 @@ static void quote(std::string &s, const char *v) {
   s += '"';
 }
 
-static float score_of(const NvDsObjectMeta *o) {
-  return std::clamp<float>(o->confidence >= 0 ? o->confidence : o->tracker_confidence, 0.f, 1.f);
-}
-
-static void style(NvDsObjectMeta *o, float score, float font_size, float shrink, float width,
-                  float height) {
+static void style(NvDsObjectMeta *o, const ng::Label &placed, float font_size) {
   static char font[] = "Sans";
   const NvOSD_ColorParams accent{0xff / 255.0, 0x84 / 255.0, 0x69 / 255.0, 1.0};
-  const std::string text = ng::label_text(o->obj_label, score, font_size, width / shrink);
-  const auto at = ng::place_label(text, o->rect_params.left, o->rect_params.top, font_size, shrink,
-                                  width, height);
   o->rect_params.border_color = accent;
   o->rect_params.border_width = 2;
   auto &label = o->text_params;
   g_free(label.display_text);
-  label.display_text = g_strdup(text.c_str());
-  label.x_offset = at.x;
-  label.y_offset = at.y;
+  label.display_text = placed.text.empty() ? nullptr : g_strdup(placed.text.c_str());
+  label.x_offset = placed.at.x;
+  label.y_offset = placed.at.y;
   label.font_params.font_name = font;
   label.font_params.font_size = static_cast<unsigned>(font_size);
   label.font_params.font_color = NvOSD_ColorParams{0.08, 0.06, 0.06, 1.0};  // readable on the accent
-  label.set_bg_clr = !text.empty();
+  label.set_bg_clr = !placed.text.empty();
   label.text_bg_clr = accent;
 }
 
@@ -96,6 +89,8 @@ extern "C" const char *ng_batch(GstBuffer *buf, float out_w, float out_h, float 
   if (!batch) return nullptr;
   const float font_size = ng::font_size(out_h, columns);
   static thread_local std::string s;
+  // By camera and track: where the labels of the last picture are. A pipeline has a thread of its own here.
+  static thread_local std::map<unsigned, std::map<guint64, ng::Place>> places;
   s = "[";
   char t[256];
   for (NvDsMetaList *l = batch->frame_meta_list; l; l = l->next) {
@@ -113,10 +108,13 @@ extern "C" const char *ng_batch(GstBuffer *buf, float out_w, float out_h, float 
              f->bInferDone ? "true" : "false", sw, sh);
     s += t;
     bool first = true;
-    std::vector<NvDsObjectMeta *> hidden;
+    std::vector<NvDsObjectMeta *> shown, hidden;
+    std::vector<ng::Object> objects;
+    auto &last = places[f->pad_index];
     for (NvDsMetaList *m = f->obj_meta_list; m; m = m->next) {
       auto *o = static_cast<NvDsObjectMeta *>(m->data);
-      const float score = score_of(o);
+      const float score =
+          std::clamp<float>(o->confidence >= 0 ? o->confidence : o->tracker_confidence, 0.f, 1.f);
       const auto &b = o->rect_params;
       const float x1 = std::clamp((b.left - ox) / scale, 0.f, sw);
       const float y1 = std::clamp((b.top - oy) / scale, 0.f, sh);
@@ -133,20 +131,23 @@ extern "C" const char *ng_batch(GstBuffer *buf, float out_w, float out_h, float 
       else
         snprintf(t, sizeof t, ",\"track_id\":null}");
       s += t;
-      if (ng::drawn(score, min_score))
-        style(o, score, font_size, columns, out_w, out_h);
-      else
+      if (ng::drawn(score, min_score)) {
+        shown.push_back(o);
+        const auto known = last.find(o->object_id);
+        objects.push_back({o->obj_label, score, b.left, b.top, b.width, b.height,
+                           known == last.end() ? ng::Place::none : known->second});
+      } else {
         hidden.push_back(o);
+      }
     }
     s += "]}";
     for (auto *o : hidden) nvds_remove_obj_meta_from_frame(f, o);
-    // Where labels overlap, the highest score shall be on top. nvdsosd draws the last one of a list
-    // first, because the tiler copies the list and that turns it round.
-    f->obj_meta_list = g_list_sort(f->obj_meta_list, [](gconstpointer a, gconstpointer b) {
-      const float x = score_of(static_cast<const NvDsObjectMeta *>(a));
-      const float y = score_of(static_cast<const NvDsObjectMeta *>(b));
-      return x > y ? -1 : x < y ? 1 : 0;
-    });
+    const auto labels = ng::lay_out(objects, font_size, columns, out_w, out_h);
+    last.clear();
+    for (size_t i = 0; i < shown.size(); i++) {
+      style(shown[i], labels[i], font_size);
+      if (shown[i]->object_id != UNTRACKED_OBJECT_ID) last[shown[i]->object_id] = labels[i].place;
+    }
   }
   s += ']';
   return s.c_str();
