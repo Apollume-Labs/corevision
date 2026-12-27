@@ -4,6 +4,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+**Before you upgrade, read [Upgrading](docs/UPGRADING.md).** Everything now needs a login, other programs need an API token,
+and RTSP is not published any more.
+
 ### Added
 
 - A login with one account, sessions and API tokens, see [ADR 0006](docs/adr/0006-login.md). The first page
@@ -34,7 +37,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Everything except `/health`, `/health/live` and the login needs a login or a token, also `/metrics`.
   `/health/ready` shows the version, `/health` no longer does.
 - Browsers get previews from the backend at `/preview/{pipeline_id}/`. Ports 8888, 8889 and 8601 to 8620 are not
-  published any more; `compose.rtsp.yml` publishes the last ones. `PREVIEW_WEBRTC_URL`, `PREVIEW_HLS_URL` and
+  published any more; `compose.rtsp.yml` publishes the last ones, which are RTSP without a login. `PREVIEW_WEBRTC_URL`, `PREVIEW_HLS_URL` and
   `PREVIEW_ORIGINS` are gone.
 - Starting a pipeline no longer pretends: when the video runtime cannot be reached it fails with
   `runtime_unavailable` and the pipeline is in `ERROR`. Pipelines recorded as running by earlier
