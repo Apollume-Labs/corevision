@@ -1,6 +1,7 @@
 # Nightglass v1 roadmap
 
-Ordered backlog for v1. An item marked **planned** does not work yet. An item marked **done** was
+Ordered backlog for v1. An item marked **planned** is not finished, or has
+not been seen working on the full stack. An item marked **done** was
 run and seen working, by its tests or on the real Compose stack.
 "§" refers to [SPEC.md](SPEC.md), "Arch §" to [ARCHITECTURE.md](ARCHITECTURE.md).
 API paths are relative to `/api/v1` unless noted. "Active" means a pipeline in
@@ -20,7 +21,7 @@ API paths are relative to `/api/v1` unless noted. "Active" means a pipeline in
 | D8 | `ts` is in whole seconds, too coarse for video; Arch §7 omits `frame_id` | `ts` is Unix seconds with a fractional part. `frame_id` is required. |
 | D9 | The coordinate space of `xyxy` is not defined | Pixels of that camera's source frame. Events also carry `frame_width` and `frame_height`. |
 | D10 | One preview per pipeline (§6.1), but 1..N cameras | One stream at `/live`, cameras tiled in a grid in `camera_ids` order. |
-| D11 | Browsers cannot play RTSP, and §11 M3 only shows its URL | Keep RTSP out and add a preview a browser can play without a plugin. |
+| D11 | Browsers cannot play RTSP, and the first plan only showed its URL | Keep RTSP out and add a preview a browser can play without a plugin. |
 | D12 | Port rules are missing for `output_rtsp_port` | One port belongs to one pipeline, active or not. Auto-assign takes the lowest free port in a configurable range. |
 | D13 | Metrics are "approx", with no window or idle behaviour | FPS and latency average the last 10 s; `frames_dropped` counts since start. When not running: live values are `null`, `last_error` is kept. |
 | D14 | Runtime "per pipeline or reused" (§10) | Isolation is required: one pipeline crashing must not stop another. |
@@ -131,7 +132,7 @@ API paths are relative to `/api/v1` unless noted. "Active" means a pipeline in
 
 ## C. Dark dashboard
 
-- **C1. App shell and health** (planned; §11 M3). One page shows whether everything works.
+- **C1. App shell and health** (planned). One page shows whether everything works.
   - One Compose command serves it on 127.0.0.1, on a port other than 3000, 3001 and 9090.
   - API, database and Triton health are shown; stopping Triton changes its state within 15 s.
   - If the backend is down, the page says so and recovers without a reload.
@@ -140,7 +141,7 @@ API paths are relative to `/api/v1` unless noted. "Active" means a pipeline in
   - Add, edit, search, enable, disable and delete cameras; register and delete models; see each status.
   - API errors appear next to the field or action, in plain words.
   - Passwords are never shown, including in the page source and network responses.
-- **C3. Pipelines** (planned; §5.3, §11 M3). Users control runs and understand failures.
+- **C3. Pipelines** (planned; §5.3). Users control runs and understand failures.
   - Create, start, stop, restart and delete; the state updates within 3 s without a reload.
   - Actions that are not allowed in the current state are disabled; deletes ask for confirmation.
   - `ERROR` shows `last_error` and a retry button; the RTSP URL can be copied.

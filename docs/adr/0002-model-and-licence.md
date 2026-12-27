@@ -35,8 +35,8 @@ excludes AGPL-3.0 detectors. Triton must serve it, with one batch holding severa
   input, largest difference 0.0 (ONNX Runtime, CPU).
 - On the test clip, buses, people and bicycles are found and tracked.
 - Triton 25.12 served it on an RTX 3060 under WSL2 in three ways: ONNX Runtime with CUDA, ONNX Runtime
-  with TensorRT, and a TensorRT engine with FP16. The two TensorRT ways were faster. No figures are
-  given here. Accuracy was not measured.
+  with TensorRT, and a TensorRT engine with FP16. Speed is not compared here.
+  Accuracy was not measured.
 
 ## Licences
 

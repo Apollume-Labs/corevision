@@ -27,7 +27,7 @@ all cameras: nvstreammux > nvinferserver > nvtracker (NvDCF) > metadata to JSON
 
 ## Evidence
 
-Run on the PC above, NVIDIA driver 621.47, Docker 29.9.3, kernel 6.18 WSL2:
+Run with a prototype on the PC above, NVIDIA driver 621.47, Docker 29.9.3, kernel 6.18 WSL2:
 
 - NVDEC, `nvstreammux`, `nvinferserver` over gRPC, `nvtracker` with NvDCF and NvSORT, `nvdsosd`, NVENC
   and RTSP out work together, with one and with four 1280x720 H.264 cameras in one pipeline, and with
@@ -40,7 +40,7 @@ What does not work, or not by default:
 | Finding | Consequence |
 |---|---|
 | `enable_cuda_buffer_sharing: true`: `Failed to register CUDA shared memory` / `failed to register shared memory region: invalid args` | Frames go to Triton through system memory. Tried between two containers on WSL2 only. |
-| `nvurisrcbin` reconnects, but after a short camera outage the whole graph often stopped for good (`v4l2allocator ... failed queueing buffer: Bad file descriptor`) | Each camera is read by its own small pipeline. The decoder is never rebuilt. |
+| `nvurisrcbin` reconnects, but after a short camera outage the whole graph often stopped for good (`v4l2allocator ... failed queueing buffer: Bad file descriptor`) | Each camera is read by its own small pipeline. The decoder stays during an outage and is replaced only when it fails or the codec changes. |
 | `nvstreammux` without an explicit `batched-push-timeout` waits forever for a silent camera | It is set to 40000 microseconds. |
 
 Measured speed is not given here: section 4(g) of the DeepStream licence forbids publishing benchmark

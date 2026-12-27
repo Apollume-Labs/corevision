@@ -5,7 +5,7 @@ so we can agree on the approach. The plan is in [docs/ROADMAP.md](docs/ROADMAP.m
 
 ## Run the checks
 
-You only need Docker. The command is the same on Windows, Linux and macOS, and in CI:
+The backend checks need only Docker. The command is the same on Windows, Linux and macOS, and in CI:
 
 ```
 docker compose -f compose.test.yml up --build --abort-on-container-exit --exit-code-from checks
@@ -17,6 +17,9 @@ and the tests on a real Postgres that is thrown away. No GPU is needed. Clean up
 ```
 docker compose -f compose.test.yml down
 ```
+
+CI also checks the video runtime with `sh runtime/check.sh`, see [Deployment](docs/DEPLOYMENT.md), and the
+dashboard with `node --test backend/tests/dashboard/*.test.js` (Node 24).
 
 One step alone, for example the formatter writing to your files or some of the tests:
 

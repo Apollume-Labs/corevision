@@ -65,6 +65,8 @@ Open <http://127.0.0.1:8700/>. For a moving preview, put `one.mp4` and `four.mp4
 curl --json '{"triton": false}' http://127.0.0.1:8700/_mock
 ```
 
+In Windows PowerShell use Git Bash for this command.
+
 The start of `backend/tests/dashboard/mock_server.py` lists what it understands. It does not replace a
 test with the real runtime.
 

@@ -207,7 +207,7 @@ Ids are from 1 to 2,147,483,647. Only cameras of the reported pipeline are updat
 | No camera at start | `ERROR`, `last_error` names each camera and its reason. |
 | Triton stops | `ERROR` naming the model. The user starts again. |
 | Triton takes a request but gives no answer for 15 s, or 25 s for the first one | The same. |
-| A child process dies, or reports nothing for 15 s | That pipeline becomes `ERROR`. Others are not affected. |
+| A child process dies, or reports nothing for 15 s (45 s for the first report) | That pipeline becomes `ERROR`. Others are not affected. |
 | The backend restarts | Pipelines go on. Reports are lost until it is back; it then reconciles. |
 | The runtime restarts or crashes | All pipelines end: a child stops when its supervisor is gone. The runtime comes back empty; the backend sets them to `ERROR`. |
 
@@ -237,7 +237,8 @@ lost and back, missing at start, and all missing. A search of the runtime's file
 found nothing.
 
 The rules above are covered by unit tests with child processes that only pretend to handle video
-(`runtime/tests`). The changed runtime has not run with real video yet.
+(`runtime/tests`). The runtime has also run with recorded
+video, Triton and DeepStream on an RTX 3060, without the backend (`runtime/smoke.py`).
 
 The backend's side is covered by its own tests (`backend/tests`). It was also run as a real process with
 the real supervisor, both outside containers, and with a child process that only pretends to handle

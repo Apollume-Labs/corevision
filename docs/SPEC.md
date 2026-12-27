@@ -223,7 +223,7 @@ Expose:
 * Responsibilities:
 
   * resource CRUD (cameras/models/pipelines)
-  * config generation
+  * sending pipeline settings to the runtime
   * runtime orchestration (start/stop)
   * event aggregation + WS broadcast
   * metrics collection
@@ -232,7 +232,7 @@ Expose:
 
 * DeepStream container executes GStreamer pipeline:
 
-  * `uridecodebin/nvurisrcbin` → `nvv4l2decoder` → `nvstreammux`
+  * `rtspsrc` → `nvv4l2decoder` → `nvstreammux`
   * inference via **nvinferserver (Triton)**
   * tracker (NvDCF default)
   * OSD overlay
@@ -301,41 +301,8 @@ A generated config is a temporary file inside the runtime container and is remov
 
   * `backend`
   * `triton`
-  * `deepstream-runtime` (spawned per pipeline or reused with dynamic configs)
+  * `runtime` (one process per pipeline)
 
 GPU requirement:
 
 * NVIDIA GPU with drivers + container toolkit.
-
----
-
-## 11. Milestones
-
-### M0 — Repo skeleton (day 1)
-
-* Compose boots backend + triton
-* Health endpoints working
-
-### M1 — One pipeline (days 2–5)
-
-* Register camera + model
-* Start pipeline → RTSP out works
-
-### M2 — Events + metrics (days 5–8)
-
-* Metadata forwarding → WS/REST
-* Basic metrics
-
-### M3 — Minimal UI (days 8–12)
-
-* Pipeline dashboard + start/stop
-* Show RTSP out URL
-
----
-
-## 12. “Where to put it” (files)
-
-Create:
-
-* `docs/SPEC.md` (this file)
-* `docs/ARCHITECTURE.md` (next file we’ll write)

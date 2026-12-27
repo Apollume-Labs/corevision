@@ -19,6 +19,8 @@ curl --json '{"name": "YOLOX-S", "triton_model_name": "yolox_s", "parser_type": 
   http://127.0.0.1:8000/api/v1/models
 ```
 
+In Windows PowerShell use Git Bash for this command, or the form at <http://localhost:8000/docs>.
+
 A pipeline's `batch_size` must not be above `max_batch_size` in the model's `config.pbtxt`, which is 8.
 
 ### Optional: a TensorRT engine

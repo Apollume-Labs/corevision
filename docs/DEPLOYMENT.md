@@ -22,7 +22,9 @@ docker compose -f compose.assets.yml run --rm clip
 docker compose --profile gpu --profile demo up --build -d
 ```
 
-and use `rtsp://demo-camera:8554/cam-1`, up to `cam-8`, as camera addresses.
+and use `rtsp://demo-camera:8554/cam-1`, up to `cam-8`, as camera addresses. Then open
+<http://localhost:8000/>, register the model `yolox_s` with parser type `yolox`, add the camera, create
+a pipeline and start it. This full path has not been run on a GPU yet.
 
 | Service | Profile | Published on 127.0.0.1 |
 |---|---|---|
@@ -57,11 +59,11 @@ docker compose exec runtime python3 smoke.py
 
 Add the name of another YOLOX model in Triton to check that one, for example `yolox_s_trt`.
 
-What a camera with broken video does is described in [Damaged camera streams](DAMAGED_STREAMS.md).
-
 This runs two pipelines on the real GPU, beside the backend's own, and checks detections, previews, a
 missing camera, a killed process, an unknown model, replacement, stop, and that no password gets into
 logs. It needs the model, the clip, and ports 8619 and 8620 free.
+
+What a camera with broken video does is described in [Damaged camera streams](DAMAGED_STREAMS.md).
 
 The unit tests need no GPU:
 

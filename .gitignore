@@ -46,6 +46,3 @@ Thumbs.db
 # Models are large and have their own licences
 infra/triton/model_repo/*
 !infra/triton/model_repo/.gitkeep
-
-# Written by the runtime, holds camera passwords
-runtime/deepstream_runner/

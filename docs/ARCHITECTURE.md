@@ -13,7 +13,6 @@ This separation ensures:
 * scalability
 * fault isolation
 * clean responsibility boundaries
-* production stability
 
 ---
 
@@ -79,7 +78,7 @@ This separation ensures:
 * Camera registry (RTSP sources)
 * Model registry (Triton models)
 * Pipeline lifecycle management
-* DeepStream configuration generation
+* Sending pipeline settings to the runtime
 * Event aggregation and distribution
 * Metrics exposure
 
@@ -111,7 +110,7 @@ This separation ensures:
 **Design Choice**
 
 * Pipelines are **config-driven**, not hardcoded.
-* Backend generates configs dynamically.
+* The backend sends the settings, and the runtime writes the DeepStream configuration.
 
 ---
 
@@ -133,8 +132,7 @@ This separation ensures:
 **Why Triton**
 
 * Decouples models from pipelines
-* Enables hot-swapping models
-* Production-proven at scale
+* Models change without changing pipelines (Triton is restarted)
 
 ---
 
@@ -202,7 +200,8 @@ model_repo/
 * Class IDs mapped via labels file
 * Pre/post-processing defined in config
 
-Nightglass does **not** assume YOLO internally — only bounding-box semantics.
+Only the output layout of YOLOX is supported today; other families need a parser. See
+[Use a model](MODEL_ONBOARDING.md).
 
 ---
 
@@ -230,7 +229,7 @@ Nightglass does **not** assume YOLO internally — only bounding-box semantics.
 
 * WebSocket (real-time)
 * REST (latest snapshot)
-* Optional file sink (JSONL)
+* Optional file sink (JSONL), not in v1
 
 ---
 
@@ -273,15 +272,13 @@ Nightglass does **not** assume YOLO internally — only bounding-box semantics.
 
 * GPU decode
 * Multi-camera batching
-* Production stability
-* Zero-copy paths
+* Decoding, drawing and encoding on the GPU
 
 ### Why Triton?
 
 * Model decoupling
 * Versioning
 * Batch scheduling
-* Industry standard
 
 ### Why Backend-Controlled Pipelines?
 
@@ -299,12 +296,3 @@ Nightglass does **not** assume YOLO internally — only bounding-box semantics.
 * Not a monolithic inference service
 
 **Nightglass is a real-time video inference platform.**
-
----
-
-## 12. Next Documents
-
-* `SPEC.md` — system requirements
-* `ROADMAP.md` — milestones and future features
-* `MODEL_ONBOARDING.md` — how users add models
-* `DEPLOYMENT.md` — production deployment guide

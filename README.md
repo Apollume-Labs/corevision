@@ -27,7 +27,8 @@ This one is made for cameras.
 
 ## Run it
 
-You need Docker with Compose. Copy the example settings and put a
+You need Docker with Compose. Clone this repository and open a terminal in its
+folder. Copy the example settings and put a
 password in `.env`; the file shows how to generate one:
 
 ```
@@ -41,7 +42,9 @@ docker compose up --build -d
 ```
 
 The database tables are created by themselves. The API documentation is then at
-<http://localhost:8000/docs>.
+<http://localhost:8000/docs>, and the dashboard at <http://localhost:8000/>.
+To run detection on video, follow [Deployment](docs/DEPLOYMENT.md) and
+[Use a model](docs/MODEL_ONBOARDING.md).
 
 To register models you also need Triton. It needs an NVIDIA GPU, and its image is
 a download of about 7.5 GB that contains [software under NVIDIA's own
@@ -64,6 +67,10 @@ settings.
 
 - [Product spec](docs/SPEC.md)
 - [Architecture](docs/ARCHITECTURE.md)
+- [Deployment](docs/DEPLOYMENT.md), including the video runtime
+- [Use a model](docs/MODEL_ONBOARDING.md)
+- [Dashboard](docs/DASHBOARD.md)
+- [Damaged camera streams](docs/DAMAGED_STREAMS.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Contributing](CONTRIBUTING.md), including how to run the tests
 - [Changelog](CHANGELOG.md)
