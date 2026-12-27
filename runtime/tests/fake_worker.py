@@ -33,8 +33,11 @@ def main() -> None:
         sys.stderr.write("x" * (2000 - len(address) // 2) + address + "\n")
         for _ in range(60):
             report(type="events", events=[{"camera_id": 1, "detections": []}] * 100)
+    if behaviour == "long_line":
+        sys.stderr.write("rtsp://h/" + "pass" * 10_000 + "\n")
+        sys.stderr.flush()
     if behaviour == "noise":
-        sys.stdout.write("not a report\n[]\n{}\n")
+        sys.stdout.write("not a report\n[]\n{}\n" * 10)
         for i in range(1000):
             sys.stderr.write(f"line {i} {start['cameras'][0]['rtsp_url']}\n")
         sys.stderr.flush()
@@ -58,6 +61,10 @@ def main() -> None:
         order = json.loads(line)
         # Shows the test that the order has arrived.
         report(type="events", events=[event | {"order": order}])
+    if behaviour == "lingers":  # its output ends, but the process does not
+        os.close(1)
+        os.close(2)
+        time.sleep(60)
 
 
 if __name__ == "__main__":

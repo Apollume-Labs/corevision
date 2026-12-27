@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import socket
 import sys
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
@@ -63,7 +64,10 @@ class FakeEngine:
 
     def prepare(self, start: Start, folder: Path) -> list[str]:
         self.folders.append(folder)
-        return [sys.executable, FAKE_WORKER, self.behaviour]
+        # Not the program of a virtual environment: on Windows that is only a launcher, which keeps
+        # the streams open when the worker closes them.
+        python = getattr(sys, "_base_executable", sys.executable)
+        return [python, FAKE_WORKER, self.behaviour]
 
 
 @dataclass
@@ -124,3 +128,12 @@ async def refused(call: Awaitable[Any]) -> dict[str, object]:
     with pytest.raises(Refused) as error:
         await call
     return error.value.body() | {"status": error.value.status}
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    """With NG_NO_SKIPS=1, as in CI, a test that is left out is a failure."""
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    if os.environ.get("NG_NO_SKIPS") == "1" and reporter and reporter.stats.get("skipped"):
+        reporter.write_line("Tests were skipped, but NG_NO_SKIPS=1 is set.", red=True)
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED

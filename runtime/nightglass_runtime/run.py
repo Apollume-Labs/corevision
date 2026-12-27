@@ -22,6 +22,9 @@ log = logging.getLogger(__name__)
 MAX_REPORT = 2 * 1024 * 1024  # bytes in one line from the worker
 CANNOT_END = "The video process cannot be ended. Restart the video runtime."
 MAX_TEXT = 2000  # characters of a log line or an error
+MAX_LINE = 32 * 1024  # bytes of a line of the log; a longer one is left out
+TOO_LONG = b"(a line that was too long)\n"
+MAX_STRANGE = 20  # warnings per run
 MAX_LOG_LINES = 200  # per run; a broken stream can print thousands of lines a second
 
 
@@ -55,6 +58,7 @@ class Run:
         self._stats: dict[str, object] = {}
         self._process: asyncio.subprocess.Process | None = None
         self._stopping = False
+        self._strange = 0  # lines that are not reports
         self.task = asyncio.create_task(self._watch(command, folder, start.model_dump_json()))
 
     @property
@@ -202,7 +206,9 @@ class Run:
                 process.stdin.close()
             await self._read_reports(process.stdout)
             # It has closed its output, so it is ending. Do not wait for ever for that.
-            await asyncio.wait({ended := asyncio.create_task(process.wait())}, timeout=5)
+            await asyncio.wait(
+                {ended := asyncio.create_task(process.wait())}, timeout=self._limits.killed
+            )
             self._kill()
             async with asyncio.timeout(self._limits.killed):
                 return await ended
@@ -228,7 +234,9 @@ class Run:
             try:
                 self._on_report(json.loads(line))
             except (ValueError, KeyError, TypeError):
-                self._log.warning("The video process sent a line that is not a report")
+                self._strange += 1
+                if self._strange <= MAX_STRANGE:
+                    self._log.warning("The video process sent a line that is not a report")
 
     def _on_report(self, report: dict[str, object]) -> None:
         kind = report["type"]
@@ -254,6 +262,7 @@ class Run:
         count = 0
         while line := await read_line(stderr):
             # Masked before it is cut: half an address may not be recognised as one.
+            line = line if len(line) <= MAX_LINE else TOO_LONG
             text = mask_credentials(line.decode(errors="replace").rstrip())[:MAX_TEXT]
             count += 1
             if count <= MAX_LOG_LINES:
@@ -277,7 +286,7 @@ async def read_line(stream: asyncio.StreamReader) -> bytes:
             too_long = True
             continue
         # The rest of a long line can start in the middle of an address, so it is dropped too.
-        return b"(a line that was too long)\n" if too_long else line
+        return TOO_LONG if too_long else line
 
 
 def new_folder(start: Start) -> Path:

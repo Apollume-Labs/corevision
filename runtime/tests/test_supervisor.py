@@ -13,7 +13,7 @@ import pytest
 
 from nightglass_runtime import supervisor as supervisor_module
 from nightglass_runtime.contract import Refused, Start
-from nightglass_runtime.run import MAX_LOG_LINES, MAX_TEXT, Limits, Run
+from nightglass_runtime.run import MAX_LOG_LINES, MAX_STRANGE, MAX_TEXT, Limits, Run
 from tests.conftest import (
     PASSWORD,
     Bench,
@@ -281,7 +281,8 @@ def test_a_process_that_cannot_be_killed(
             await bench.wait_for("RUNNING")
             body = await refused(bench.supervisor.stop(1, 1))
             assert (body["status"], body["code"]) == (500, "stop_failed")
-            assert "cannot be ended" in bench.status()["last_error"]
+            text = "The video process cannot be ended. Restart the video runtime."
+            assert body["message"] == bench.status()["last_error"] == text
             assert bench.status()["state"] == "ERROR"
         bench.supervisor._runs[1]._kill()
         async with asyncio.timeout(10):
@@ -289,6 +290,37 @@ def test_a_process_that_cannot_be_killed(
         assert bench.status()["state"] == "STOPPED"
 
     play(scenario, "ignores_stop", Limits(stop=0.3, killed=0.3))
+
+
+def test_a_process_that_stays_after_its_output_has_ended(
+    play: RunScenario, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def scenario(bench: Bench) -> None:
+        with monkeypatch.context() as patch:
+            patch.setattr(Run, "_kill", lambda _self: None)
+            await bench.supervisor.start(start_request())
+            await bench.wait_for("RUNNING")
+            assert (await refused(bench.supervisor.stop(1, 1)))["code"] == "stop_failed"
+            assert bench.supervisor._runs[1].task.done()  # so it was not the time limit
+            assert bench.status()["state"] == "ERROR"
+        bench.supervisor._runs[1]._kill()
+
+    play(scenario, "lingers", Limits(stop=20, killed=0.3))
+
+
+def test_a_very_long_log_line_is_replaced(
+    play: RunScenario, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+
+    async def scenario(bench: Bench) -> None:
+        await bench.supervisor.start(start_request())
+        await bench.wait_for("RUNNING")
+        await bench.supervisor.stop(1, 1)
+
+    play(scenario, "long_line")
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("worker: ")]
+    assert lines == ["worker: (a line that was too long)"]
 
 
 def test_a_process_that_says_nothing_is_an_error(play: RunScenario) -> None:
@@ -369,7 +401,7 @@ def test_noise_is_limited_and_masked(
     lines = [r for r in caplog.records if r.getMessage().startswith("worker: ")]
     assert len(lines) == MAX_LOG_LINES
     text = "\n".join(JsonFormatter().format(r) for r in caplog.records)
-    assert "is not a report" in text
+    assert text.count("is not a report") == MAX_STRANGE
     assert PASSWORD not in text
 
 
