@@ -9,6 +9,7 @@ import { startFeed } from "./feed.js";
 import * as kit from "./extension-kit.js";
 import { createExtensions } from "./extensions.js";
 import { store, subscribe } from "./store.js";
+import { tell } from "./tell.js";
 import cameras from "./views/cameras.js";
 import events from "./views/events.js";
 import live from "./views/live.js";
@@ -54,7 +55,7 @@ function healthChanged() {
   replace(trouble, bad > 0 && [h("span", { class: "if-wide" }, `: ${bad} not working`), h("span", { class: "if-narrow", "aria-hidden": "true" }, ": problem")]);
   tellHealth();
 }
-const tellHealth = () => health.listeners.forEach((listener) => listener());
+const tellHealth = () => tell(health.listeners);
 
 const healthPoll = poll(
   async () => {
@@ -120,19 +121,22 @@ extensions.subscribe(() => {
     if (![...nav.children].some((link) => link.getAttribute("href") === href)) nav.append(h("a", { href }, label));
   }
   healthChanged();
-  if (waiting) open(); // its page may be there now
+  // Its page may be there now, or it is sure that there is none.
+  if (waiting && (routeOf(address()) || !extensions.waits())) open();
 });
 
 let current = null;
 let waiting = false; // for a page that an extension may bring
 
+const address = () => location.hash.replace(/^#/, "") || "/";
+const routeOf = (path) =>
+  [...ROUTES, ...extensions.routes()].map(([pattern, view, title]) => ({ match: new RegExp(`^${pattern}$`).exec(path), view, title })).find((r) => r.match);
+
 function open() {
   current?.leave();
   closeDialogs();
-  const path = location.hash.replace(/^#/, "") || "/";
-  const route = [...ROUTES, ...extensions.routes()].map(([pattern, view, title]) => ({ match: new RegExp(`^${pattern}$`).exec(path), view, title })).find(
-    (r) => r.match,
-  );
+  const path = address();
+  const route = routeOf(path);
   current = createPage({
     poll,
     health,

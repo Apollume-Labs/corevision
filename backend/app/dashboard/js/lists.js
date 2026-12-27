@@ -1,3 +1,5 @@
+import { tell as tellAll } from "./tell.js";
+
 // The cameras, pipelines and models of the API, shared by all pages.
 //
 // A slow answer must not undo a change: one that was asked for before the last change is dropped, and
@@ -5,7 +7,7 @@
 export function createLists(api, { now = Date.now } = {}) {
   const lists = { pipelines: null, cameras: null, models: null, error: null, readAt: null, reachable: null };
   const listeners = new Set();
-  const tell = () => listeners.forEach((listener) => listener());
+  const tell = () => tellAll(listeners);
   let edits = 0;
   let modelsAt = -Infinity;
 

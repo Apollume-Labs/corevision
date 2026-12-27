@@ -2,16 +2,19 @@
 
 import time
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
+from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import Engine
 
+from alembic import command
 from app.core.config import Settings
 from app.extensions.manager import Extensions, State
 from app.main import create_app
-from app.migrate import migrate
+from app.migrate import ALEMBIC_INI, migrate
 from tests.example_extension import Notes
 from tests.fakes import FakeChecker, FakeRuntime, FakeTriton
 from tests.helpers import API, BASE_URL, add_camera, add_pipeline, error_code
@@ -56,23 +59,44 @@ def test_migrating_again_changes_nothing(tables: None, engine: Engine) -> None:
     assert "notes_notes" in inspect(engine).get_table_names()
 
 
+def test_alembic_still_finds_nothing_to_change(tables: None) -> None:
+    command.check(Config(ALEMBIC_INI))
+
+
+def test_a_failed_migration_leaves_no_half_tables(
+    client: TestClient, engine: Engine, tmp_path: Path
+) -> None:
+    (tmp_path / "versions").mkdir()
+    (tmp_path / "versions" / "one.py").write_text(
+        "from alembic import op\nrevision = 'a1'\ndown_revision = None\n"
+        "def upgrade():\n    op.execute('CREATE TABLE half_done (id integer)')\n"
+        "    raise ValueError\n"
+    )
+    kind = type("Half", (Notes,), {"name": "half", "migrations": tmp_path})
+    migrate(extensions=Extensions([kind]))
+    left = inspect(engine).get_table_names()
+    assert not {"half_done", "alembic_version_half"} & set(left)
+
+
 def test_it_can_refuse_a_deletion(notes: tuple[TestClient, Notes]) -> None:
     client, extension = notes
     camera = add_camera(client)["id"]
     add_note(client, camera, keep=True)
+    before = extension.reloads
     answer = client.delete(f"{API}/cameras/{camera}")
     assert error_code(answer, 409) == "camera_has_notes"
     assert client.get(f"{API}/cameras/{camera}").status_code == 200
-    assert extension.reloads == 0
+    assert extension.reloads == before
 
 
 def test_its_rows_go_with_the_camera(notes: tuple[TestClient, Notes]) -> None:
     client, extension = notes
     camera = add_camera(client)["id"]
     add_note(client, camera, keep=False)
+    before = extension.reloads
     assert client.delete(f"{API}/cameras/{camera}").status_code == 204
     assert client.get(f"{API}/notes").json() == []
-    assert extension.reloads == 1
+    assert extension.reloads == before + 1
 
 
 def test_it_hears_which_fields_of_a_pipeline_changed(notes: tuple[TestClient, Notes]) -> None:

@@ -1,3 +1,5 @@
+import { tell } from "./tell.js";
+
 // What a view gets: it ends with the page. `navigate` changes the address.
 export function createPage({ poll, navigate, ...rest }) {
   const life = new AbortController();
@@ -23,7 +25,7 @@ export function createPage({ poll, navigate, ...rest }) {
     leave() {
       life.abort();
       polls.forEach((p) => p.stop());
-      cleanups.forEach((cleanup) => cleanup());
+      tell(cleanups);
     },
   };
 }

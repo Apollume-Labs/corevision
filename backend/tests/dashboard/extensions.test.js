@@ -85,6 +85,41 @@ test("a script that could not be fetched is tried again", async () => {
   assert.equal(extensions.routes().length, 1);
 });
 
+test("a script that came but is broken is not run again and again", async () => {
+  let runs = 0;
+  const extensions = withParts({ now: [entry("bad")] }, { "bad.js": () => { runs += 1; throw new Error("broken"); } });
+  await quiet(() => extensions.read());
+  await quiet(() => extensions.read());
+  assert.equal(runs, 1);
+  assert.equal(extensions.items()[0].tone, "bad");
+});
+
+test("a script that never finishes does not hide the others, and may still come", async () => {
+  const good = { default: () => ({ routes: [["/good", page, "Good"]] }) };
+  let slow = new Promise(() => {});
+  const extensions = createExtensions({
+    kit: {},
+    patience: 20,
+    list: async () => [entry("slow"), entry("good"), entry("old", { state: "failed", problem: "Too old.", script: null })],
+    load: (script) => (script === "slow.js" ? slow : Promise.resolve(good)),
+  });
+  await quiet(() => extensions.read());
+  assert.deepEqual(extensions.items().map((item) => item.tone), ["bad", "ok", "bad"]);
+  assert.equal(extensions.routes().length, 1);
+  slow = Promise.resolve(good);
+  await extensions.read();
+  assert.equal(extensions.items()[0].tone, "ok");
+});
+
+test("a listener that fails keeps the news from nobody", async () => {
+  const extensions = withParts({ now: [] }, {});
+  let told = 0;
+  extensions.subscribe(() => { throw new Error("broken"); });
+  extensions.subscribe(() => (told += 1));
+  await quiet(() => extensions.read());
+  assert.equal(told, 1);
+});
+
 test("the state of the server comes first", async () => {
   const answer = { now: [entry("a", { state: "starting", script: null }), entry("b", { state: "failed", problem: "Too old.", script: null })] };
   const extensions = withParts(answer, { "a.js": () => ({}) });

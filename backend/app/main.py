@@ -67,6 +67,7 @@ def create_app(
         yield
         for task in tasks:
             task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         await installed.stop()
         engine.dispose()
 

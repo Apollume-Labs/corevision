@@ -589,6 +589,8 @@ test("an extension adds a link, pages and a part of the live page", async () => 
   assert.equal(link().getAttribute("aria-current"), "page");
   await go("#/notes/broken");
   await until(shows("This page of an extension does not work."));
+  await go("#/notes/leaves-badly");
+  await until(shows("Leaves badly"));
   await go("#/nothing/here");
   await until(shows("This page does not exist"));
   await go("#/system");

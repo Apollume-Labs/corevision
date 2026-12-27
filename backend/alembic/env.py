@@ -1,5 +1,6 @@
 from alembic import context
 from app.core.config import load_settings
+from app.extensions.migrations import without_extensions
 from app.infrastructure.database import make_engine
 from app.models import Base
 
@@ -10,7 +11,11 @@ if context.is_offline_mode():
 else:
     engine = make_engine(load_settings())
     with engine.connect() as connection:
-        context.configure(connection=connection, target_metadata=Base.metadata)
+        context.configure(
+            connection=connection,
+            target_metadata=Base.metadata,
+            include_name=without_extensions(connection, Base.metadata.tables),
+        )
         with context.begin_transaction():
             context.run_migrations()
     engine.dispose()

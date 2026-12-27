@@ -1,5 +1,6 @@
 """The tables of an extension, with a version table of their own."""
 
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any
 
@@ -7,7 +8,10 @@ from alembic.config import Config
 from alembic.runtime.environment import EnvironmentContext
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
+from sqlalchemy import inspect
 from sqlalchemy.engine import Connection
+
+_VERSIONS = "alembic_version_"
 
 
 def upgrade(connection: Connection, name: str, folder: Path) -> None:
@@ -27,5 +31,23 @@ def is_current(connection: Connection, name: str, folder: Path) -> bool:
     return set(context.get_current_heads()) == set(ScriptDirectory(str(folder)).get_heads())
 
 
+def without_extensions(
+    connection: Connection, own: Collection[str]
+) -> Callable[[str | None, str, object], bool]:
+    """For `include_name` of Alembic: it must not want to drop the tables of extensions."""
+    tables = inspect(connection).get_table_names()
+    connection.rollback()  # otherwise Alembic would leave the commit to us
+    prefixes = tuple(
+        f"{table.removeprefix(_VERSIONS)}_" for table in tables if table.startswith(_VERSIONS)
+    )
+
+    def include(name: str | None, kind: str, _: object) -> bool:
+        if kind != "table" or name is None or name in own:
+            return True
+        return not name.startswith((_VERSIONS, *prefixes))
+
+    return include
+
+
 def _version_table(name: str) -> str:
-    return f"alembic_version_{name}"
+    return f"{_VERSIONS}{name}"

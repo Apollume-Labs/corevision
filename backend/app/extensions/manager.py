@@ -10,12 +10,16 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from enum import StrEnum
-from importlib.metadata import EntryPoint, entry_points
+from functools import partial
+from importlib.metadata import Distribution, EntryPoint, distributions
 from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, FastAPI
 from fastapi.routing import APIRoute
+from prometheus_client import CollectorRegistry, generate_latest
 from prometheus_client.core import Metric
+from prometheus_client.registry import Collector
+from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
@@ -28,12 +32,17 @@ from app.schemas.runtime import DetectionEvent
 GROUP = "nightglass.extensions"
 SCRIPT = "extension.js"
 PREFIX = "/api/v1/"
+LOAD_SECONDS = 20.0
+MIGRATE_SECONDS = 600.0  # the backend waits for it
 START_SECONDS = 60.0
+METRICS_SECONDS = 2.0
 STOP_SECONDS = 8.0  # Compose waits for 10
 RETRY_SECONDS = 5.0
+MOST_TRIES = 3  # to start, while the database of Nightglass answers
 _NAME = re.compile(r"[a-z][a-z0-9_]{0,30}")
 _TAKEN = {"backend", "camera", "extension", "pipeline"}  # nightglass_<name>_ is used for metrics
 _SEE_LOG = "The log has the details."
+_SEE_MIGRATE = "See the log of 'migrate'."
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +57,14 @@ class _Refused(Exception):
     """An extension that cannot be used. The text is for the administrator."""
 
 
+class _TooSlow(Exception):
+    """It has not returned in time. Its thread goes on, and nobody waits for it."""
+
+
+class _DatabaseAnswers(Exception):
+    """So an extension that found no database has a problem of its own."""
+
+
 @dataclass
 class Loaded:
     name: str
@@ -55,9 +72,12 @@ class Loaded:
     extension: Extension | None = None  # None: it could not be loaded
     state: State = State.STARTING
     problem: str | None = None
+    files: Path | None = None
+    migrations: Path | None = None
     routers: tuple[APIRouter, ...] = ()
     errors: Counter[str] = field(default_factory=Counter)  # by the part that failed
     told: dict[str, float] = field(default_factory=dict)
+    measuring: threading.Lock = field(default_factory=threading.Lock)
 
     def fail(self, problem: str, *, trace: bool = False) -> None:
         self.state, self.problem = State.FAILED, problem
@@ -83,32 +103,52 @@ class Loaded:
     def log(self) -> dict[str, str]:
         return {"extension": self.name}
 
-    @property
-    def files(self) -> Path | None:
-        return self.extension.dashboard if self.extension else None
-
 
 class Extensions:
     def __init__(self, found: Iterable[EntryPoint | type[Extension]] | None = None) -> None:
         """Without `found`: what is installed in the environment of the backend."""
         self.all: list[Loaded] = []
-        if found is None:
-            found = sorted(entry_points(group=GROUP), key=lambda each: each.name)
-        for each in found:
+        for each in self._installed() if found is None else found:
             self.all.append(self._load(each))
 
     # ---- Loading
 
+    def _installed(self) -> list[EntryPoint]:
+        """Package by package, because one with a damaged list must not hide the others."""
+        found: dict[tuple[str, str], EntryPoint] = {}
+        for package in distributions():
+            try:
+                for each in package.entry_points.select(group=GROUP):
+                    found.setdefault((each.name, each.value), each)  # a path can be there twice
+            except Exception:
+                damaged = Loaded(_name_of(package))
+                damaged.fail(
+                    f"The list of what the package offers is damaged. {_SEE_LOG}", trace=True
+                )
+                self.all.append(damaged)
+        return sorted(found.values(), key=lambda each: each.name)
+
     def _load(self, found: EntryPoint | type[Extension]) -> Loaded:
         loaded = Loaded(str(getattr(found, "name", "unnamed")))
-        try:
+
+        def load() -> tuple[str, str, Extension, Path | None, Path | None]:
             kind = found.load() if isinstance(found, EntryPoint) else found
             self._check(kind)
-            loaded.name, loaded.version = kind.name, str(kind.version)
-            loaded.extension = kind()
+            made = kind()
+            files = made.dashboard
+            if files is not None and not (files / SCRIPT).is_file():
+                raise _Refused(f"Its part of the dashboard has no {SCRIPT}.")
+            return kind.name, str(kind.version), made, files, made.migrations
+
+        try:
+            name, version, made, files, migrations = _limited(load, LOAD_SECONDS)
+            loaded.name, loaded.version, loaded.extension = name, version, made
+            loaded.files, loaded.migrations = files, migrations
         except _Refused as error:
             loaded.fail(str(error))
-        except (Exception, SystemExit):
+        except _TooSlow:
+            loaded.fail(f"It did not load within {LOAD_SECONDS:.0f} seconds.")
+        except Exception:
             loaded.fail(f"It could not be loaded. {_SEE_LOG}", trace=True)
         return loaded
 
@@ -132,14 +172,17 @@ class Extensions:
     def prepare_routes(self, taken: set[str]) -> None:
         """Ask for the routes. `taken` are the first parts of paths that Nightglass uses itself."""
         for each in self._usable():
+            assert each.extension is not None  # noqa: S101 - _usable checked it
             try:
-                routers = tuple(each.extension.routers()) if each.extension else ()
+                routers = _limited(partial(_routers, each.extension), LOAD_SECONDS)
                 parts = {_first_part(route) for router in routers for route in router.routes}
                 if used := parts & taken:
                     raise _Refused(f"It wants addresses that are in use: {', '.join(used)}.")
             except _Refused as error:
                 each.fail(str(error))
-            except (Exception, SystemExit):
+            except _TooSlow:
+                each.fail(f"Its routes did not come within {LOAD_SECONDS:.0f} seconds.")
+            except Exception:
                 each.fail(f"Its routes could not be read. {_SEE_LOG}", trace=True)
             else:
                 taken |= parts
@@ -152,13 +195,14 @@ class Extensions:
 
     def migrate(self, engine: Engine) -> None:
         for each in self._usable():
-            assert each.extension is not None  # noqa: S101 - _usable checked it
-            if each.extension.migrations is None:
+            if each.migrations is None:
                 continue
             try:
-                with engine.begin() as connection:
-                    upgrade(connection, each.name, each.extension.migrations)
-            except (Exception, SystemExit):
+                _limited(partial(_upgrade, engine, each.name, each.migrations), MIGRATE_SECONDS)
+            except _TooSlow:
+                # The process ends soon, and its transaction with it.
+                each.fail(f"Its tables took longer than {MIGRATE_SECONDS:.0f} seconds.")
+            except Exception:
                 # The transaction undid all of it. The backend sees that the tables are old.
                 each.fail(f"Its tables could not be brought up to date. {_SEE_LOG}", trace=True)
             else:
@@ -177,29 +221,48 @@ class Extensions:
         assert extension is not None  # noqa: S101 - _usable checked it
 
         def start() -> None:
-            if extension.migrations is not None:
+            try:
+                if each.migrations is not None:
+                    with context.engine.connect() as connection:
+                        if not is_current(connection, each.name, each.migrations):
+                            raise _Refused(f"Its tables are not up to date. {_SEE_MIGRATE}")
+                extension.start(context)
+            except OperationalError as error:
                 with context.engine.connect() as connection:
-                    if not is_current(connection, each.name, extension.migrations):
-                        raise _Refused("Its tables are not up to date. See the log of 'migrate'.")
-            extension.start(context)
+                    connection.execute(text("SELECT 1"))
+                raise _DatabaseAnswers from error
 
+        tries = 0
         while True:
             try:
-                await _in_thread(start, START_SECONDS)
-            except OperationalError:
+                await _in_thread(start, START_SECONDS, too_late=extension.stop)
+            except (OperationalError, _DatabaseAnswers) as error:
                 # After a restart of the computer the database can be later than the backend.
-                logger.info("Extension '%s' waits for the database", each.name, extra=each.log)
+                tries += isinstance(error, _DatabaseAnswers)
+                if tries >= MOST_TRIES:
+                    return each.fail(f"It could not start. {_SEE_LOG}", trace=True)
+                each.problem = "It waits for a database."
+                logger.warning(
+                    "Extension '%s' waits for a database: %s",
+                    each.name,
+                    type(error.__cause__ or error).__name__,
+                    extra=each.log,
+                )
                 await asyncio.sleep(retry_seconds)
             except _Refused as error:
                 return each.fail(str(error))
-            except TimeoutError:
+            except _TooSlow:
                 return each.fail(f"It did not start within {START_SECONDS:.0f} seconds.")
-            except (Exception, SystemExit):
+            except Exception:
                 return each.fail(f"It could not start. {_SEE_LOG}", trace=True)
             else:
-                each.state = State.ACTIVE
+                each.state, each.problem = State.ACTIVE, None
                 logger.info("Extension '%s' is active", each.name, extra=each.log)
-                return None
+                break
+        try:  # something can have changed since it read it
+            await _in_thread(extension.after_change, START_SECONDS)
+        except Exception:
+            each.count_error("after_change")
 
     async def stop(self) -> None:
         await asyncio.gather(*(self._stop(each) for each in self._active()))
@@ -208,7 +271,7 @@ class Extensions:
         assert each.extension is not None  # noqa: S101 - _active checked it
         try:
             await _in_thread(each.extension.stop, STOP_SECONDS)
-        except (Exception, SystemExit):
+        except Exception:
             each.count_error("stop")
 
     def _active(self) -> Iterator[Loaded]:
@@ -220,7 +283,7 @@ class Extensions:
         for each in self._active():
             try:
                 each.extension.on_event(run_id, event)  # type: ignore[union-attr]
-            except Exception:
+            except (Exception, SystemExit):
                 each.count_error("on_event")
 
     def before_delete(self, db: Session, kind: Kind, item_id: int, name: str) -> None:
@@ -241,21 +304,20 @@ class Extensions:
         for each in self._active():
             try:
                 each.extension.after_change()  # type: ignore[union-attr]
-            except Exception:  # the change is made already
+            except (Exception, SystemExit):  # the change is made already
                 each.count_error("after_change")
 
-    def metrics(self, db: Session) -> list[Metric]:
-        found: list[Metric] = []
+    def metrics(self, engine: Engine) -> bytes:
+        """In the format of Prometheus. Each in a thread and with a connection of its own, and never
+        two for one extension, so that one that hangs takes no more than that."""
+        found = b""
         for each in self._active():
             try:
-                metrics = [*each.extension.metrics(db)]  # type: ignore[union-attr]
-                if not all(m.name.startswith(f"nightglass_{each.name}_") for m in metrics):
-                    raise ValueError("a metric has a name that does not belong to the extension")
-                found += metrics
+                if not each.measuring.acquire(timeout=METRICS_SECONDS):
+                    raise _TooSlow("the call before has not returned")
+                found += _limited(partial(_measure, each, engine), METRICS_SECONDS)
             except Exception:
                 each.count_error("metrics")
-            finally:
-                db.rollback()  # a failed query must not break the next one
         return found
 
     def _refuse_while_starting(self) -> None:
@@ -277,6 +339,8 @@ class _named:
     def __exit__(self, kind: type[BaseException] | None, *_: object) -> None:
         if kind and not issubclass(kind, NightglassError):
             self._loaded.count_error(self._part)
+            if not issubclass(kind, Exception):  # such as sys.exit()
+                raise RuntimeError(f"ended with {kind.__name__}")
 
 
 def _first_part(route: object) -> str:
@@ -291,29 +355,143 @@ def _first_part(route: object) -> str:
     return part
 
 
-async def _in_thread(work: Callable[[], None], seconds: float) -> None:
-    """Unlike asyncio.to_thread, one that hangs does not hold up the end of the process."""
+def _name_of(package: Distribution) -> str:
+    try:
+        return str(package.metadata["Name"])
+    except Exception:
+        return "unnamed"
+
+
+def _routers(extension: Extension) -> tuple[APIRouter, ...]:
+    """Copies with the routes of now: what is added later would not be checked."""
+    copies = []
+    for router in extension.routers():
+        if not isinstance(router, APIRouter):
+            raise _Refused("It has routes that are not in an APIRouter.")
+        plain = type(APIRouter().lifespan_context)
+        if router.on_startup or router.on_shutdown or type(router.lifespan_context) is not plain:
+            raise _Refused(
+                "Its routes want to run something at the start. That belongs in start()."
+            )
+        copy = APIRouter()
+        copy.routes.extend(router.routes)
+        copies.append(copy)
+    # One route that cannot be described would take the description of all others with it.
+    probe = FastAPI()
+    for copy in copies:
+        for route in copy.routes:
+            _first_part(route)
+        probe.include_router(copy)
+    probe.openapi()
+    return tuple(copies)
+
+
+def _upgrade(engine: Engine, name: str, folder: Path) -> None:
+    with engine.begin() as connection:
+        upgrade(connection, name, folder)
+
+
+class _Measured(Collector):
+    def __init__(self, metrics: list[Metric]) -> None:
+        self._metrics = metrics
+
+    def collect(self) -> Iterable[Metric]:
+        return self._metrics
+
+
+def _measure(each: Loaded, engine: Engine) -> bytes:
+    try:
+        with Session(engine) as db:
+            metrics = [*each.extension.metrics(db)]  # type: ignore[union-attr]
+        names = {m.name for m in metrics} | {s.name for m in metrics for s in m.samples}
+        if not all(name.startswith(f"nightglass_{each.name}_") for name in names):
+            raise ValueError("a metric has a name that does not belong to the extension")
+        registry = CollectorRegistry()
+        registry.register(_Measured(metrics))
+        return generate_latest(registry)
+    finally:
+        each.measuring.release()
+
+
+def _limited[T](work: Callable[[], T], seconds: float) -> T:
+    """In a thread, so that one that hangs, or that wants to end the process, does neither here."""
+    results: list[T] = []
+    errors: list[BaseException] = []
+
+    def run() -> None:
+        try:
+            results.append(work())
+        except BaseException as error:
+            errors.append(error)
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(seconds)
+    if errors:
+        raise _as_exception(errors[0])
+    if not results:
+        raise _TooSlow
+    return results[0]
+
+
+def _as_exception(error: BaseException) -> Exception:
+    return error if isinstance(error, Exception) else RuntimeError(f"ended with {error!r}")
+
+
+async def _in_thread(
+    work: Callable[[], None], seconds: float, too_late: Callable[[], None] | None = None
+) -> None:
+    """Unlike asyncio.to_thread, one that hangs does not hold up the end of the process. `too_late`
+    is called when `work` ends well but nobody waits for it any more."""
     loop = asyncio.get_running_loop()
     done: asyncio.Future[None] = loop.create_future()
+    lock = threading.Lock()
+    given_up = ended_well = False
 
     def finish(error: BaseException | None) -> None:
         if done.done():
             return
         if error is None:
             done.set_result(None)
-        elif isinstance(error, Exception):
-            done.set_exception(error)
         else:
-            done.set_exception(RuntimeError(f"ended with {error!r}"))
+            done.set_exception(_as_exception(error))
+
+    def clean_up() -> None:
+        if too_late is not None:
+            try:
+                too_late()
+            except BaseException:
+                logger.exception("An extension that started too late could not be stopped")
 
     def run() -> None:
+        nonlocal ended_well
         failed: BaseException | None = None
         try:
             work()
         except BaseException as error:
             failed = error
+        with lock:
+            ended_well = failed is None
+            late = given_up
+        if late and ended_well:
+            clean_up()
         with contextlib.suppress(RuntimeError):  # the loop has ended meanwhile
             loop.call_soon_threadsafe(finish, failed)
 
     threading.Thread(target=run, daemon=True).start()
-    await asyncio.wait_for(done, seconds)
+    try:
+        await asyncio.wait({done}, timeout=seconds)
+        in_time = done.done()
+    except asyncio.CancelledError:
+        in_time = False
+        raise
+    finally:
+        if not in_time:
+            done.cancel()
+            with lock:
+                given_up = True
+            if ended_well:  # just now
+                threading.Thread(target=clean_up, daemon=True).start()
+    if not in_time:
+        raise _TooSlow
+    done.result()

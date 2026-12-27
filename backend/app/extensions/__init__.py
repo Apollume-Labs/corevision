@@ -42,27 +42,31 @@ class Extension:
     dashboard: ClassVar[Path | None] = None  # a folder with `extension.js` in it
 
     def routers(self) -> Sequence[APIRouter]:
-        """With their full prefix below /api/v1/, not nested. The part after it must be free."""
+        """With their full prefix below /api/v1/, not nested. The part after it must be free.
+        Called once, before `start`. What starts something belongs there."""
         return ()
 
     def start(self, context: Context) -> None:
         """In a thread of its own, when the tables are up to date. Must return."""
 
     def stop(self) -> None:
-        """Only after a start that worked."""
+        """Only after a start that worked, also when that took too long. Has 8 seconds."""
 
     def on_event(self, run_id: int, event: DetectionEvent) -> None:
-        """In the event loop, for each event of a current run. Only put it aside here."""
+        """In the event loop, for each event of a current run. Only put it aside here:
+        what waits here holds up all of Nightglass."""
 
     def before_delete(self, db: Session, kind: Kind, item_id: int, name: str) -> None:
-        """In the transaction that deletes. Raise Conflict to refuse. Do not commit."""
+        """In the transaction that deletes. Raise Conflict to refuse. Do not commit, and do not
+        wait for anything: no other change can be made meanwhile."""
 
     def pipeline_changed(self, db: Session, pipeline_id: int, fields: frozenset[str]) -> None:
-        """In the transaction that changes these fields of a pipeline. Do not commit."""
+        """In the transaction that changes these fields of a pipeline. The same rules."""
 
     def after_change(self) -> None:
-        """A camera or pipeline was changed or deleted: read again what is kept in memory."""
+        """A camera or pipeline was changed or deleted: read again what is kept in memory.
+        Also called once after the start."""
 
     def metrics(self, db: Session) -> Iterable[Metric]:
-        """Names begin with nightglass_<name>_."""
+        """Names begin with nightglass_<name>_. Has 2 seconds."""
         return ()

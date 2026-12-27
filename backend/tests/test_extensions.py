@@ -15,7 +15,10 @@ import pytest
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from prometheus_client.core import GaugeMetricFamily
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.event import listen
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
@@ -24,7 +27,7 @@ from app.core.config import Settings
 from app.core.errors import Conflict, Unavailable
 from app.extensions import INTERFACE, Context, Extension, manager
 from app.extensions.manager import Extensions, State
-from app.extensions.migrations import is_current, upgrade
+from app.extensions.migrations import is_current, upgrade, without_extensions
 from app.main import create_app
 from tests.example_extension import Notes
 from tests.fakes import FakeChecker, FakeRuntime, FakeTriton
@@ -47,6 +50,28 @@ def like(**parts: Any) -> type[Extension]:
 
 def broken(*_: object, **__: object) -> Any:
     raise RuntimeError("S3cretX")
+
+
+def interrupted(*_: object, **__: object) -> Any:
+    raise KeyboardInterrupt
+
+
+class Opaque:
+    pass
+
+
+class Indescribable(BaseModel):
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+    thing: Opaque
+
+
+def indescribable(_: object) -> list[APIRouter]:
+    made = APIRouter()
+
+    @made.post("/api/v1/things")
+    def add(body: Indescribable) -> None: ...
+
+    return [made]
 
 
 def wait_for(condition: Callable[[], object]) -> None:
@@ -165,7 +190,44 @@ def test_installed_packages_are_found(tmp_path: Path, monkeypatch: pytest.Monkey
     assert found["gone"].state is State.FAILED
 
 
+def test_a_package_with_a_damaged_list_does_not_hide_the_others(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lists = {
+        "good": b"[nightglass.extensions]\nplain = tests.test_extensions:Plain\n",
+        "bad": b"[nightglass.extensions]\nno equals sign\n",
+        "worse": b"[nightglass.extensions]\n\xff\xfe = x:y\n",
+    }
+    for name, content in lists.items():
+        info = tmp_path / f"{name}-1.0.dist-info"
+        info.mkdir()
+        (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: 1\n")
+        (info / "entry_points.txt").write_bytes(content)
+    monkeypatch.setattr(sys, "path", [str(tmp_path), *sys.path])
+    found = {each.name: each.state for each in Extensions().all}
+    assert found == {"bad": State.FAILED, "worse": State.FAILED, "plain": State.STARTING}
+
+
 # ---- Broken ones
+
+
+@pytest.mark.parametrize("part", ["__init__", "routers"])
+def test_loading_that_hangs_ends(part: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(manager, "LOAD_SECONDS", 0.2)
+    with running(like(**{part: lambda *_: time.sleep(3)}), like(name="good")) as (client, _):
+        assert [each["state"] for each in listed(client)] == ["failed", "active"]
+
+
+def test_routes_that_are_added_later_are_not_served() -> None:
+    made = APIRouter()
+    made.add_api_route("/api/v1/things", lambda: "mine")
+
+    def start(*_: object) -> None:
+        made.add_api_route("/api/v2/late", lambda: "late")
+
+    with running(like(routers=lambda _: [made], start=start)) as (client, _):
+        assert client.get(f"{API}/things").json() == "mine"
+        assert client.get("/api/v2/late").status_code == 404
 
 
 @pytest.mark.parametrize(
@@ -182,7 +244,15 @@ def test_installed_packages_are_found(tmp_path: Path, monkeypatch: pytest.Monkey
         (like(version=None), "no version"),
         (like(__init__=broken), "could not be loaded"),
         (like(routers=broken), "routes could not be read"),
+        (like(__init__=interrupted), "could not be loaded"),
+        (like(dashboard=property(broken)), "could not be loaded"),
+        (like(dashboard=Path("no-such-folder")), "has no extension.js"),
+        (like(routers=lambda _: [FastAPI(openapi_url=None)]), "not in an APIRouter"),
+        (like(routers=lambda _: [APIRouter(lifespan=broken)]), "belongs in start()"),
+        (like(routers=lambda _: [APIRouter(on_startup=[broken])]), "belongs in start()"),
+        (like(routers=indescribable), "routes could not be read"),
         (like(start=broken), "could not start"),
+        (like(start=interrupted), "could not start"),
         (like(start=lambda *_: sys.exit(3)), "could not start"),
         (EntryPoint("lost", "no_such_module_here:Thing", manager.GROUP), "could not be loaded"),
         (EntryPoint("odd", "json:dumps", manager.GROUP), "does not name an Extension"),
@@ -203,6 +273,7 @@ def test_the_backend_runs_without_a_broken_extension(
         assert good["state"] == "active"
         assert client.get("/health").status_code == 200
         assert client.get("/").status_code == 200
+        assert client.get("/openapi.json").status_code == 200
     # In JSON on the output as soon as the app is made, and in caplog before that.
     assert problem in caplog.text + capsys.readouterr().out
 
@@ -286,9 +357,14 @@ def test_a_start_that_hangs_holds_up_nothing(monkeypatch: pytest.MonkeyPatch) ->
 # ---- Parts of the manager
 
 
-def run(extensions: Extensions, retry_seconds: float = 0.01) -> None:
-    context = Context(engine=create_engine("sqlite://", poolclass=StaticPool), own_hosts=())
-    asyncio.run(extensions.run(context, retry_seconds))
+def memory() -> Engine:
+    return create_engine(
+        "sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False}
+    )
+
+
+def run(extensions: Extensions, engine: Engine | None = None) -> None:
+    asyncio.run(extensions.run(Context(engine=engine or memory(), own_hosts=()), 0.01))
 
 
 def test_it_waits_for_a_database_that_is_late() -> None:
@@ -299,10 +375,47 @@ def test_it_waits_for_a_database_that_is_late() -> None:
         if len(tries) < 4:
             raise OperationalError("SELECT 1", {}, Exception("starting up"))
 
+    def answers(*_: object) -> None:
+        if len(tries) < 4:
+            raise OperationalError("SELECT 1", {}, Exception("starting up"))
+
+    engine = memory()
+    listen(engine, "before_cursor_execute", answers)
+    extensions = Extensions([like(start=start)])
+    run(extensions, engine)
+    assert len(tries) == 4
+    assert (extensions.all[0].state, extensions.all[0].problem) == (State.ACTIVE, None)
+
+
+def test_a_database_of_its_own_that_never_answers_blocks_nothing() -> None:
+    def start(*_: object) -> None:
+        raise OperationalError("SELECT 1", {}, Exception("password S3cretX"))
+
     extensions = Extensions([like(start=start)])
     run(extensions)
-    assert len(tries) == 4
-    assert extensions.all[0].state is State.ACTIVE
+    assert extensions.all[0].state is State.FAILED
+    assert "S3cretX" not in str(extensions.all[0].problem)
+    with Session() as db:
+        extensions.before_delete(db, "camera", 1, "Gate")
+
+
+def test_what_starts_too_late_is_stopped_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(manager, "START_SECONDS", 0.1)
+    stopped = threading.Event()
+    kind = like(start=lambda *_: time.sleep(0.4), stop=lambda _: stopped.set())
+    extensions = Extensions([kind])
+    run(extensions)
+    assert extensions.all[0].state is State.FAILED
+    assert stopped.wait(5)
+
+
+def test_a_timeout_inside_start_is_not_called_a_slow_start() -> None:
+    def start(*_: object) -> None:
+        raise TimeoutError("S3cretX")
+
+    extensions = Extensions([like(start=start)])
+    run(extensions)
+    assert "could not start" in str(extensions.all[0].problem)
 
 
 def test_changes_wait_until_an_extension_has_started() -> None:
@@ -333,24 +446,62 @@ def test_a_refusal_is_passed_on_and_an_error_too() -> None:
 
 
 def test_an_error_after_a_change_does_not_undo_it() -> None:
-    extensions = Extensions([like(after_change=broken), Notes])
-    extensions.all[1].extension.migrations = None  # type: ignore[union-attr,misc]
-    run(extensions)
+    ends = like(name="ends", after_change=lambda _: sys.exit(1))
+    extensions = Extensions([like(after_change=broken), ends, NotesWithoutTables])
+    run(extensions)  # also once after the start, as something can have changed meanwhile
     extensions.after_change()
-    assert extensions.all[0].errors == {"after_change": 1}
-    assert extensions.all[1].extension.reloads == 1  # type: ignore[union-attr]
+    assert extensions.all[0].errors == extensions.all[1].errors == {"after_change": 2}
+    assert extensions.all[2].extension.reloads == 2  # type: ignore[union-attr]
 
 
 def test_only_its_own_metrics() -> None:
     def foreign(*_: object) -> list[GaugeMetricFamily]:
         return [GaugeMetricFamily("nightglass_pipeline_state", "Not mine", value=1)]
 
-    extensions = Extensions([like(metrics=foreign), like(name="other", metrics=broken), Notes])
-    extensions.all[2].extension.migrations = None  # type: ignore[union-attr,misc]
+    def hidden(*_: object) -> list[GaugeMetricFamily]:
+        family = GaugeMetricFamily("nightglass_hidden_things", "Mine")
+        family.add_sample("nightglass_pipeline_state", {}, 1)
+        return [family]
+
+    def empty(*_: object) -> list[GaugeMetricFamily]:
+        family = GaugeMetricFamily("nightglass_empty_sum", "Of no rows")
+        family.add_sample("nightglass_empty_sum", {}, None)  # type: ignore[arg-type]
+        return [family]
+
+    kinds = [
+        like(metrics=foreign),
+        like(name="other", metrics=broken),
+        like(name="hidden", metrics=hidden),
+        like(name="empty", metrics=empty),
+        like(name="ends", metrics=lambda *_: sys.exit(1)),
+    ]
+    extensions = Extensions([*kinds, NotesWithoutTables])
     run(extensions)
-    with Session() as db:
-        assert [m.name for m in extensions.metrics(db)] == ["nightglass_notes_events"]
-    assert extensions.all[0].errors == extensions.all[1].errors == {"metrics": 1}
+    text_of = extensions.metrics(memory()).decode()
+    lines = [line for line in text_of.splitlines() if not line.startswith("#")]
+    assert lines == ["nightglass_notes_events 0.0"]
+    assert [each.errors for each in extensions.all] == [{"metrics": 1}] * 5 + [{}]
+
+
+def test_metrics_that_hang_take_one_thread_and_no_more(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(manager, "METRICS_SECONDS", 0.05)
+    release = threading.Event()
+    calls: list[int] = []
+
+    def hang(*_: object) -> list[GaugeMetricFamily]:
+        calls.append(1)
+        release.wait(30)
+        return []
+
+    extensions = Extensions([like(metrics=hang)])
+    run(extensions)
+    for _ in range(5):
+        assert extensions.metrics(memory()) == b""
+    assert (len(calls), extensions.all[0].errors) == (1, {"metrics": 5})
+    release.set()
+    wait_for(lambda: not extensions.all[0].measuring.locked())
+    extensions.metrics(memory())
+    assert len(calls) == 2
 
 
 # ---- Tables
@@ -385,13 +536,45 @@ def test_a_failed_migration_leaves_the_others_alone(tmp_path: Path) -> None:
     (tmp_path / "versions" / "one.py").write_text(
         "revision = 'a1'\ndown_revision = None\ndef upgrade():\n    raise RuntimeError('S3cretX')\n"
     )
-    engine = create_engine("sqlite://", poolclass=StaticPool)
+    engine = memory()
     with engine.begin() as connection:
         connection.execute(text("CREATE TABLE cameras (id INTEGER PRIMARY KEY)"))
     extensions = Extensions([like(migrations=tmp_path), Notes])
     extensions.migrate(engine)
     assert [each.state for each in extensions.all] == [State.FAILED, State.STARTING]
     assert "notes_notes" in inspect(engine).get_table_names()
+
+
+def test_a_migration_that_hangs_does_not_hold_up_the_backend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(manager, "MIGRATE_SECONDS", 0.2)
+    (tmp_path / "versions").mkdir()
+    (tmp_path / "versions" / "one.py").write_text(
+        "import time\nrevision = 'a1'\ndown_revision = None\ndef upgrade():\n    time.sleep(2)\n"
+    )
+    extensions = Extensions([like(migrations=tmp_path)])
+    started = time.monotonic()
+    extensions.migrate(memory())
+    assert time.monotonic() - started < 1.5
+    assert extensions.all[0].state is State.FAILED
+
+
+def test_alembic_does_not_want_to_drop_tables_of_extensions() -> None:
+    engine = memory()
+    names = ("cameras", "old_things", "notes_notes", "notesbook", "alembic_version_notes")
+    with engine.begin() as connection:
+        for name in names:
+            connection.execute(text(f"CREATE TABLE {name} (id INTEGER)"))
+    with engine.connect() as connection:
+        include = without_extensions(connection, {"cameras"})
+        assert not connection.in_transaction()
+    assert [name for name in names if include(name, "table", {})] == [
+        "cameras",
+        "old_things",  # no extension has it, so it is a mistake that Alembic must show
+        "notesbook",
+    ]
+    assert include("notes_id", "column", {})
 
 
 @pytest.fixture(autouse=True)

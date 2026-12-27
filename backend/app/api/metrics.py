@@ -20,14 +20,15 @@ def prometheus(db: DbDep, services: ServicesDep) -> Response:
     states = {row.id: row.state for row in db.execute(select(Pipeline.id, Pipeline.state))}
     registry = CollectorRegistry()
     registry.register(_Pipelines(states, services.live))
-    registry.register(_Extensions(services.extensions, services.extensions.metrics(db)))
-    return Response(generate_latest(registry), media_type=CONTENT_TYPE_LATEST)
+    db.rollback()  # gives the connection back while the extensions are asked
+    of_extensions = services.extensions.metrics(services.engine)
+    registry.register(_Extensions(services.extensions))
+    return Response(generate_latest(registry) + of_extensions, media_type=CONTENT_TYPE_LATEST)
 
 
 class _Extensions(Collector):
-    def __init__(self, extensions: Extensions, metrics: list[Metric]) -> None:
+    def __init__(self, extensions: Extensions) -> None:
         self._extensions = extensions
-        self._metrics = metrics
 
     def collect(self) -> Iterable[Metric]:
         active = GaugeMetricFamily(
@@ -42,7 +43,7 @@ class _Extensions(Collector):
         for each in self._extensions.all:
             for part, number in each.errors.items():
                 errors.add_metric([each.name, part], number)
-        return [active, errors, *self._metrics]
+        return [active, errors]
 
 
 class _Pipelines(Collector):
