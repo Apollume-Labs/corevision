@@ -30,6 +30,7 @@ class Graph:
         self.fail_after = -1
         self.end_seen = False
         self.hang: threading.Event | None = None
+        self.hanging = False
         self.pictures: Counter[int] = Counter()
         self.decoders = Decoders(self.pipe, self.mux, self.make_decoder)
         self.pipe.set_state(Gst.State.PLAYING)
@@ -44,6 +45,7 @@ class Graph:
 
         def count(*_args: Any) -> Any:
             if hang:
+                self.hanging = True
                 hang.wait()
             self.pictures[index] += 1
             return Gst.PadProbeReturn.OK
@@ -124,9 +126,12 @@ def test_a_decoder_that_never_ends_is_left_behind(
     good = graph.decoders.add(1, "h264")
     graph.hang = hang = threading.Event()
     push(graph.decoders.add(0, "h264"))
-    threading.Timer(8, hang.set).start()  # so that a failing test ends
+    timer = threading.Timer(8, hang.set)  # so that a failing test ends
+    timer.start()
+    assert until(lambda: graph.hanging)
     assert graph.decoders.remove(0) is False
     assert not hang.is_set()
+    timer.cancel()
     graph.hang = None
     push(graph.decoders.add(0, "h264"))
     push(good)
