@@ -36,7 +36,7 @@ function follow() {
   for (const pipeline of store.pipelines) {
     const { id } = pipeline;
     if (!feeds.has(id)) {
-      feeds.set(id, { stream: null, state: { state: "closed" }, sightings: new Sightings(200), heard: new Map(), runs: new Runs(), gap: false, interval: 0, rates: null, ratesAt: 0 });
+      feeds.set(id, { stream: null, state: { state: "closed" }, sightings: new Sightings(200), heard: new Map(), runs: new Runs(), frames: new Map(), gap: false, interval: 0, rates: null, ratesAt: 0 });
     }
     const feed = feeds.get(id);
     feed.interval = pipeline.infer_interval;
@@ -53,6 +53,7 @@ function follow() {
         onEvent(event) {
           if (event?.pipeline_id !== id) return;
           feed.heard.set(event.camera_id, Date.now());
+          if (event.frame_width > 0 && event.frame_height > 0) feed.frames.set(event.camera_id, event.frame_width / event.frame_height);
           feed.sightings.add(event);
         },
         onNewRun() {
@@ -91,6 +92,12 @@ export function startFeed() {
 export const feedState = (id) => feeds.get(id)?.state ?? { state: "closed" };
 export const hadGap = (id) => feeds.get(id)?.gap ?? false;
 
+// Width / height of a camera's own picture, from its events. Null before the first one.
+export const aspectOf = (id, cameraId) => feeds.get(id)?.frames.get(cameraId) ?? null;
+
+// Whether the run of this pipeline has only just begun.
+export const isBeginning = (id) => beginnings.has(id);
+
 // The measured frame rates of the cameras, for isSilent.
 export function setRates(id, rates) {
   const feed = feeds.get(id);
@@ -100,7 +107,7 @@ export function setRates(id, rates) {
 // The camera as it is now, see camera-now.js.
 export const cameraNow = (camera) =>
   judge(camera, store.pipelines ?? [], {
-    isBeginning: (id) => beginnings.has(id),
+    isBeginning,
     hasSent: (id, cameraId) => feeds.get(id)?.heard.has(cameraId) ?? false,
   });
 

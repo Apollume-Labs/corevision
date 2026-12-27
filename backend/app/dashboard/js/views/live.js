@@ -29,6 +29,7 @@ export default function live(root, page) {
   const problem = h("div", {});
   const slider = createSlider();
   const below = h("div", {});
+  const actions = h("div", { class: "actions" }, full);
   const chooser = h("select", { id: "pipeline-choice", onChange: () => show(Number(chooser.value), null) });
   const choice = h("div", { class: "field" }, h("label", { for: "pipeline-choice" }, "Pipeline"), chooser);
   const grid = h("div", { class: "tiles" });
@@ -40,7 +41,7 @@ export default function live(root, page) {
       "section",
       { class: "live-picture", "aria-label": "Chosen camera" },
       screen,
-      h("div", { class: "live-head" }, h("div", {}, title, line), full),
+      h("div", { class: "live-head" }, h("div", {}, title, line), actions),
       problem,
       below,
       slider.element,
@@ -80,6 +81,7 @@ export default function live(root, page) {
       const layer = layers.get(part);
       layer?.over?.remove();
       layer?.below?.remove();
+      layer?.action?.remove();
       layers.set(part, null);
     }
   };
@@ -90,6 +92,7 @@ export default function live(root, page) {
         layers.set(part, layer);
         if (layer.over) frame.append(layer.over);
         if (layer.below) below.append(layer.below);
+        if (layer.action) full.before(layer.action);
       });
     }
     drawScreen();

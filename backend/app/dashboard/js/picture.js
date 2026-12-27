@@ -48,8 +48,9 @@ export function createPicture(video, onChange) {
     player = createPlayer(video, transports, ({ state, via }) => report(state, via));
   }
 
-  function select(tile) {
-    for (const [side, value] of Object.entries(crop(inside(tile)))) video.style.setProperty(side, value);
+  // `whole` keeps the edge of the tile, for a page that shows the picture up to its end.
+  function select(tile, { whole = false } = {}) {
+    for (const [side, value] of Object.entries(crop(whole ? tile : inside(tile)))) video.style.setProperty(side, value);
   }
 
   function draw(canvas, whole) {
