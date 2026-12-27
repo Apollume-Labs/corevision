@@ -53,6 +53,10 @@ static void quote(std::string &s, const char *v) {
   s += '"';
 }
 
+static float score_of(const NvDsObjectMeta *o) {
+  return std::clamp<float>(o->confidence >= 0 ? o->confidence : o->tracker_confidence, 0.f, 1.f);
+}
+
 static void style(NvDsObjectMeta *o, float score, float font_size, float shrink, float width,
                   float height) {
   static char font[] = "Sans";
@@ -90,7 +94,7 @@ extern "C" const char *ng_batch(GstBuffer *buf, float out_w, float out_h, float 
                                 int columns) {
   NvDsBatchMeta *batch = gst_buffer_get_nvds_batch_meta(buf);
   if (!batch) return nullptr;
-  const float font_size = std::max(10.f, std::round(out_h / 50));
+  const float font_size = ng::font_size(out_h, columns);
   static thread_local std::string s;
   s = "[";
   char t[256];
@@ -112,8 +116,7 @@ extern "C" const char *ng_batch(GstBuffer *buf, float out_w, float out_h, float 
     std::vector<NvDsObjectMeta *> hidden;
     for (NvDsMetaList *m = f->obj_meta_list; m; m = m->next) {
       auto *o = static_cast<NvDsObjectMeta *>(m->data);
-      const float score =
-          std::clamp<float>(o->confidence >= 0 ? o->confidence : o->tracker_confidence, 0.f, 1.f);
+      const float score = score_of(o);
       const auto &b = o->rect_params;
       const float x1 = std::clamp((b.left - ox) / scale, 0.f, sw);
       const float y1 = std::clamp((b.top - oy) / scale, 0.f, sh);
@@ -137,6 +140,13 @@ extern "C" const char *ng_batch(GstBuffer *buf, float out_w, float out_h, float 
     }
     s += "]}";
     for (auto *o : hidden) nvds_remove_obj_meta_from_frame(f, o);
+    // Where labels overlap, the highest score shall be on top. nvdsosd draws the last one of a list
+    // first, because the tiler copies the list and that turns it round.
+    f->obj_meta_list = g_list_sort(f->obj_meta_list, [](gconstpointer a, gconstpointer b) {
+      const float x = score_of(static_cast<const NvDsObjectMeta *>(a));
+      const float y = score_of(static_cast<const NvDsObjectMeta *>(b));
+      return x > y ? -1 : x < y ? 1 : 0;
+    });
   }
   s += ']';
   return s.c_str();

@@ -18,6 +18,8 @@ extern "C" int test_decode(const float *p, int rows, int row, int width, int hei
 
 extern "C" int test_drawn(float score, float min_score) { return ng::drawn(score, min_score); }
 
+extern "C" float test_font_size(float height, int columns) { return ng::font_size(height, columns); }
+
 extern "C" void test_label(const char *name, float score, float left, float top, float font_size,
                            float shrink, float width, float height, char *text, unsigned *at) {
   const auto label = ng::label_text(name, score, font_size, width / shrink);

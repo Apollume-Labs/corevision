@@ -102,9 +102,12 @@ def label(
     shrink: float = 1,
     score: float = 0.94,
     height: int = 720,
+    font_size: float | None = None,
 ) -> tuple[str, int, int]:
     text, at = ctypes.create_string_buffer(300), (ctypes.c_uint * 2)()
-    numbers = [ctypes.c_float(v) for v in (score, left, top, round(height / 50), shrink)]
+    numbers = [
+        ctypes.c_float(v) for v in (score, left, top, font_size or round(height / 50), shrink)
+    ]
     numbers += [ctypes.c_float(height * 16 / 9), ctypes.c_float(height)]
     library.test_label(name.encode(), *numbers, text, at)
     return text.value.decode(), at[0], at[1]
@@ -151,6 +154,34 @@ def test_labels_stay_inside_their_tile(
     assert y / side + drawn_height <= height / side
     _, x, y = label(library, name, 7, 3, side, score, height)
     assert (x, y) == (7, 3)  # no room above, so inside the box
+
+
+@pytest.mark.parametrize(
+    ("height", "sizes"),
+    [
+        (720, {1: 14, 2: 11, 3: 10, 4: 9, 5: 8, 8: 8}),
+        (1080, {1: 22, 2: 17, 3: 15, 8: 11}),
+        (270, {1: 8, 3: 8}),  # smaller letters cannot be read
+    ],
+)
+def test_letters_are_smaller_in_a_grid(
+    library: ctypes.CDLL, height: int, sizes: dict[int, int]
+) -> None:
+    """The dashboard can show one tile alone, and larger. The tile's width follows its height."""
+    library.test_font_size.restype = ctypes.c_float
+    found = {n: library.test_font_size(ctypes.c_float(height), n) for n in sizes}
+    assert found == sizes
+
+
+@pytest.mark.parametrize("columns", [2, 3, 4])
+def test_labels_at_the_size_for_a_grid(library: ctypes.CDLL, columns: int) -> None:
+    library.test_font_size.restype = ctypes.c_float
+    size = library.test_font_size(ctypes.c_float(720), columns)
+    text, x, y = label(library, "handbag", 1275, 718, columns, 0.86, font_size=size)
+    assert text == "Handbag 86%"
+    # As wide and as high as 14 points, measured, in proportion.
+    assert x / columns + 144 * size / 14 <= 1280 / columns
+    assert y / columns + 28 * size / 14 <= 720 / columns
 
 
 def test_a_label_that_is_wider_than_its_tile_is_cut(library: ctypes.CDLL) -> None:

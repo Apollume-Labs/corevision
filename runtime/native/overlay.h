@@ -11,6 +11,12 @@ inline float rounded(float score) { return std::round(score * 1000) / 1000; }
 
 inline bool drawn(float score, float min_score) { return rounded(score) >= min_score - 1e-6f; }
 
+// In points, for a preview that is `height` pixels high and has `columns` tiles in a row. Letters get
+// smaller in a grid, but less than the tiles do: 14, 11 and 10 points for 1, 2 and 3 columns at 720.
+inline float font_size(float height, int columns) {
+  return std::max(8.f, std::round(height / 50 / std::cbrt(static_cast<float>(columns))));
+}
+
 // The width of a label with its background, in pixels of the final picture. Never less than what
 // nvdsosd draws, which uses the font DejaVu Sans at `font_size` points of 4/3 pixels.
 inline float text_width(const std::string &text, float font_size) {
