@@ -303,7 +303,7 @@ def _spec(pipeline: Pipeline) -> PipelineSpec:
         labels_file=model.labels_file,
         input_shape=model.input_shape,
         parser_type=model.parser_type,
-        batch_size=pipeline.frames_per_batch,
+        batch_size=pipeline.batch_size,
         infer_interval=pipeline.infer_interval,
         threshold=pipeline.threshold,
         tracker_enabled=pipeline.tracker_enabled,

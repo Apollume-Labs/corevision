@@ -186,7 +186,7 @@ class Worker:
             "nvinferserver",
             "infer",
             config_file_path=config_path,
-            batch_size=settings.batch_size,
+            batch_size=settings.batch_size or cameras,
             interval=settings.infer_interval,
         )
         infer.get_static_pad("sink").add_probe(

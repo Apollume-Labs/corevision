@@ -35,7 +35,7 @@ class Model(Request):
 
 
 class Settings(Request):
-    batch_size: int = Field(ge=1, le=64)
+    batch_size: int | None = Field(ge=1, le=64)  # None: one per camera, or what the model takes
     infer_interval: int = Field(ge=0, le=300)
     threshold: float = Field(ge=0, le=1, allow_inf_nan=False)
     tracker_enabled: bool

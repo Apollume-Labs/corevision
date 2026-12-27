@@ -132,7 +132,7 @@ export function pipelineForm({ pipeline = null, saved, signal }) {
         h("summary", {}, "More settings"),
         field("output_rtsp_port", "Preview port", port, pipeline ? AS_IS : `${AS_IS} Empty takes the next free one.`),
         field("infer_interval", "Pictures to skip", interval, `${AS_IS} 0 checks every picture, 1 skips every second one.`),
-        field("batch_size", "Batch size", batch, `${AS_IS} Pictures checked together. Empty means one of each camera.`),
+        field("batch_size", "Batch size", batch, `${AS_IS} Pictures checked together. Empty means one of each camera, or as many as the model takes.`),
         h("div", { class: "pair" }, field("width", "Picture width", width), field("height", "Picture height", height)),
       ),
     ],

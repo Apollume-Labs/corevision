@@ -126,7 +126,7 @@ A running DeepStream pipeline instance defined by:
   * `model_id`
   * settings:
 
-    * `batch_size` (default = number of cameras)
+    * `batch_size` (default = number of cameras, but not more than the model takes)
     * `infer_interval` (default 0)
     * `threshold` (default 0.5)
     * `tracker_enabled` (default true)

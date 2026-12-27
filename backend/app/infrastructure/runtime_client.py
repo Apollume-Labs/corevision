@@ -29,7 +29,7 @@ class PipelineSpec:
     labels_file: str | None
     input_shape: str | None
     parser_type: str | None
-    batch_size: int
+    batch_size: int | None  # None: the runtime chooses, see docs/adr/0003
     infer_interval: int
     threshold: float
     tracker_enabled: bool

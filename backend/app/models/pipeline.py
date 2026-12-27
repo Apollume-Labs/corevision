@@ -55,7 +55,7 @@ class Pipeline(Base):
     )
     missing_model: Mapped[str | None]
 
-    # NULL means one frame per camera.
+    # NULL means one frame per camera, or as many as the model takes: the runtime asks Triton.
     batch_size: Mapped[int | None]
     infer_interval: Mapped[int] = mapped_column(default=0)
     threshold: Mapped[float] = mapped_column(default=0.5)
@@ -97,10 +97,6 @@ class Pipeline(Base):
     @property
     def camera_ids(self) -> list[int]:
         return [camera.id for camera in self.cameras]
-
-    @property
-    def frames_per_batch(self) -> int:
-        return self.batch_size or max(len(self.cameras), 1)
 
     @property
     def missing(self) -> list[str]:

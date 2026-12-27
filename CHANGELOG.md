@@ -31,7 +31,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `runtime_unavailable` and the pipeline is in `ERROR`. Pipelines recorded as running by earlier
   versions become `STOPPED`.
 - Cameras, models and pipelines cannot be changed or deleted in a way that breaks an active pipeline.
-- `batch_size` is `null` when it follows the number of cameras.
+- `batch_size` is `null` when it is automatic: one picture per camera, or as many as the model takes.
 - `labels_file` must be a plain file name.
 - Output ports are assigned from 8601 to 8620. Existing pipelines keep theirs; give those outside this
   range a new one, because Compose publishes no others.
