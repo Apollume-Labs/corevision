@@ -129,15 +129,17 @@ class Live:
         status = run.status if run else None
         return status if status and status.state is PipelineState.RUNNING else None
 
-    def add_event(self, run_id: int, event: DetectionEvent) -> None:
+    def add_event(self, run_id: int, event: DetectionEvent) -> bool:
+        """False if it is not of the current run."""
         run = self._current(event.pipeline_id, run_id)
         if run is None:
-            return
+            return False
         run.latest[event.camera_id] = event
         if run.listeners:
             text = event.model_dump_json()
             for listener in run.listeners:
                 listener.add(text)
+        return True
 
     def latest_events(self, pipeline_id: int) -> list[DetectionEvent]:
         run = self._runs.get(pipeline_id)

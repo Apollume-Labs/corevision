@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.camera_url import keep_stored_password
 from app.core.errors import Conflict, Invalid, NotFound
 from app.core.redact import MASK
+from app.extensions.manager import Extensions
 from app.infrastructure.camera_checker import CameraChecker, CheckResult
 from app.infrastructure.database import lock_configuration, violated_constraint
 from app.models.camera import Camera
@@ -17,9 +18,10 @@ from app.services.pipeline_state import refuse_if_in_use
 
 
 class CameraService:
-    def __init__(self, db: Session, checker: CameraChecker) -> None:
+    def __init__(self, db: Session, checker: CameraChecker, extensions: Extensions) -> None:
         self.db = db
         self.checker = checker
+        self.extensions = extensions
 
     def create(self, data: CameraCreate) -> CameraResponse:
         if MASK in data.rtsp_url:
@@ -69,7 +71,9 @@ class CameraService:
         self._refuse_if_in_use(camera, changes)
         for field, value in changes.items():
             setattr(camera, field, value)
-        return self._commit(camera)
+        response = self._commit(camera)
+        self.extensions.after_change()
+        return response
 
     def check(self, camera_id: int) -> Camera:
         """Check the connection again and store the result."""
@@ -90,6 +94,7 @@ class CameraService:
         lock_configuration(self.db)
         camera = self.get(camera_id)
         self._refuse_if_in_use(camera)
+        self.extensions.before_delete(self.db, "camera", camera_id, camera.name)
         for place in self.db.scalars(
             select(PipelineCamera).where(PipelineCamera.camera_id == camera_id)
         ):
@@ -98,6 +103,7 @@ class CameraService:
         self.db.flush()
         self.db.delete(camera)
         self.db.commit()
+        self.extensions.after_change()
 
     def _refuse_if_in_use(self, camera: Camera, changes: dict[str, Any] | None = None) -> None:
         """Deleting (no `changes`), disabling or moving a camera would break a running pipeline."""

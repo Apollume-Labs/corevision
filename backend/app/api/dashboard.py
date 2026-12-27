@@ -35,7 +35,7 @@ async def dashboard_config(services: ServicesDep) -> DashboardConfig:
 class Dashboard(Mount):
     """Comes last, and only takes what can be a file, so that the API answers as without it."""
 
-    def __init__(self, settings: Settings, files: Path = FILES) -> None:
+    def __init__(self, settings: Settings, files: Path = FILES, path: str = "/") -> None:
         self._files = StaticFiles(directory=files, html=True, check_dir=False)
         self._headers = {
             "Content-Security-Policy": _policy(settings),
@@ -44,7 +44,7 @@ class Dashboard(Mount):
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer",
         }
-        super().__init__("/", app=self._serve, name="dashboard")
+        super().__init__(path, app=self._serve, name="dashboard")
 
     def matches(self, scope: Scope) -> tuple[Match, Scope]:
         if (

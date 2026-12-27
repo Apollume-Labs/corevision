@@ -7,6 +7,7 @@ from prometheus_client.registry import Collector
 from sqlalchemy import select
 
 from app.api.deps import DbDep, ServicesDep
+from app.extensions.manager import Extensions, State
 from app.models.pipeline import Pipeline, PipelineState
 from app.services.live import Live
 
@@ -19,7 +20,29 @@ def prometheus(db: DbDep, services: ServicesDep) -> Response:
     states = {row.id: row.state for row in db.execute(select(Pipeline.id, Pipeline.state))}
     registry = CollectorRegistry()
     registry.register(_Pipelines(states, services.live))
+    registry.register(_Extensions(services.extensions, services.extensions.metrics(db)))
     return Response(generate_latest(registry), media_type=CONTENT_TYPE_LATEST)
+
+
+class _Extensions(Collector):
+    def __init__(self, extensions: Extensions, metrics: list[Metric]) -> None:
+        self._extensions = extensions
+        self._metrics = metrics
+
+    def collect(self) -> Iterable[Metric]:
+        active = GaugeMetricFamily(
+            "nightglass_extension_active", "0: installed, but not used", labels=["extension"]
+        )
+        errors = CounterMetricFamily(
+            "nightglass_extension_errors", "Since the start", labels=["extension", "part"]
+        )
+        used = {each.name for each in self._extensions.all if each.state is State.ACTIVE}
+        for name in sorted({each.name for each in self._extensions.all}):  # two can have one name
+            active.add_metric([name], float(name in used))
+        for each in self._extensions.all:
+            for part, number in each.errors.items():
+                errors.add_metric([each.name, part], number)
+        return [active, errors, *self._metrics]
 
 
 class _Pipelines(Collector):

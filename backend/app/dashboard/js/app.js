@@ -4,8 +4,10 @@ import { clock } from "./format.js";
 import { createPage } from "./page.js";
 import { poll } from "./poll.js";
 import { systemHealth } from "./status.js";
-import { button, closeDialogs } from "./widgets.js";
+import { button, closeDialogs, loading } from "./widgets.js";
 import { startFeed } from "./feed.js";
+import * as kit from "./extension-kit.js";
+import { createExtensions } from "./extensions.js";
 import { store, subscribe } from "./store.js";
 import cameras from "./views/cameras.js";
 import events from "./views/events.js";
@@ -28,6 +30,8 @@ const ROUTES = [
   ["/system", system, "System"],
 ];
 
+const extensions = createExtensions({ list: api.extensions, load: (script) => import(new URL(script, document.baseURI)), kit });
+
 // Health, asked slowly: with Triton gone the answer takes seconds.
 const health = {
   ready: null,
@@ -35,7 +39,7 @@ const health = {
   reachable: null,
   version: null,
   listeners: new Set(),
-  items: () => systemHealth(health),
+  items: () => [...systemHealth(health), ...extensions.items()],
   subscribe(listener) {
     health.listeners.add(listener);
     listener();
@@ -98,23 +102,41 @@ onReach((ok) => {
   if (back && Date.now() - backAt > 2000) {
     backAt = Date.now();
     healthPoll.now();
+    extensionPoll.now();
     current?.refresh();
   }
   if (ok) readVersion();
 });
 
+// Again and again until all have started: normally once.
+const extensionPoll = poll(
+  () => extensions.read().catch(() => {}),
+  () => (extensions.waits() ? 3000 : 60000),
+);
+extensions.subscribe(() => {
+  const nav = document.querySelector(".main-nav");
+  for (const { label, address } of extensions.navigation()) {
+    const href = `#${address}`;
+    if (![...nav.children].some((link) => link.getAttribute("href") === href)) nav.append(h("a", { href }, label));
+  }
+  healthChanged();
+  if (waiting) open(); // its page may be there now
+});
+
 let current = null;
+let waiting = false; // for a page that an extension may bring
 
 function open() {
   current?.leave();
   closeDialogs();
   const path = location.hash.replace(/^#/, "") || "/";
-  const route = ROUTES.map(([pattern, view, title]) => ({ match: new RegExp(`^${pattern}$`).exec(path), view, title })).find(
+  const route = [...ROUTES, ...extensions.routes()].map(([pattern, view, title]) => ({ match: new RegExp(`^${pattern}$`).exec(path), view, title })).find(
     (r) => r.match,
   );
   current = createPage({
     poll,
     health,
+    extensions,
     params: route ? route.match.slice(1).filter(Boolean).map(Number) : [],
     title(text) {
       document.title = text === "Live" ? "Nightglass" : `${text} · Nightglass`;
@@ -132,9 +154,19 @@ function open() {
   }
   const root = h("div", { class: "page" });
   replace(main, root);
+  waiting = !route && extensions.waits();
   if (route) {
     page.title(route.title);
-    route.view(root, page);
+    try {
+      route.view(root, page);
+    } catch (error) {
+      if (ROUTES.some(([, view]) => view === route.view)) throw error;
+      console.error(error);
+      replace(root, h("h1", { tabindex: "-1" }, route.title), h("p", { class: "note bad" }, "This page of an extension does not work."));
+    }
+  } else if (waiting) {
+    page.title("Loading");
+    replace(root, h("h1", { tabindex: "-1" }, "Loading"), loading("Loading"));
   } else {
     page.title("Not found");
     replace(

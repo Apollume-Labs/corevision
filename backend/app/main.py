@@ -2,7 +2,8 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
+from fastapi.routing import APIRoute
 from sqlalchemy.engine import make_url
 
 from app import __version__
@@ -12,9 +13,11 @@ from app.api.deps import Services
 from app.api.errors import ErrorResponse, add_error_handlers
 from app.api.middleware import RequestContextMiddleware
 from app.api.origin import OriginMiddleware
-from app.api.v1 import cameras, models, pipelines
+from app.api.v1 import cameras, extensions, models, pipelines
 from app.core.config import Settings, load_settings
 from app.core.logging import configure_logging
+from app.extensions import Context
+from app.extensions.manager import PREFIX, Extensions
 from app.infrastructure.camera_checker import CameraChecker, RtspCameraChecker
 from app.infrastructure.database import make_engine
 from app.infrastructure.runtime_client import HttpRuntimeClient, RuntimeClient
@@ -23,6 +26,19 @@ from app.services.class_names import ClassNames
 from app.services.live import Live
 from app.services.runtime_sync import POLL_SECONDS, Reconciler
 
+# They hold their full prefix, so that the log can show it.
+ROUTERS = (
+    health.router,
+    metrics.router,
+    dashboard.router,
+    cameras.router,
+    models.router,
+    pipelines.router,
+    extensions.router,
+    events.router,
+    internal.router,
+)
+
 
 def create_app(
     settings: Settings | None = None,
@@ -30,6 +46,7 @@ def create_app(
     checker: CameraChecker | None = None,
     triton: Triton | None = None,
     runtime: RuntimeClient | None = None,
+    installed: Extensions | None = None,
     poll_seconds: float = POLL_SECONDS,
 ) -> FastAPI:
     settings = settings or load_settings()
@@ -38,12 +55,19 @@ def create_app(
     runtime = runtime or HttpRuntimeClient(str(settings.runtime_url))
     live = Live()
     reconciler = Reconciler(engine, runtime, live)
+    installed = installed or Extensions()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        task = asyncio.create_task(reconciler.run(poll_seconds))
+        context = Context(engine=engine, own_hosts=_own_hosts(settings))
+        tasks = [
+            asyncio.create_task(reconciler.run(poll_seconds)),
+            asyncio.create_task(installed.run(context)),
+        ]
         yield
-        task.cancel()
+        for task in tasks:
+            task.cancel()
+        await installed.stop()
         engine.dispose()
 
     app = FastAPI(
@@ -66,26 +90,30 @@ def create_app(
         runtime=runtime,
         live=live,
         class_names=ClassNames(runtime, live),
+        extensions=installed,
     )
     add_error_handlers(app)
     app.add_middleware(
         OriginMiddleware, hosts=settings.allowed_hosts, origins=settings.allowed_origins
     )
     app.add_middleware(RequestContextMiddleware)  # added last, so it runs first
-    # The routers hold their full prefix, so that the log can show it.
-    for router in (
-        health.router,
-        metrics.router,
-        dashboard.router,
-        cameras.router,
-        models.router,
-        pipelines.router,
-        events.router,
-        internal.router,
-    ):
+    for router in ROUTERS:
         app.include_router(router)
+    _add_extensions(app, installed, settings)
     app.router.routes.append(Dashboard(settings))
     return app
+
+
+def _add_extensions(app: FastAPI, installed: Extensions, settings: Settings) -> None:
+    paths = [route.path for each in ROUTERS for route in each.routes if isinstance(route, APIRoute)]
+    installed.prepare_routes({p.removeprefix(PREFIX).split("/")[0] for p in paths if PREFIX in p})
+    for each in installed.all:
+        for router in each.routers:
+            app.include_router(router, dependencies=[Depends(each.refuse_unless_active)])
+        if each.files:
+            app.router.routes.append(
+                Dashboard(settings, each.files, path=f"/extensions/{each.name}")
+            )
 
 
 def _own_hosts(settings: Settings) -> tuple[str, ...]:

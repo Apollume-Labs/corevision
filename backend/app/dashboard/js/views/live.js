@@ -28,6 +28,7 @@ export default function live(root, page) {
   full.hidden = !document.fullscreenEnabled;
   const problem = h("div", {});
   const slider = createSlider();
+  const below = h("div", {});
   const chooser = h("select", { id: "pipeline-choice", onChange: () => show(Number(chooser.value), null) });
   const choice = h("div", { class: "field" }, h("label", { for: "pipeline-choice" }, "Pipeline"), chooser);
   const grid = h("div", { class: "tiles" });
@@ -41,6 +42,7 @@ export default function live(root, page) {
       screen,
       h("div", { class: "live-head" }, h("div", {}, title, line), full),
       problem,
+      below,
       slider.element,
     ),
     h(
@@ -66,6 +68,33 @@ export default function live(root, page) {
     drawTiles();
     drawScreen();
   });
+
+  // ---- What extensions add to the large picture
+
+  const layers = new Map();
+  const attempt = (part, work) => {
+    try {
+      work();
+    } catch (error) {
+      console.error("A part of an extension does not work", error);
+      const layer = layers.get(part);
+      layer?.over?.remove();
+      layer?.below?.remove();
+      layers.set(part, null);
+    }
+  };
+  function addLayers() {
+    for (const part of page.extensions.liveLayers(layers)) {
+      attempt(part, () => {
+        const layer = part.liveLayer(page);
+        layers.set(part, layer);
+        if (layer.over) frame.append(layer.over);
+        if (layer.below) below.append(layer.below);
+      });
+    }
+    drawScreen();
+  }
+  page.onLeave(page.extensions.subscribe(addLayers));
 
   // ---- What is shown
 
@@ -203,6 +232,10 @@ export default function live(root, page) {
       view.picture && picture.via === "hls" && h("span", {}, "Some seconds behind"),
     ]);
     rebuildProblem([pipeline.state, pipeline.last_error, pipeline.missing, cameras.map((c) => c.name), controls.signature()], () => controls.note(pipeline));
+    for (const [part, layer] of layers) {
+      // `place` is the part of the preview that shows this camera, in percent.
+      if (layer) attempt(part, () => layer.show({ pipeline, camera, place: place ?? null, picture: view.picture, current: isCurrent() }));
+    }
   }
 
   // ---- The grid of cameras
@@ -387,6 +420,7 @@ export default function live(root, page) {
 
   // ---- Clocks
 
+  addLayers();
   page.onLeave(subscribe(update));
   page.poll(async () => {
     if (pipeline?.state !== "RUNNING") return;

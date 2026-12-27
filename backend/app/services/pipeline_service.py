@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.core.errors import BadGateway, Conflict, Invalid, NotFound, Unavailable
 from app.core.redact import mask_credentials
+from app.extensions.manager import Extensions
 from app.infrastructure.database import lock_configuration, violated_constraint
 from app.infrastructure.runtime_client import (
     CameraSource,
@@ -34,11 +35,19 @@ logger = logging.getLogger(__name__)
 
 
 class PipelineService:
-    def __init__(self, db: Session, runtime: RuntimeClient, settings: Settings, live: Live) -> None:
+    def __init__(
+        self,
+        db: Session,
+        runtime: RuntimeClient,
+        settings: Settings,
+        live: Live,
+        extensions: Extensions,
+    ) -> None:
         self.db = db
         self.runtime = runtime
         self.settings = settings
         self.live = live
+        self.extensions = extensions
 
     def create(self, data: PipelineCreate) -> PipelineResponse:
         lock_configuration(self.db)
@@ -62,16 +71,22 @@ class PipelineService:
         lock_configuration(self.db)
         pipeline = self.get(pipeline_id)
         _refuse_if_active(pipeline)
-        self._apply(pipeline, data.model_dump(exclude_unset=True))
-        return self._commit(pipeline)
+        changes = data.model_dump(exclude_unset=True)
+        before = {field: getattr(pipeline, field) for field in changes}
+        self._apply(pipeline, changes)
+        response = self._commit(pipeline, before)
+        self.extensions.after_change()
+        return response
 
     def delete(self, pipeline_id: int) -> None:
         lock_configuration(self.db)
         pipeline = self.get(pipeline_id)
         _refuse_if_active(pipeline)
+        self.extensions.before_delete(self.db, "pipeline", pipeline_id, pipeline.name)
         self.db.delete(pipeline)
         self.db.commit()
         self.live.forget(pipeline_id)
+        self.extensions.after_change()
 
     def start(self, pipeline_id: int) -> Pipeline:
         lock_configuration(self.db)
@@ -240,7 +255,8 @@ class PipelineService:
                 return port
         raise Conflict("no_free_port", f"All output ports from {low} to {high} are in use.")
 
-    def _commit(self, pipeline: Pipeline) -> PipelineResponse:
+    def _commit(self, pipeline: Pipeline, before: dict[str, Any] | None = None) -> PipelineResponse:
+        """`before`: the old values of the fields that an update sets."""
         name = pipeline.name
         try:
             self.db.flush()
@@ -252,6 +268,9 @@ class PipelineService:
         # Before the commit, as somebody could delete it right after.
         self.db.refresh(pipeline)  # its cameras and model may be others now
         response = PipelineResponse.model_validate(pipeline)
+        if before is not None:
+            changed = {field for field, old in before.items() if getattr(pipeline, field) != old}
+            self.extensions.pipeline_changed(self.db, pipeline.id, frozenset(changed))
         self.db.commit()
         return response
 

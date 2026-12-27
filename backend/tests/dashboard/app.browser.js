@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 // ---- What the app talks to
 
-const world = { api: true, database: true, runtime: true, frames: true, hangs: false, quiet: false, events: true, pipelines: [], cameras: [], models: [], score: null, calls: [], sent: [] };
+const world = { api: true, database: true, runtime: true, frames: true, hangs: false, quiet: false, events: true, pipelines: [], cameras: [], models: [], extensions: [], score: null, calls: [], sent: [] };
 const sockets = [];
 const peers = [];
 const timers = new Set();
@@ -102,7 +102,7 @@ window.clearInterval = (timer) => {
 
 const frame = document.createElement("div");
 const element = (tag, props) => Object.assign(document.createElement(tag), props);
-const nav = document.createElement("nav");
+const nav = element("nav", { className: "main-nav" });
 nav.append(element("a", { href: "#/" }), element("span", { id: "trouble" }));
 frame.append(element("button", { id: "skip" }), nav, element("div", { id: "lost" }), element("main", { id: "main" }));
 document.body.prepend(frame);
@@ -565,4 +565,38 @@ test("a slider that works again takes its complaint back", async () => {
   move("81");
   await until(() => world.sent.at(-1) === 0.81);
   await until(() => !shows("Move the slider again.")(), 1000);
+});
+
+test("an extension adds a link, pages and a part of the live page", async () => {
+  await begin("RUNNING");
+  await go("#/");
+  await until(playing);
+  const link = () => document.querySelector('nav a[href="#/notes"]');
+  assert.equal(link(), null);
+  world.extensions = [
+    { name: "notes", version: "1.0", state: "active", problem: null, script: "/tests/example_extension/dashboard/extension.js" },
+    { name: "other", version: null, state: "failed", problem: "It could not be loaded.", script: null },
+    { name: "gone", version: "1", state: "active", problem: null, script: "/tests/no-such-script.js" },
+  ];
+  refresh();
+  await until(link);
+  await until(() => $(".frame .example-over")?.textContent === "Entrance");
+  assert.ok(shows("Entrance, seen by the example")());
+  assert.equal(document.querySelectorAll(".example-over").length, 1);
+
+  await go("#/notes");
+  await until(shows("Made by the example"));
+  assert.equal(link().getAttribute("aria-current"), "page");
+  await go("#/notes/broken");
+  await until(shows("This page of an extension does not work."));
+  await go("#/nothing/here");
+  await until(shows("This page does not exist"));
+  await go("#/system");
+  await until(shows("Extension: other"));
+  assert.ok(shows("It could not be loaded.")());
+  assert.ok(shows("Its pages could not be loaded.")());
+  await go("#/");
+  await until(playing);
+  await until(() => $(".example-below"));
+  world.extensions = [];
 });

@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Extensions: installed Python packages can add tables, API routes, metrics and dashboard pages, see
+  [ADR 0005](docs/adr/0005-extensions.md). `GET /extensions` lists them.
 - Pipelines run in the video runtime. Their state follows it, also after the backend or the runtime
   restarted.
 - Live detections: the WebSocket `/ws/pipelines/{id}/events` and

@@ -11,6 +11,7 @@ from sqlalchemy.exc import OperationalError
 from alembic import command
 from app.core.config import load_settings
 from app.core.logging import configure_logging
+from app.extensions.manager import Extensions
 from app.infrastructure.database import make_engine
 
 ALEMBIC_INI = str(Path(__file__).parent.parent / "alembic.ini")
@@ -21,7 +22,7 @@ _PASSING = re.compile(r"starting up|shutting down|recovery|not yet accepting|too
 logger = logging.getLogger(__name__)
 
 
-def migrate(wait_seconds: float = 60) -> None:
+def migrate(wait_seconds: float = 60, extensions: Extensions | None = None) -> None:
     settings = load_settings()
     configure_logging(settings.log_level, sql=settings.sql_echo)
     engine = make_engine(settings)
@@ -40,9 +41,10 @@ def migrate(wait_seconds: float = 60) -> None:
                 raise SystemExit(1) from None
             logger.info("Waiting for the database: %s", reason)
             time.sleep(1)
-    engine.dispose()
     command.upgrade(Config(ALEMBIC_INI), "head")
     logger.info("The database is up to date")
+    (extensions or Extensions()).migrate(engine)
+    engine.dispose()
 
 
 if __name__ == "__main__":

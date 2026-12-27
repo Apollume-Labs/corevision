@@ -74,6 +74,7 @@ export const api = {
   health: (signal) => request("GET", "/health", { signal, timeout: 10000 }),
   ready: (signal) => request("GET", "/health/ready", { signal, timeout: 15000 }),
   config: (signal) => call("GET", "/config", undefined, { signal }),
+  extensions: (signal) => call("GET", "/extensions", undefined, { signal }),
 
   cameras: (signal) => all("/cameras", signal, 10000),
   createCamera: (data) => call("POST", "/cameras", data),

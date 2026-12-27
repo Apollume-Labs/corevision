@@ -517,6 +517,8 @@ class Api(Handler):
                 hls_url=str(self.settings.preview_hls_url).rstrip("/"),
             )
             return 200, config.model_dump()
+        if path == "/api/v1/extensions":
+            return 200, []
         if not world.up["database"]:
             raise Unavailable(
                 "database_unavailable", "The database is not available. Try again in a moment."

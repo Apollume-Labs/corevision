@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from starlette.requests import HTTPConnection
 
 from app.core.config import Settings
+from app.extensions.manager import Extensions
 from app.infrastructure.camera_checker import CameraChecker
 from app.infrastructure.runtime_client import RuntimeClient
 from app.infrastructure.triton_client import Triton
@@ -29,6 +30,7 @@ class Services:
     runtime: RuntimeClient
     live: Live
     class_names: ClassNames
+    extensions: Extensions
 
 
 async def get_services(connection: HTTPConnection) -> Services:
@@ -47,7 +49,7 @@ DbDep = Annotated[Session, Depends(get_db)]
 
 
 def camera_service(db: DbDep, services: ServicesDep) -> CameraService:
-    return CameraService(db, services.checker)
+    return CameraService(db, services.checker, services.extensions)
 
 
 def model_service(db: DbDep, services: ServicesDep) -> ModelService:
@@ -55,7 +57,9 @@ def model_service(db: DbDep, services: ServicesDep) -> ModelService:
 
 
 def pipeline_service(db: DbDep, services: ServicesDep) -> PipelineService:
-    return PipelineService(db, services.runtime, services.settings, services.live)
+    return PipelineService(
+        db, services.runtime, services.settings, services.live, services.extensions
+    )
 
 
 Cameras = Annotated[CameraService, Depends(camera_service)]

@@ -23,7 +23,8 @@ async def receive_reports(request: Request, services: ServicesDep) -> None:
     changed = []
     for message in reports.messages:
         if isinstance(message, DetectionsMessage):
-            live.add_event(message.run_id, message.event)
+            if live.add_event(message.run_id, message.event):
+                services.extensions.on_event(message.run_id, message.event)
         elif live.update(message.status):
             changed.append(message.status)
     if changed:
