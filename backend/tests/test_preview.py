@@ -62,7 +62,7 @@ def viewer(media: Media, login: FakeLogin, monkeypatch: pytest.MonkeyPatch) -> I
     settings = Settings(database_url="postgresql://nobody@127.0.0.1:1/nothing")
     app = create_app(settings, checks_login=login)
     previews, transport = previews_of(app), httpx.MockTransport(media)
-    for client_, name in ((previews.http, "http"), (previews.hls_http, "hls_http")):
+    for client_, name in ((previews.http, "http"), (previews.ending_http, "ending_http")):
         jar = client_.cookies.jar
         setattr(previews, name, httpx.AsyncClient(transport=transport, cookies=jar))
     with TestClient(app, base_url=BASE_URL) as client:
@@ -168,7 +168,7 @@ def test_a_slow_reader_is_cut_off(
         Settings(database_url="postgresql://nobody@127.0.0.1:1/nothing"), checks_login=login
     )
     previews = previews_of(app)
-    previews.http = previews.hls_http = httpx.AsyncClient(transport=httpx.MockTransport(media))
+    previews.http = previews.ending_http = httpx.AsyncClient(transport=httpx.MockTransport(media))
 
     async def scene() -> None:
         scope = {
@@ -210,6 +210,26 @@ def test_a_slow_reader_is_cut_off(
         watching.cancel()
 
     asyncio.run(scene())
+
+
+def test_offers_that_wait_have_an_end_too(
+    viewer: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(preview, "MOST_OWN_ANSWERS", 0)
+    answer = viewer.post("/preview/1/whep", content=b"offer", headers=OFFER)
+    assert error_code(answer, 429) == "too_many_previews"
+
+
+def test_a_service_that_takes_too_long(viewer: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def slow(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(3600)
+        raise AssertionError
+
+    monkeypatch.setattr(preview, "ANSWER_SECONDS", 0.1)
+    transport = httpx.MockTransport(slow)
+    monkeypatch.setattr(previews_of(viewer.app), "http", httpx.AsyncClient(transport=transport))
+    answer = viewer.post("/preview/1/whep", content=b"offer", headers=OFFER)
+    assert error_code(answer, 502) == "preview_unavailable"
 
 
 def test_large_offers_and_a_service_that_is_away(viewer: TestClient, media: Media) -> None:
