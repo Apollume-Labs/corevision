@@ -8,7 +8,15 @@ from sqlalchemy.engine import Engine
 from app.models.model import ModelStatus
 from app.models.pipeline import PipelineState
 from tests.fakes import FakeTriton
-from tests.helpers import API, add_model, add_pipeline, emptied_after_commit, error_code, set_state
+from tests.helpers import (
+    API,
+    add_model,
+    add_pipeline,
+    emptied_after_commit,
+    error_code,
+    own_connections,
+    set_state,
+)
 
 URL = f"{API}/models"
 
@@ -104,13 +112,13 @@ def test_reading_models_keeps_no_connection_and_asks_triton_once(
         add_model(client, name)
     app = client.app
     assert isinstance(app, FastAPI)
-    pool = app.state.services.engine.pool
     held: list[int] = []
-    triton.before_answer = lambda: held.append(pool.checkedout())
-    for path in (URL, f"{URL}/1"):
-        triton.calls = 0
-        assert client.get(path).status_code == 200
-        assert triton.calls == 1
+    with own_connections(app.state.services.engine) as own:
+        triton.before_answer = lambda: held.append(own())
+        for path in (URL, f"{URL}/1"):
+            triton.calls = 0
+            assert client.get(path).status_code == 200
+            assert triton.calls == 1
     assert held == [0, 0]
 
 

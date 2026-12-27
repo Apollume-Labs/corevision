@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from app.infrastructure.runtime_client import RuntimeUnavailable
 from app.services.live import Live
 from tests.fakes import FakeRuntime
-from tests.helpers import API
+from tests.helpers import API, own_connections
 
 URL = f"{API}/models"
 
@@ -78,22 +78,23 @@ def test_a_missing_runtime_costs_at_most_one_question(
 def test_a_slow_runtime_holds_up_neither_the_database_nor_others(
     client: TestClient, live: Live, runtime: FakeRuntime
 ) -> None:
-    pool = client.app.state.services.engine.pool  # type: ignore[attr-defined]
+    engine = client.app.state.services.engine  # type: ignore[attr-defined]
     asked, release, held = threading.Event(), threading.Event(), []
 
     def wait() -> None:
-        held.append(pool.checkedout())
+        held.append(own())
         asked.set()
         release.wait(10)
 
     runtime.before_labels = wait
     first = threading.Thread(target=add, args=(client, "a"))
-    first.start()
-    assert asked.wait(5)
-    started = time.monotonic()
-    assert classes(client) == [None]
-    assert time.monotonic() - started < 3
-    release.set()
-    first.join()
+    with own_connections(engine) as own:
+        first.start()
+        assert asked.wait(5)
+        started = time.monotonic()
+        assert classes(client) == [None]
+        assert time.monotonic() - started < 3
+        release.set()
+        first.join()
     assert classes(client) == [["person", "bicycle"]]
     assert held == [0]

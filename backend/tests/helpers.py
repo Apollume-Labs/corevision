@@ -1,5 +1,6 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from threading import get_ident
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -74,6 +75,26 @@ def emptied_after_commit(engine: Engine, table: str) -> Iterator[None]:
         event.remove(Session, "after_flush", flushed)
         event.remove(Session, "after_commit", committed)
     assert deleted == [1]
+
+
+@contextmanager
+def own_connections(engine: Engine) -> Iterator[Callable[[], int]]:
+    """How many connections the calling thread holds. The background tasks use the pool too."""
+    holders: dict[int, int] = {}
+
+    def taken(_: object, record: object, __: object) -> None:
+        holders[id(record)] = get_ident()
+
+    def given_back(_: object, record: object) -> None:
+        holders.pop(id(record), None)
+
+    event.listen(engine, "checkout", taken)
+    event.listen(engine, "checkin", given_back)
+    try:
+        yield lambda: [*holders.values()].count(get_ident())
+    finally:
+        event.remove(engine, "checkout", taken)
+        event.remove(engine, "checkin", given_back)
 
 
 def error_code(response: Any, status: int) -> str:
