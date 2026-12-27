@@ -106,7 +106,7 @@ API paths are relative to `/api/v1` unless noted. "Active" means a pipeline in
   - After stop, no runtime process or container for it remains and its port is free.
   - Restart returns to `RUNNING` with the same settings; ten restarts in a row leave no leftovers.
 - **B6. Clear start failures** (planned; §5.2, §5.3, D4). A failed start explains itself and can be retried.
-  - Model missing in Triton, or Triton down: `ERROR` within 30 s, and `last_error` names the model or Triton.
+  - Model missing in Triton, or Triton down: `ERROR` at most 30 s after the video process has loaded its plugins, and `last_error` names the model or Triton.
   - GPU unavailable, or a runtime crash: `ERROR` with a readable reason, and nothing left running.
   - After fixing the cause, start works from `ERROR` without recreating the pipeline.
   - Killing one pipeline's runtime sets it to `ERROR` within 15 s; another pipeline keeps sending events.
