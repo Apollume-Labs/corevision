@@ -65,14 +65,18 @@ jobs:
       # What needs a real page. The browser prints the page when all tests have ended.
       - name: Browser tests
         env:
-          BROWSER: chromedp/headless-shell:160.0.8195.45@sha256:4e0b5aa7371da0f37d5aec4287254ee074753ad220a25206332a11459ae2e0b0
+          VERSION: 159.0.8154.112
+          SHA256: 698e182d4e1144476a76e1453057a7cd8b4a5532270ff8813942df620b02a802
         run: |
+          curl --fail --silent --show-error --output browser.zip \
+            "https://storage.googleapis.com/chrome-for-testing-public/$VERSION/linux64/chrome-headless-shell-linux64.zip"
+          echo "$SHA256  browser.zip" | sha256sum --check
+          unzip -q browser.zip -d "$RUNNER_TEMP"
           python3 -m http.server 8123 --bind 127.0.0.1 --directory backend 2> /dev/null &
           page=http://127.0.0.1:8123/tests/dashboard/run.html
           curl --silent --output /dev/null --retry 10 --retry-connrefused "$page"
-          timeout 90 docker run --rm --init --network host --shm-size 1g \
-            --entrypoint /headless-shell/headless-shell "$BROWSER" \
-            --no-sandbox --disable-gpu --virtual-time-budget=300000 --dump-dom "$page" | tee result.txt
+          timeout 90 "$RUNNER_TEMP/chrome-headless-shell-linux64/chrome-headless-shell" --no-sandbox --disable-gpu \
+            --virtual-time-budget=300000 --dump-dom "$page" | tee result.txt
           grep --quiet ' passed, 0 failed' result.txt
 
   image:
