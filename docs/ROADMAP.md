@@ -158,7 +158,8 @@ API paths are relative to `/api/v1` unless noted. "Active" means a pipeline in
 ## Out of scope for v1
 
 - Training and dataset tools, Kubernetes, several hosts, multi-GPU scheduling (§2, Arch §9)
-- User accounts, roles, tokens, and access from other machines
+- Several user accounts and roles. There is one account and API tokens, see [ADR 0006](adr/0006-login.md)
+- Access from other machines without a proxy that you set up, see [Deployment](DEPLOYMENT.md#the-login)
 - Rules, zones, counting, alerts and reports: planned as a separate paid extension, see below
 - Event history in a database, JSONL export, video recording and playback
 - Sources other than RTSP; models other than bounding-box detectors; several models in one pipeline
