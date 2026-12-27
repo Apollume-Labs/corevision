@@ -14,6 +14,7 @@ strict content security policy (`backend/app/api/dashboard.py`).
 | `status.js`, `measures.js` | What states and measurements mean, and which actions a state allows |
 | `views/` | One file per page |
 | `pipeline-form.js`, `pipeline-actions.js` | Shared by the pages that show pipelines |
+| `first-steps.js` | What comes after the first camera and the first model |
 | `picture.js`, `player.js`, `preview.js` | The live picture: one connection per pipeline, WebRTC with HLS as fallback, and where each camera is in it |
 | `feed.js`, `stream.js`, `runs.js`, `silence.js`, `sightings.js` | The event WebSockets, and events turned into a short list of what was seen |
 | `dom.js`, `widgets.js`, `poll.js`, `format.js` | Small helpers |
@@ -28,7 +29,12 @@ strict content security policy (`backend/app/api/dashboard.py`).
 - A picture is only shown while new frames arrive. After 3 s without one, it is covered.
 - Coral (`--accent`) is for the chosen camera and the main button, and never means a problem. Problems
   and deleting are yellow (`--problem`), and always have words too.
-- While the API does not answer, states are "Unknown" and measurements are dashes.
+- While the API or its database does not answer, states are "Unknown" and measurements are dashes. The
+  last lists stay on the page, with a notice that they may be old, and a running picture goes on.
+- Say what happened and what to do next, in plain words (`errors.js`). The original of a failure stays
+  one click away under "Details", so that it can be reported.
+- What can be clicked is at least 44 px high. A control that cannot be used now gets `aria-disabled` and
+  stays, so that the keyboard focus is not lost.
 - Do not ask `/models` or `/health/ready` often: without Triton they take seconds. Use `poll()`, which
   waits for the answer first and rests while the page is hidden.
 
@@ -44,6 +50,8 @@ strict content security policy (`backend/app/api/dashboard.py`).
   opened, and keep 200 lines for each pipeline.
 - Track numbers start again with every run, so the page keeps runs apart. It notices a new run by the
   state of the pipeline, or when the event connection is closed with code 4001.
+- Start and Stop take turns in the same place. After an answer the button rests for 1 s, so that a double
+  click does not undo itself.
 - A camera's picture is covered when its status is offline, or when its events stop while the event
   connection is open: for 4 s, or longer when the pipeline skips frames (`silence.js`).
 - After 30 s in the background, the page closes its video and events. It opens them again when shown.
@@ -79,5 +87,16 @@ run with Node 24:
 node --test backend/tests/dashboard/*.test.js
 ```
 
-<http://127.0.0.1:8700/_repo/tests/dashboard/run.html> runs them in a browser, and also
-`elements.browser.js`, which needs a real page. CI does not run that one.
+<http://127.0.0.1:8700/_repo/tests/dashboard/run.html> runs them in a browser, and also two files that
+need a real page: `elements.browser.js`, and `app.browser.js`, which runs the whole app with a made-up API,
+events and video. Any static file server does too. In `backend`:
+
+```
+python -m http.server 8123 --bind 127.0.0.1
+```
+
+Then a Chromium browser on the same computer prints the result, and does not really wait for the timers:
+
+```
+chrome --headless --virtual-time-budget=300000 --dump-dom http://127.0.0.1:8123/tests/dashboard/run.html
+```
