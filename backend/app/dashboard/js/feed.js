@@ -17,6 +17,11 @@ let hiddenSince = document.hidden ? Date.now() : null;
 
 export const inBackground = () => hiddenSince !== null && Date.now() - hiddenSince >= HIDDEN;
 
+// A camera counts as silent from now on, not from its last event.
+function notSilentYet({ heard }) {
+  for (const camera of heard.keys()) heard.set(camera, Date.now());
+}
+
 function follow() {
   if (!store.pipelines) return;
   const ids = new Set(store.pipelines.map((p) => p.id));
@@ -53,6 +58,7 @@ function follow() {
         },
         onState(next) {
           if (next.state === "waiting" && feed.state.state === "open") feed.gap = true;
+          if (next.state === "open") notSilentYet(feed); // the last events are from before the connection was lost
           feed.state = next;
         },
       });
@@ -69,7 +75,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) setTimeout(follow, HIDDEN + 100);
   else {
     // Timers were slow in the background, so do not call the cameras silent at once.
-    for (const { heard } of feeds.values()) for (const camera of heard.keys()) heard.set(camera, Date.now());
+    feeds.forEach(notSilentYet);
     follow();
   }
 });

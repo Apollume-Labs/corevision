@@ -4,7 +4,7 @@ import { feedState, hadGap, openedAt, seen } from "../feed.js";
 import { refresh, store, subscribe } from "../store.js";
 import { button, empty, errorNote, loading } from "../widgets.js";
 
-const SHOWN = 200;
+const SHOWN = 200; // rows, so that the page stays quick; each pipeline also keeps this many
 
 export default function events(root, page) {
   let kind = null;
@@ -12,8 +12,9 @@ export default function events(root, page) {
   const kinds = h("div", { class: "pills", role: "group", "aria-label": "Kind of object" });
   const tools = h("div", { hidden: true }, kinds, h("div", { class: "field tools" }, h("label", { for: "by-camera" }, "Camera"), byCamera));
   const note = h("p", { class: "lead" });
+  const cut = h("p", { class: "lead", hidden: true });
   const body = h("div", {}, loading("Loading"));
-  root.append(h("h1", { tabindex: "-1" }, "Events"), note, tools, body);
+  root.append(h("h1", { tabindex: "-1" }, "Events"), note, tools, cut, body);
   const rebuildKinds = memo(kinds);
   const rebuildCameras = memo(byCamera);
   const rebuild = memo(body);
@@ -50,8 +51,10 @@ export default function events(root, page) {
     tools.hidden = all.length === 0;
     note.textContent = words();
 
-    const rows = here
-      .filter((s) => kind === null || s.class === kind)
+    const chosen = here.filter((s) => kind === null || s.class === kind);
+    cut.textContent = chosen.length > SHOWN ? `The newest ${SHOWN} of ${chosen.length} are shown. Choose a kind or a camera to see others.` : "";
+    cut.hidden = chosen.length <= SHOWN;
+    const rows = chosen
       .slice(0, SHOWN)
       .map((s) => ({
         time: clock(s.first * 1000),
@@ -87,7 +90,7 @@ export default function events(root, page) {
   function words() {
     const running = store.pipelines.filter((p) => p.state === "RUNNING");
     const lost = running.filter((p) => ["waiting", "refused"].includes(feedState(p.id).state));
-    const since = `Everything seen since you opened this page at ${clock(openedAt)}, up to the newest ${SHOWN}. Older events are not kept.`;
+    const since = `Everything seen since you opened this page at ${clock(openedAt)}, up to the newest ${SHOWN} of each pipeline. Older events are not kept.`;
     if (lost.length > 0) return `The connection to ${lost.map((p) => p.name).join(", ")} is lost, so new events are missing. Trying again.`;
     return running.some((p) => hadGap(p.id)) ? `${since} The connection was away for a while, so some may be missing.` : since;
   }

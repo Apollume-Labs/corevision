@@ -367,6 +367,32 @@ test("objects of two runs are kept apart", async () => {
   assert.equal(await rows(), 3);
 });
 
+test("a list of events that is cut says so, and the kinds reach the rest", async () => {
+  const first = await begin("RUNNING");
+  ids += 1;
+  world.pipelines = [first, { ...first, id: ids, name: `Pipeline ${ids}` }];
+  refresh();
+  const socket = (id) => sockets.filter((s) => s.id === id).at(-1);
+  await until(() => socket(ids));
+  await go("#/events");
+  const time = Date.now() / 1000 - 60;
+  const see = (id, kind, count, start) => {
+    const detections = Array.from({ length: count }, (_, i) => ({ class: kind, score: 0.9, track_id: start + i, xyxy: [0, 0, 1, 1] }));
+    socket(id).onmessage({ data: JSON.stringify({ pipeline_id: id, camera_id: 1, ts: time + start / 1000, frame_id: start, detections }) });
+  };
+  const rows = () => all("table.events tbody tr").length;
+  see(first.id, "person", 150, 1);
+  await until(() => rows() === 150);
+  assert.equal(shows("are shown")(), false);
+  see(ids, "car", 120, 1000);
+  await until(shows("The newest 200 of 270 are shown. Choose a kind or a camera to see others."));
+  assert.equal(rows(), 200);
+  assert.ok(shows("up to the newest 200 of each pipeline")());
+  all(".pills button").find((b) => b.textContent.startsWith("Person")).click();
+  assert.equal(rows(), 150);
+  assert.equal(shows("are shown")(), false);
+});
+
 test("a camera whose events stop has no signal, and a new run begins without that", async () => {
   const { id } = await begin("RUNNING");
   await go("#/");
@@ -471,6 +497,12 @@ test("a lost connection does not call the cameras silent", async () => {
   socket.onclose({ code: 1006, reason: "" });
   await until(shows("The connection is lost"));
   await pause(5000);
+  assert.equal(shows("No signal")(), false);
+  assert.equal(playing(), true);
+  await until(() => sockets.filter((s) => s.id === id).at(-1) !== socket);
+  world.events = true;
+  sockets.filter((s) => s.id === id).at(-1).onopen(); // the first event may come a moment later
+  await pause(1500);
   assert.equal(shows("No signal")(), false);
   assert.equal(playing(), true);
 });
