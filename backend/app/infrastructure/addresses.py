@@ -123,7 +123,7 @@ def look_up(host: str, deadline: float, slots: Slots | None = None) -> list[Addr
 def is_this_machine(address: Address) -> bool:
     """Whether a connection to it would come from the same address. Sends nothing.
 
-    False for loopback, which every caller has its own rule for.
+    False for loopback, which every caller decides about by itself.
     """
     if address.is_loopback:
         return False
