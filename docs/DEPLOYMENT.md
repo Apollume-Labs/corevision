@@ -48,7 +48,11 @@ Open `http://127.0.0.1:8889/live/8601/` in a browser to watch the pipeline with 
 - "Pictures skipped" (`frames_dropped`) counts from the start of a run. A few seconds of video are always
   skipped at the start, while the model warms up. If the number goes on growing, the PC is too busy:
   other programs that move much memory slow the detection down, even when the graphics card is not
-  full. Close them, or use fewer cameras.
+  full. Close them, use fewer cameras, or check fewer pictures, see the next point.
+- Every picture of every camera is checked unless you change that, and with many cameras it can be too
+  much for the graphics card: the pipeline starts, but runs slowly and skips pictures all the time. Then set
+  "Pictures to skip" (`infer_interval`) in the pipeline to 1 or 2. The preview keeps its full speed.
+  Pictures that are not checked give no events, so an object seen very shortly can be missed.
 - When the runtime restarts, all its pipelines end and have to be started again.
 - When the backend cannot reach the runtime for 15 seconds, it gives up all active pipelines: they show
   `ERROR`, "The video runtime cannot be reached." Runs that are still going are ended when the runtime
