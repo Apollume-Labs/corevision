@@ -165,6 +165,12 @@ def scenario(supervisor: subprocess.Popen[bytes], log: Path, model: str) -> None
 
     start(901, 1, 8619, ["cam-1", "cam-2"], model)
     wait_for(901, "RUNNING", 60)  # a first start loads all plugins
+    # The worker reads it back from nvinferserver, and writes it before the graph starts.
+    check(
+        "batch size 2, chosen automatically" in log.read_text(),
+        "nvinferserver has the batch size for two cameras",
+        [line for line in log.read_text().splitlines() if "batch" in line],
+    )
     wait("both cameras are online", lambda: online(901) == [True, True], 15, lambda: status(901))
     for camera_id in (1, 2):
         wait(

@@ -16,6 +16,7 @@ from nightglass_runtime.contract import Start
 from tests.conftest import request
 from tests.gst import GLib, Gst, until
 
+from nightglass_runtime.deepstream import batch  # isort: skip
 from nightglass_runtime.deepstream import worker as module  # isort: skip
 from nightglass_runtime.deepstream.decoders import Decoders  # isort: skip
 
@@ -30,7 +31,29 @@ class FakeLibrary:
         return None if self.frames is None else json.dumps(self.frames).encode()
 
 
+class FakeInfer:
+    """nvinferserver, as far as its batch size goes. 0 is what it has when nobody sets one."""
+
+    def __init__(self) -> None:
+        self.size = 0
+
+    def set_property(self, name: str, value: int) -> None:
+        assert name == "batch-size"
+        self.size = value
+
+    def get_property(self, name: str) -> int:
+        assert name == "batch-size"
+        return self.size
+
+
 class FakeWorker(module.Worker):
+    limit: int | None = 8  # of the model; None: Triton does not answer
+
+    def _limit(self) -> int:
+        if self.limit is None:
+            raise batch.NoAnswer("Connection refused")
+        return self.limit
+
     def _build(self, config_path: str) -> None:
         self._pipe = Gst.Pipeline.new(None)
         self._mux = Gst.ElementFactory.make("funnel", "mux")
@@ -39,6 +62,7 @@ class FakeWorker(module.Worker):
         self._pipe.add(self._mux)
         self._pipe.add(sink)
         self._mux.link(sink)
+        self._infer = FakeInfer()
         self.fail_after = -1
         self._decoders = Decoders(self._pipe, self._mux, self.make)
 
@@ -67,12 +91,12 @@ def make(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., FakeWorker]]
     made = []
 
     def make(cameras: int = 1, batch_size: int | None = 1, limit: int | None = 8) -> FakeWorker:
-        monkeypatch.setattr(module, "model_limit", lambda *_args: limit)
         addresses = [{"id": i + 3, "rtsp_url": "rtsp://192.0.2.1/s"} for i in range(cameras)]
         body = request(cameras=addresses)
         body["settings"]["batch_size"] = batch_size
         start = Start.model_validate(body)
         made.append(FakeWorker(start, "", "triton:8001", io.StringIO(), b""))
+        made[-1].limit = limit
         return made[-1]
 
     yield make
@@ -136,61 +160,87 @@ TOO_LARGE = (
 
 
 @pytest.mark.parametrize(
-    ("cameras", "batch_size", "limit", "expected"),
+    ("cameras", "batch_size", "expected", "how"),
     [
-        (4, None, 8, 4),
-        (9, None, 8, 8),
-        (9, None, 1, 1),
-        (9, None, 16, 9),
-        (9, 3, 8, 3),
-        (2, 8, 8, 8),
-        (9, None, None, 1),  # Triton does not tell: one is always possible
-        (9, 3, None, 3),
+        (4, None, 4, "chosen automatically"),
+        (9, None, 8, "chosen automatically"),
+        (9, 3, 3, "set in the pipeline"),
     ],
 )
-def test_the_batch_size(
+def test_nvinferserver_gets_the_batch_size(
     make: Callable[..., FakeWorker],
+    capfd: pytest.CaptureFixture[str],
     cameras: int,
     batch_size: int | None,
-    limit: int | None,
     expected: int,
+    how: str,
 ) -> None:
-    assert make(cameras, batch_size, limit)._batch_size == expected
+    worker = make(cameras, batch_size)
+    sizes: list[int] = []
+    worker._set_playing = lambda: sizes.append(worker._infer.size)  # type: ignore[method-assign]
+    assert worker._play() is True
+    assert sizes == [expected]  # it cannot be changed once the graph plays
+    assert f"batch size {expected}, {how}" in capfd.readouterr().err.splitlines()
+
+
+def test_triton_answers_while_the_graph_waits(
+    make: Callable[..., FakeWorker], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(batch, "PAUSE", 0.1)
+    worker = make(9, None, None)
+    timer = threading.Timer(1.5, setattr, (worker, "limit", 8))
+    timer.start()
+    assert worker._play() is True
+    timer.join()
+    assert worker._infer.size == 8
+    # The supervisor must not take the worker for dead meanwhile.
+    assert [report["type"] for report in worker.reports] == ["stats"]
+
+
+def test_triton_stays_away(
+    make: Callable[..., FakeWorker], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The text is that of a graph that does not start, and it comes in time."""
+    monkeypatch.setattr(module, "PLAYING_TIMEOUT", 1.0)
+    worker, go_on = make(9, None, None), threading.Event()
+    monkeypatch.setattr(batch, "PAUSE", 0.1)
+    monkeypatch.setattr(batch, "WAIT", 0.5)
+    monkeypatch.setattr(worker, "_set_playing", go_on.wait)
+    assert worker._play() is False
+    go_on.set()
+    assert worker._infer.size == 1
+    assert worker.errors == ["Triton could not run the model 'yolox_s' (not ready within 1 s)."]
+
+
+def test_the_waiting_leaves_time_for_the_graph() -> None:
+    assert batch.WAIT + batch.TIMEOUT < module.PLAYING_TIMEOUT - 5
+
+
+def test_a_stop_while_triton_is_asked(make: Callable[..., FakeWorker]) -> None:
+    worker = make(9, None, None)
+    timer = threading.Timer(0.3, worker._ended.set)
+    timer.start()
+    began = time.monotonic()
+    assert worker._play() is False
+    timer.join()
+    assert time.monotonic() - began < 5
+    assert (worker.errors, worker._code) == ([], 0)
 
 
 def test_a_batch_size_above_the_limit_of_the_model(make: Callable[..., FakeWorker]) -> None:
-    with pytest.raises(RuntimeError) as error:
-        make(9, 12)
-    assert str(error.value) == TOO_LARGE
+    worker = make(9, 12)
+    assert worker._play() is False
+    assert (worker.errors, worker._code) == ([TOO_LARGE], 1)
 
 
-def test_triton_refuses_the_batch_size_later(
-    make: Callable[..., FakeWorker], monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_triton_refuses_the_batch_size_later(make: Callable[..., FakeWorker]) -> None:
     """It did not answer the first question, or has loaded the model again with another limit."""
     worker = make(9, 12, None)
-    monkeypatch.setattr(module, "model_limit", lambda *_args: 8)
+    assert worker._play() is True
+    worker.limit = 8
     infer = worker._pipe.get_by_name("infer")
     worker._on_message(None, Gst.Message.new_error(infer, _gerror(), ""))
     assert worker.errors == [TOO_LARGE]
-
-
-@pytest.mark.parametrize(
-    ("program", "expected"),
-    [
-        ("import sys; print(8 if sys.argv[1:] == ['triton:8001', 'yolox_s', '1'] else 0)", 8),
-        ("import sys; sys.exit('unknown model')", None),
-        ("import sys; sys.stdin.read(); print(4)", 4),  # it must not get our orders
-        ("import time; time.sleep(60)", None),
-    ],
-)
-def test_asking_triton_for_the_limit(
-    monkeypatch: pytest.MonkeyPatch, program: str, expected: int | None
-) -> None:
-    monkeypatch.setattr(module, "MODEL_LIMIT", (sys.executable, "-c", program))
-    monkeypatch.setattr(module, "MODEL_LIMIT_TIMEOUT", 2.0)
-    model = Start.model_validate(request()).model
-    assert module.model_limit("triton:8001", model) == expected
 
 
 def test_the_end_of_the_whole_graph_is_reported(make: Callable[..., FakeWorker]) -> None:

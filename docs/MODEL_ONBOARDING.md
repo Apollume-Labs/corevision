@@ -27,6 +27,9 @@ Triton for it at each start:
 - A pipeline without a `batch_size` puts one picture of each camera into a request, or as many as the
   model takes. The pictures of more cameras go into several requests, so there can be more cameras than
   `max_batch_size`.
+- If Triton is still starting, the runtime asks again for some seconds. Without an answer a pipeline for
+  several cameras goes on with one picture in each request, and the log of the runtime has a warning. The
+  log always names the batch size that is used.
 - A `batch_size` above it is refused: the pipeline ends in `ERROR` and `last_error` has both numbers.
 
 ### Optional: a TensorRT engine

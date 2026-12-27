@@ -266,7 +266,8 @@ class Run:
             text = mask_credentials(line.decode(errors="replace").rstrip())[:MAX_TEXT]
             count += 1
             if count <= MAX_LOG_LINES:
-                self._log.info("worker: %s", text)
+                level = logging.WARNING if text.startswith("WARNING: ") else logging.INFO
+                self._log.log(level, "worker: %s", text)
             else:
                 last.append(text)
         if last and not self._stopping:

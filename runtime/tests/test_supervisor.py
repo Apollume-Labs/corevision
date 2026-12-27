@@ -308,6 +308,24 @@ def test_a_process_that_stays_after_its_output_has_ended(
     play(scenario, "lingers", Limits(stop=20, killed=0.3))
 
 
+def test_a_warning_of_the_worker_is_logged_as_one(
+    play: RunScenario, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+
+    async def scenario(bench: Bench) -> None:
+        await bench.supervisor.start(start_request())
+        await bench.wait_for("RUNNING")
+        await bench.supervisor.stop(1, 1)
+
+    play(scenario, "warns")
+    lines = [(r.levelname, r.getMessage()) for r in caplog.records if "worker: " in r.getMessage()]
+    assert lines == [
+        ("INFO", "worker: all is well"),
+        ("WARNING", "worker: WARNING: something is not"),
+    ]
+
+
 def test_a_very_long_log_line_is_replaced(
     play: RunScenario, caplog: pytest.LogCaptureFixture
 ) -> None:

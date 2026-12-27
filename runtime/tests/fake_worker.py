@@ -36,6 +36,9 @@ def main() -> None:
     if behaviour == "long_line":
         sys.stderr.write("rtsp://h/" + "pass" * 10_000 + "\n")
         sys.stderr.flush()
+    if behaviour == "warns":
+        sys.stderr.write("all is well\nWARNING: something is not\n")
+        sys.stderr.flush()
     if behaviour == "noise":
         sys.stdout.write("not a report\n[]\n{}\n" * 10)
         for i in range(1000):

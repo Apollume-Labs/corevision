@@ -10,7 +10,7 @@ The program is started once per run and talks over its standard streams:
   `{"type": "stats", "cameras": [...], "avg_inference_latency_ms": 1.5}` every second,
   `{"type": "events", "events": [...]}`,
   `{"type": "error", "error": "a text that is safe to show"}` before it ends because of a failure.
-* stderr: text for the log.
+* stderr: text for the log. A line that begins with `WARNING: ` is logged as a warning.
 """
 
 from pathlib import Path
