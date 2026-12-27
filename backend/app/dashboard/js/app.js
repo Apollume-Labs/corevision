@@ -89,11 +89,14 @@ function oldness() {
 }
 subscribe(() => setText(document.getElementById("lost"), oldness()));
 
+let backAt = 0;
 onReach((ok) => {
   const back = ok && health.reachable === false;
   health.reachable = ok;
   healthChanged();
-  if (back) {
+  // Not again and again when only one address fails and the others answer.
+  if (back && Date.now() - backAt > 2000) {
+    backAt = Date.now();
     healthPoll.now();
     current?.refresh();
   }
