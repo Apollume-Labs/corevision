@@ -115,18 +115,23 @@ class Extensions:
 
     def _installed(self) -> list[EntryPoint]:
         """Package by package, because one with a damaged list must not hide the others."""
-        found: dict[tuple[str, str], EntryPoint] = {}
+        found: list[EntryPoint] = []
+        seen: set[str] = set()
         for package in distributions():
+            # Python uses the first of a name. Others are leftovers.
+            name = re.sub(r"[-_.]+", "-", _name_of(package)).lower()
+            if name in seen:
+                continue
+            seen.add(name)
             try:
-                for each in package.entry_points.select(group=GROUP):
-                    found.setdefault((each.name, each.value), each)  # a path can be there twice
+                found += package.entry_points.select(group=GROUP)
             except Exception:
                 damaged = Loaded(_name_of(package))
                 damaged.fail(
                     f"The list of what the package offers is damaged. {_SEE_LOG}", trace=True
                 )
                 self.all.append(damaged)
-        return sorted(found.values(), key=lambda each: each.name)
+        return sorted(found, key=lambda each: each.name)
 
     def _load(self, found: EntryPoint | type[Extension]) -> Loaded:
         loaded = Loaded(str(getattr(found, "name", "unnamed")))
@@ -194,13 +199,19 @@ class Extensions:
     # ---- Tables
 
     def migrate(self, engine: Engine) -> None:
+        too_slow = False
         for each in self._usable():
             if each.migrations is None:
+                continue
+            if too_slow:
+                # Alembic can only do one at a time in a process, and that one goes on.
+                each.fail("Its tables were not looked at, because those of another took too long.")
                 continue
             try:
                 _limited(partial(_upgrade, engine, each.name, each.migrations), MIGRATE_SECONDS)
             except _TooSlow:
                 # The process ends soon, and its transaction with it.
+                too_slow = True
                 each.fail(f"Its tables took longer than {MIGRATE_SECONDS:.0f} seconds.")
             except Exception:
                 # The transaction undid all of it. The backend sees that the tables are old.
@@ -315,7 +326,9 @@ class Extensions:
             try:
                 if not each.measuring.acquire(timeout=METRICS_SECONDS):
                     raise _TooSlow("the call before has not returned")
-                found += _limited(partial(_measure, each, engine), METRICS_SECONDS)
+                found += _limited(
+                    partial(_measure, each, engine), METRICS_SECONDS, at_end=each.measuring.release
+                )
             except Exception:
                 each.count_error("metrics")
         return found
@@ -368,6 +381,8 @@ def _routers(extension: Extension) -> tuple[APIRouter, ...]:
     for router in extension.routers():
         if not isinstance(router, APIRouter):
             raise _Refused("It has routes that are not in an APIRouter.")
+        for route in router.routes:
+            _first_part(route)
         plain = type(APIRouter().lifespan_context)
         if router.on_startup or router.on_shutdown or type(router.lifespan_context) is not plain:
             raise _Refused(
@@ -379,8 +394,6 @@ def _routers(extension: Extension) -> tuple[APIRouter, ...]:
     # One route that cannot be described would take the description of all others with it.
     probe = FastAPI()
     for copy in copies:
-        for route in copy.routes:
-            _first_part(route)
         probe.include_router(copy)
     probe.openapi()
     return tuple(copies)
@@ -400,21 +413,21 @@ class _Measured(Collector):
 
 
 def _measure(each: Loaded, engine: Engine) -> bytes:
-    try:
-        with Session(engine) as db:
-            metrics = [*each.extension.metrics(db)]  # type: ignore[union-attr]
-        names = {m.name for m in metrics} | {s.name for m in metrics for s in m.samples}
-        if not all(name.startswith(f"nightglass_{each.name}_") for name in names):
-            raise ValueError("a metric has a name that does not belong to the extension")
-        registry = CollectorRegistry()
-        registry.register(_Measured(metrics))
-        return generate_latest(registry)
-    finally:
-        each.measuring.release()
+    with Session(engine) as db:
+        metrics = [*each.extension.metrics(db)]  # type: ignore[union-attr]
+    names = {m.name for m in metrics} | {s.name for m in metrics for s in m.samples}
+    if not all(name.startswith(f"nightglass_{each.name}_") for name in names):
+        raise ValueError("a metric has a name that does not belong to the extension")
+    registry = CollectorRegistry()
+    registry.register(_Measured(metrics))
+    return generate_latest(registry)
 
 
-def _limited[T](work: Callable[[], T], seconds: float) -> T:
-    """In a thread, so that one that hangs, or that wants to end the process, does neither here."""
+def _limited[T](
+    work: Callable[[], T], seconds: float, at_end: Callable[[], None] = lambda: None
+) -> T:
+    """In a thread, so that one that hangs, or that wants to end the process, does neither here.
+    `at_end` is called when `work` has really ended, or could not begin."""
     results: list[T] = []
     errors: list[BaseException] = []
 
@@ -423,9 +436,15 @@ def _limited[T](work: Callable[[], T], seconds: float) -> T:
             results.append(work())
         except BaseException as error:
             errors.append(error)
+        finally:
+            at_end()
 
     thread = threading.Thread(target=run, daemon=True)
-    thread.start()
+    try:
+        thread.start()
+    except RuntimeError:  # the system has no more threads
+        at_end()
+        raise
     thread.join(seconds)
     if errors:
         raise _as_exception(errors[0])
@@ -490,7 +509,8 @@ async def _in_thread(
             done.cancel()
             with lock:
                 given_up = True
-            if ended_well:  # just now
+                just_now = ended_well
+            if just_now:
                 threading.Thread(target=clean_up, daemon=True).start()
     if not in_time:
         raise _TooSlow

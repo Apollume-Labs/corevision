@@ -68,7 +68,7 @@ can hold passwords.
 | Loading it or asking for its routes takes more than 20 s each | It is not used |
 | A route cannot be described in the API reference, or a router wants to run something at the start | It is not used |
 | The list in its package is damaged | It is named by its package, and the others are used |
-| Its migration fails, or takes more than 10 minutes | All of it is undone, and the base is up to date. The backend sees that the tables are old and does not use it |
+| Its migration fails, or takes more than 10 minutes | All of it is undone, and the base is up to date. The backend sees that the tables are old and does not use it. After one that took too long, the tables of the extensions behind it are left as they are too, until the next start |
 | The database does not answer yet | It is tried again every 5 s |
 | The database answers, but `start` still reports that one does not | It is not used after 3 tries |
 | `start` fails, or takes more than 60 s | It is not used |
@@ -87,7 +87,7 @@ These limits are accepted, because only the administrator installs extensions, a
 
 - One that waits in `on_event` holds up the backend, and one that waits in `before_delete` or
   `pipeline_changed` holds up all changes. A time limit is not possible there: the first runs in the event loop, and the
-  others share the transaction of the change.
+  others share the transaction of the change. One that waits in `after_change` holds up the request that made the change.
 - It can use up memory, or end the process on purpose.
 - A script without end stops the dashboard in that browser.
 - When a data model of its routes has the name of one of the base, the API reference shows both with longer names. So its

@@ -568,6 +568,9 @@ test("a slider that works again takes its complaint back", async () => {
 });
 
 test("an extension adds a link, pages and a part of the live page", async () => {
+  const { error } = console;
+  const written = [];
+  console.error = (...what) => written.push(what.map(String).join(" "));
   await begin("RUNNING");
   await go("#/");
   await until(playing);
@@ -601,4 +604,6 @@ test("an extension adds a link, pages and a part of the live page", async () => 
   await until(playing);
   await until(() => $(".example-below"));
   world.extensions = [];
+  console.error = error;
+  assert.equal(written.length, 3, written.join("; ")); // no script, a broken page, and one that leaves badly
 });

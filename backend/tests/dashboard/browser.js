@@ -2,6 +2,12 @@
 const tests = [];
 // What goes wrong outside of a test, for example in a timer, fails the run as well.
 const strays = [];
+// Errors that the page only writes down (tell.js). A test that expects some replaces this.
+const write = console.error;
+console.error = (...what) => {
+  strays.push(what.map((each) => String(each?.stack ?? each)).join(" "));
+  write.apply(console, what);
+};
 addEventListener("error", (event) => strays.push(event.message));
 addEventListener("unhandledrejection", (event) => strays.push(String(event.reason?.stack ?? event.reason)));
 export const test = (name, run) => tests.push([name, run]);

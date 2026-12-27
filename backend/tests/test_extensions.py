@@ -560,6 +560,55 @@ def test_a_migration_that_hangs_does_not_hold_up_the_backend(
     assert extensions.all[0].state is State.FAILED
 
 
+def test_nothing_is_migrated_after_one_that_hangs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Alembic has one state for the whole process, so its later steps would go to the next one."""
+    monkeypatch.setattr(manager, "MIGRATE_SECONDS", 0.2)
+    (tmp_path / "versions").mkdir()
+    (tmp_path / "versions" / "one.py").write_text(
+        "import time\nrevision = 'a1'\ndown_revision = None\ndef upgrade():\n    time.sleep(1)\n"
+    )
+    engine = memory()
+    extensions = Extensions([like(migrations=tmp_path), Notes])
+    extensions.migrate(engine)
+    assert [each.state for each in extensions.all] == [State.FAILED, State.FAILED]
+    assert "another took too long" in str(extensions.all[1].problem)
+
+
+def test_metrics_come_back_after_a_thread_could_not_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(_: object) -> None:
+        raise RuntimeError("can't start new thread")
+
+    extensions = Extensions([Plain])
+    extensions.all[0].state = State.ACTIVE
+    with monkeypatch.context() as patched:
+        patched.setattr("threading.Thread.start", refuse)
+        extensions.metrics(memory())
+    assert extensions.all[0].errors["metrics"] == 1
+    extensions.metrics(memory())
+    assert extensions.all[0].errors["metrics"] == 1
+
+
+def test_a_nested_router_is_refused_for_the_right_reason() -> None:
+    outer = APIRouter()
+    outer.include_router(router("/api/v1/mine")(None)[0])
+    with running(like(routers=lambda _: [outer])) as (client, _):
+        assert "normal API route" in str(listed(client)[0]["problem"])
+
+
+def test_a_leftover_of_an_older_version_does_not_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for place, target in (("new", "tests.test_extensions:Plain"), ("old", "gone.away:Plain")):
+        info = tmp_path / place / "Pk_x-1.0.dist-info"
+        info.mkdir(parents=True)
+        (info / "METADATA").write_text("Metadata-Version: 2.1\nName: Pk_x\nVersion: 1\n")
+        (info / "entry_points.txt").write_text(f"[nightglass.extensions]\nplain = {target}\n")
+    monkeypatch.setattr(sys, "path", [str(tmp_path / "new"), str(tmp_path / "old"), *sys.path])
+    assert [(e.name, e.state) for e in Extensions().all] == [("plain", State.STARTING)]
+
+
 def test_alembic_does_not_want_to_drop_tables_of_extensions() -> None:
     engine = memory()
     names = ("cameras", "old_things", "notes_notes", "notesbook", "alembic_version_notes")
