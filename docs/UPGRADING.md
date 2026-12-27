@@ -57,7 +57,8 @@ Leave out `--profile gpu` if you do not use it.
    docker compose logs backend
    ```
 
-6. Start your pipelines again, and give your other programs their tokens.
+6. Give your other programs their tokens, and start your pipelines again. For up to a minute a pipeline can still show that
+   it runs. Then it shows "The video runtime was restarted", and you can start it.
 
 ### Go back
 
@@ -81,7 +82,7 @@ removed. Cameras, models and pipelines stay, also those you added since.
    docker compose --profile gpu up --build -d
    ```
 
-3. Start your pipelines again.
+3. Start your pipelines again, as after the upgrade.
 
 **Step 1 forgotten?** Then `migrate` ends with `Can't locate revision identified by 'e7a1d94c20f6'`, and the backend does
 not start. Nothing is lost. Change to the new version again with `git checkout -`, build it with
