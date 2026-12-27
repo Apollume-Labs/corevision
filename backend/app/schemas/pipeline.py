@@ -26,7 +26,9 @@ class PipelineCreate(Request):
     name: Name
     camera_ids: CameraIds
     model_id: Id
-    batch_size: BatchSize | None = Field(default=None, description="null: one frame per camera, or as many as the model takes")
+    batch_size: BatchSize | None = Field(
+        default=None, description="null: one frame per camera, or as many as the model takes"
+    )
     infer_interval: InferInterval = 0
     threshold: Threshold = 0.5
     tracker_enabled: bool = True
@@ -41,7 +43,9 @@ class PipelineUpdate(Request):
     name: Name | None = None
     camera_ids: CameraIds | None = None
     model_id: Id | None = None
-    batch_size: BatchSize | None = Field(default=None, description="null: one frame per camera, or as many as the model takes")
+    batch_size: BatchSize | None = Field(
+        default=None, description="null: one frame per camera, or as many as the model takes"
+    )
     infer_interval: InferInterval | None = None
     threshold: Threshold | None = None
     tracker_enabled: bool | None = None
@@ -86,7 +90,9 @@ class PipelineResponse(Response):
     camera_ids: list[int]
     model_id: int | None
     missing: list[str] = Field(description="Deleted cameras or model that must be replaced")
-    batch_size: int | None = Field(description="null: one frame per camera, or as many as the model takes")
+    batch_size: int | None = Field(
+        description="null: one frame per camera, or as many as the model takes"
+    )
     infer_interval: int
     threshold: float
     tracker_enabled: bool
