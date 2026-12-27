@@ -15,7 +15,7 @@ onReach((ok) => {
 });
 
 // Whether what the API said last can be shown as the state of now.
-export const isCurrent = () => store.reachable !== false;
+export const isCurrent = () => store.reachable !== false && store.error === null;
 
 export const pipelineById = (id) => store.pipelines?.find((p) => p.id === id) ?? null;
 

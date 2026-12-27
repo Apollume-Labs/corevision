@@ -22,9 +22,8 @@ export default function pipelines(root, page) {
       if (store.error) rebuild(["error", store.error.message], () => errorNote(store.error, { retry: refresh }));
       return;
     }
-    const errors = [...controls.errors].map(([id, error]) => [id, error.message]);
     const names = store.cameras.map((c) => [c.id, c.name]);
-    rebuild([store.pipelines, names, store.models, [...controls.busy], errors, isCurrent()], () =>
+    rebuild([store.pipelines, names, store.models, controls.signature(), isCurrent()], () =>
       store.pipelines.length === 0
         ? empty("No pipelines yet", "Create one, choose its cameras, and start it.")
         : h("ul", { class: "rows" }, sortPipelines(store.pipelines).map(row)),

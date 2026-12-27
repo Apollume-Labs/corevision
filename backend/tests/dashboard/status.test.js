@@ -88,6 +88,15 @@ test("a model that is not available has a reason", () => {
   assert.match(modelStatus("error").reason, /does not answer/);
 });
 
+test("a part that does not work says what to do next", () => {
+  const down = systemHealth({ ready: { database: "unavailable", triton: "unavailable", runtime: "unavailable" }, reachable: true });
+  const gone = systemHealth({ reachable: false }).slice(0, 1);
+  const noDatabase = systemHealth({ error: { code: "database_unavailable" }, reachable: true }).slice(1, 2);
+  const notes = [...down.slice(1), ...gone, ...noDatabase].map((item) => item.note);
+  assert.equal(notes.length, 5);
+  for (const note of notes) assert.match(note, /Restart Nightglass if this stays for more than 2 minutes\.$/);
+});
+
 test("health says nothing before the first answer", () => {
   assert.deepEqual(labels({}), Array(4).fill("Checking"));
 });

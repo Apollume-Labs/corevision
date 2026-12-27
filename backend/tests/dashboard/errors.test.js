@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { ApiError, describe } from "../../app/dashboard/js/errors.js";
+import { ApiError, describe, explain } from "../../app/dashboard/js/errors.js";
 
 test("a refused delete names the pipelines in the way", () => {
   const pipelines = [{ id: 3, name: "Front" }, { id: "x", name: "bad" }];
@@ -22,6 +22,41 @@ test("validation errors go to their fields, in words", () => {
     camera_ids: "Choose at least one camera.",
     threshold: "How sure must be at most 1.",
   });
+});
+
+test("an address that is refused says what to write instead", () => {
+  const said = (message) => describe(new ApiError(422, "validation_error", "x", { fields: [{ field: "rtsp_url", message }] })).fields.rtsp_url;
+  assert.match(said("must not contain spaces or special characters; percent-encode them"), /^The address has a space .* # as %23/);
+  for (const message of ["must have a valid host and a port from 1 to 65535", "must contain a host", "must have a port from 1 to 65535"]) {
+    assert.match(said(message), /^The address is not complete\. .*%23 or %2F\.$/);
+  }
+});
+
+test("a masked password is shown at the address", () => {
+  const { fields } = describe(new ApiError(422, "masked_password", "The password in rtsp_url is masked."));
+  assert.match(fields.rtsp_url, /^Type the real password/);
+});
+
+test("a failed pipeline says what to do, and keeps the original for a report", () => {
+  const original = "No video within 30 s (camera 3: cannot connect, camera 9: no video received).";
+  assert.deepEqual(explain(original, [{ id: 3, name: "Workshop" }]), {
+    message: "No camera sent video. Open Cameras and press Check again.",
+    details: "No video within 30 s (Workshop (camera 3): cannot connect, camera 9: no video received).",
+  });
+  for (const text of ["Triton could not run the model 'a' (x).", "Triton stopped answering for the model 'a'.", "The video runtime cannot be reached."]) {
+    const { message, details } = explain(text);
+    assert.match(message, /Open System.*press Try again\.$/);
+    assert.equal(details, text);
+  }
+  assert.deepEqual(explain("The video stream ended."), { message: "The video stream ended.", details: null });
+});
+
+test("an API error keeps its original too", () => {
+  const text = "The video runtime cannot be reached. It runs only with the Compose profile 'gpu'.";
+  const { message, details } = describe(new ApiError(503, "runtime_unavailable", text));
+  assert.match(message, /^The video part/);
+  assert.equal(details, text);
+  assert.equal(describe(new ApiError(409, "x", "In use.")).details, null);
 });
 
 test("a taken name or port is shown at its field", () => {

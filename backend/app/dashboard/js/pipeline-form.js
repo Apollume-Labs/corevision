@@ -4,6 +4,8 @@ import { CHOOSE_CAMERA } from "./errors.js";
 import { modelStatus } from "./status.js";
 import { announce, checkbox, errorNote, field, formDialog, numberOrNull } from "./widgets.js";
 
+const AS_IS = "You can leave this as it is.";
+
 // Create a pipeline, or edit `pipeline`. `saved` gets the answer of the API.
 export function pipelineForm({ pipeline = null, saved, signal }) {
   const cameraBox = h("div", { class: "choices" }, h("p", { class: "hint" }, "Loading cameras"));
@@ -79,7 +81,7 @@ export function pipelineForm({ pipeline = null, saved, signal }) {
       );
       if (!pipeline && models.length === 1) model.value = String(models[0].id);
       model.disabled = models.length === 0;
-      if (models.length === 0) replace(modelNote, h("p", { class: "hint" }, h("a", { href: "#/models" }, "Register a model")));
+      if (models.length === 0) replace(modelNote, h("p", { class: "hint" }, h("a", { href: "#/models" }, "Add a detection model")));
     } catch (error) {
       if (!signal.aborted) replace(modelNote, errorNote(error, { retry: loadModels }));
     }
@@ -128,9 +130,9 @@ export function pipelineForm({ pipeline = null, saved, signal }) {
         "details",
         {},
         h("summary", {}, "More settings"),
-        field("output_rtsp_port", "Preview port", port, pipeline ? null : "Leave empty to take the next free one."),
-        field("infer_interval", "Pictures to skip", interval, "Between two checks. 0 checks every picture."),
-        field("batch_size", "Batch size", batch, "Pictures checked together. Leave empty for one of each camera."),
+        field("output_rtsp_port", "Preview port", port, pipeline ? AS_IS : `${AS_IS} Empty takes the next free one.`),
+        field("infer_interval", "Pictures to skip", interval, `${AS_IS} 0 checks every picture, 1 skips every second one.`),
+        field("batch_size", "Batch size", batch, `${AS_IS} Pictures checked together. Empty means one of each camera.`),
         h("div", { class: "pair" }, field("width", "Picture width", width), field("height", "Picture height", height)),
       ),
     ],

@@ -1,17 +1,20 @@
 import { api } from "../api.js";
 import { h, memo, replace } from "../dom.js";
+import { nextStep } from "../first-steps.js";
 import { looksFor, modelStatus } from "../status.js";
 import { drop, isCurrent, put, readModels, store, subscribe } from "../store.js";
-import { announce, button, confirmDialog, empty, errorNote, field, formDialog, loading, objectNames, statusLabel } from "../widgets.js";
+import { announce, button, confirmDialog, empty, errorNote, field, formDialog, loading, nextNote, objectNames, setDisabled, statusLabel } from "../widgets.js";
 
 export default function models(root, page) {
   const body = h("div", {}, loading("Asking Triton for the state of the models"));
+  const next = h("div", {});
   const rebuild = memo(body);
+  const rebuildNext = memo(next);
   const refresh = button("Check again", async () => {
-    refresh.setAttribute("aria-disabled", "true");
+    setDisabled(refresh, true);
     refresh.textContent = "Checking";
     await poll.now();
-    refresh.removeAttribute("aria-disabled");
+    setDisabled(refresh, false);
     refresh.textContent = "Check again";
   });
   root.append(
@@ -20,9 +23,10 @@ export default function models(root, page) {
       { class: "page-head" },
       h("h1", { tabindex: "-1" }, "Models"),
       refresh,
-      button("Register model", register, { kind: "primary", "data-key": "add" }),
+      button("Add a detection model", register, { kind: "primary", "data-key": "add" }),
     ),
     h("p", { class: "lead" }, "A model decides what Nightglass can recognise. Triton, the detection server, runs it."),
+    next,
     body,
   );
 
@@ -40,9 +44,11 @@ export default function models(root, page) {
   function draw() {
     const list = store.models;
     if (!list) return;
+    const step = list.length > 0 ? nextStep(store) : null;
+    rebuildNext(step, () => step && nextNote(step));
     rebuild([list, isCurrent()], () =>
       list.length === 0
-        ? empty("No models yet", "Register a model that Triton offers. Pipelines use it to detect objects.")
+        ? empty("No models yet", "Add a model that Triton offers. Pipelines use it to detect objects.")
         : h("ul", { class: "rows" }, list.map(row)),
     );
   }
@@ -111,7 +117,7 @@ export default function models(root, page) {
         replace(
           offer,
           h("option", { value: "" }, names.length > 0 ? "Choose a model" : "Triton has no models"),
-          names.map((n) => h("option", { value: n }, known.has(n) ? `${n} (registered already)` : n)),
+          names.map((n) => h("option", { value: n }, known.has(n) ? `${n} (added already)` : n)),
         );
         offer.disabled = names.length === 0;
         if (names.length === 0) {
@@ -125,7 +131,7 @@ export default function models(root, page) {
     }
 
     formDialog({
-      title: "Register model",
+      title: "Add a detection model",
       content: [
         field("triton_model_name", "Model in Triton", offer),
         state,
@@ -140,8 +146,8 @@ export default function models(root, page) {
           field("parser_type", "Output format", parser, "Nightglass reads the output of YOLOX models."),
         ),
       ],
-      submitLabel: "Register model",
-      busyLabel: "Registering",
+      submitLabel: "Add model",
+      busyLabel: "Adding",
       async submit() {
         const saved = await api.createModel({
           name: name.value.trim(),
@@ -152,7 +158,7 @@ export default function models(root, page) {
           parser_type: parser.value.trim() || null,
         });
         put("models", saved);
-        announce(`${saved.name} is registered`);
+        announce(`${saved.name} is added`);
       },
     });
     ask();

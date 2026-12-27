@@ -262,7 +262,7 @@ class World:
                 self.fail(pipeline, "Triton could not run the model 'yolox_s'.")
             elif all(c["status"] == "offline" for c in cameras):
                 reasons = ", ".join(f"camera {c['id']}: cannot connect" for c in cameras)
-                self.fail(pipeline, f"No camera sends video ({reasons}).")
+                self.fail(pipeline, f"No video within 30 s ({reasons}).")
             else:
                 pipeline.update(state="RUNNING", started_at=now(), shown_from=pipeline["threshold"])
 

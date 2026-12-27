@@ -1,9 +1,11 @@
 import { api } from "../api.js";
 import { h, memo } from "../dom.js";
 import { moment } from "../format.js";
+import { describe } from "../errors.js";
+import { nextStep } from "../first-steps.js";
 import { cameraHelp, cameraStatus } from "../status.js";
-import { drop, isCurrent, put, refresh, store, subscribe } from "../store.js";
-import { announce, button, checkbox, confirmDialog, empty, errorNote, field, formDialog, loading, statusLabel } from "../widgets.js";
+import { drop, isCurrent, put, readModels, refresh, store, subscribe } from "../store.js";
+import { announce, button, checkbox, confirmDialog, empty, errorNote, field, formDialog, loading, nextNote, statusLabel } from "../widgets.js";
 
 export default function cameras(root, page) {
   const busy = new Map(); // camera id -> what is being done
@@ -11,7 +13,9 @@ export default function cameras(root, page) {
   const search = h("input", { type: "search", id: "camera-search", autocomplete: "off", onInput: draw });
   const tools = h("div", { class: "tools", hidden: true }, h("label", { for: "camera-search" }, "Search name or tag"), search);
   const body = h("div", {}, loading("Loading cameras"));
+  const next = h("div", {});
   const rebuild = memo(body);
+  const rebuildNext = memo(next);
 
   root.append(
     h(
@@ -20,6 +24,7 @@ export default function cameras(root, page) {
       h("h1", { tabindex: "-1" }, "Cameras"),
       button("Add camera", () => edit(null), { kind: "primary", "data-key": "add" }),
     ),
+    next,
     tools,
     body,
   );
@@ -32,11 +37,14 @@ export default function cameras(root, page) {
       return;
     }
     tools.hidden = list.length < 2;
+    if (list.length > 0 && store.pipelines.length === 0 && !store.models) readModels();
+    const step = nextStep(store);
+    rebuildNext(step, () => step && nextNote(step));
     const wanted = search.value.trim().toLowerCase();
     const shown = list.filter((c) => `${c.name} ${c.tags ?? ""}`.toLowerCase().includes(wanted));
     rebuild([shown, [...busy], [...errors].map(([id, e]) => [id, e.message]), list.length, isCurrent()], () => {
       if (list.length === 0) {
-        return empty("No cameras yet", "Add the RTSP address of a camera in your network. Nightglass checks at once whether it answers.");
+        return empty("No cameras yet", "Add the video address of your camera. It starts with rtsp://. The camera's manual or app shows it.");
       }
       if (shown.length === 0) return empty("No camera matches", "Try another name or tag.");
       return h("ul", { class: "rows" }, shown.map(row));
@@ -72,7 +80,7 @@ export default function cameras(root, page) {
         act("edit", "Edit", () => edit(camera)),
         act("delete", "Delete", () => remove(camera)),
       ),
-      errors.has(camera.id) && errorNote(errors.get(camera.id)),
+      errors.has(camera.id) && errorNote(errors.get(camera.id), { key: `c:${camera.id}:error` }),
     );
   }
 
@@ -86,7 +94,7 @@ export default function cameras(root, page) {
       announce(done(saved));
     } catch (error) {
       errors.set(camera.id, error);
-      announce(error.message);
+      announce(describe(error).message);
     }
     busy.delete(camera.id);
     draw();
@@ -137,7 +145,7 @@ export default function cameras(root, page) {
           address,
           masked
             ? "The password is hidden. Leave *** as it is to keep it, or type a new one in its place."
-            : "The RTSP address, with user name and password if the camera needs them.",
+            : "Starts with rtsp://. The camera's manual or app shows it. Add user name and password if the camera needs them.",
         ),
         field("tags", "Tags", tags, "Optional, separated by commas."),
         enabled.element,

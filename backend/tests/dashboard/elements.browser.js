@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { h, memo, setText } from "../../app/dashboard/js/dom.js";
 import { ApiError } from "../../app/dashboard/js/errors.js";
-import { button, closeDialogs, formDialog, objectNames } from "../../app/dashboard/js/widgets.js";
+import { button, closeDialogs, field, formDialog, objectNames } from "../../app/dashboard/js/widgets.js";
 
 // Browsers send this event late to a page in the background.
 const closed = (dialog) => dialog.dispatchEvent(new Event("close"));
@@ -84,6 +84,52 @@ test("a form that is sending cannot be closed, and shows its error", async () =>
   dialog.close();
   closed(dialog);
   assert.equal(dialog.isConnected, false);
+});
+
+test("a form is sent once, also after a double click", async () => {
+  let sent = 0;
+  let done;
+  const { dialog, send } = form(() => new Promise((resolve) => (sent += 1, done = resolve)));
+  send();
+  dialog.querySelector("form").dispatchEvent(new Event("submit", { cancelable: true })); // the button is disabled already
+  assert.equal(sent, 1);
+  done();
+  await until(() => !dialog.open);
+  closed(dialog);
+});
+
+test("after a dialog the focus is back at its button, also when that was drawn again", () => {
+  const box = place();
+  const draw = memo(box);
+  const show = (n) => draw(n, () => [button("Other", () => {}, { "data-key": "c:1:other" }), button("Edit", () => {}, { "data-key": "c:1:edit" })]);
+  show(1);
+  box.lastChild.focus();
+  const { dialog } = form(async () => {});
+  show(2);
+  dialog.close();
+  closed(dialog);
+  assert.equal(document.activeElement, box.lastChild);
+  box.remove();
+});
+
+test("when the focused control is gone, the focus stays in its row", () => {
+  const box = place();
+  const draw = memo(box);
+  const show = (names) => draw(names, () => names.map((name) => button(name, () => {}, { "data-key": name })));
+  show(["c:1:edit", "c:2:edit", "c:2:delete"]);
+  box.lastChild.focus();
+  show(["c:1:edit", "c:2:edit"]);
+  assert.equal(document.activeElement, box.lastChild);
+  box.remove();
+});
+
+test("a number out of range is asked for in plain words", () => {
+  const input = h("input", { type: "number", min: 0, max: 100, value: "101" });
+  const { dialog, send } = form(async () => {}, { content: field("threshold", "How sure, at least", input) });
+  send();
+  assert.equal(dialog.querySelector(".field-error").textContent, "Type a number from 0 to 100.");
+  dialog.close();
+  closed(dialog);
 });
 
 test("a change of page closes a form that is sending", async () => {

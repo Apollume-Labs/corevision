@@ -82,10 +82,9 @@ export default function pipelinePage(root, page) {
     page.title(pipeline.name);
     const running = pipeline.state === "RUNNING";
     const now = running && isCurrent() ? metrics : null;
-    const errors = controls.errors.get(id)?.message;
-    rebuildState([controls.status(pipeline)], () => [statusLabel(controls.status(pipeline)), h("a", { href: `#/live/${id}` }, "Watch live")]);
-    rebuildActions([pipeline, controls.busy.get(id)], () => [controls.main(pipeline, "primary"), controls.rest(pipeline)]);
-    rebuildProblem([pipeline.state, pipeline.last_error, pipeline.missing, errors], () => controls.note(pipeline));
+    rebuildState([controls.status(pipeline)], () => [statusLabel(controls.status(pipeline)), h("a", { href: `#/live/${id}`, "data-key": `live:${id}` }, "Watch live")]);
+    rebuildActions([pipeline, controls.signature()], () => [controls.main(pipeline, "primary"), controls.others(pipeline)]);
+    rebuildProblem([pipeline.state, pipeline.last_error, pipeline.missing, store.cameras?.map((c) => c.name), controls.signature()], () => controls.note(pipeline));
 
     const model = store.models?.find((m) => m.id === pipeline.model_id);
     const values = [

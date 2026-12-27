@@ -1,8 +1,9 @@
 import { api } from "./api.js";
 import { h } from "./dom.js";
+import { describe, explain } from "./errors.js";
 import { pipelineActions, pipelineStatus } from "./status.js";
-import { isCurrent } from "./store.js";
-import { announce, button, confirmDialog, errorNote } from "./widgets.js";
+import { isCurrent, refresh, store } from "./store.js";
+import { announce, button, confirmDialog, errorNote, original } from "./widgets.js";
 
 const VERBS = {
   start: ["Starting", (id) => api.startPipeline(id), "is starting"],
@@ -10,11 +11,24 @@ const VERBS = {
   restart: ["Restarting", (id) => api.restartPipeline(id), "is starting again"],
 };
 
+const REST = 1000;
+
 // The buttons of a pipeline and what they do, for every page that shows one.
 // `changed(pipeline)` gets the new state, `redraw` is called when `busy` or `errors` change.
 export function pipelineControls({ changed, removed, redraw, edit }) {
   const busy = new Map(); // pipeline id -> what is being done
   const errors = new Map(); // pipeline id -> what went wrong last
+  // Start and Stop take turns in the same place, so the second click of a double click would undo the
+  // first. After an answer the button rests.
+  const resting = new Set();
+
+  function rest(id) {
+    resting.add(id);
+    setTimeout(() => {
+      resting.delete(id);
+      redraw();
+    }, REST);
+  }
 
   async function run(pipeline, verb) {
     const [doing, action, done] = VERBS[verb];
@@ -24,12 +38,15 @@ export function pipelineControls({ changed, removed, redraw, edit }) {
     try {
       const next = await action(pipeline.id);
       busy.delete(pipeline.id);
+      rest(pipeline.id);
       changed(next);
       announce(`${pipeline.name} ${done}`);
     } catch (error) {
       busy.delete(pipeline.id);
+      rest(pipeline.id);
       errors.set(pipeline.id, error);
-      announce(error.message);
+      announce(describe(error).message);
+      refresh(); // the pipeline may have failed now
     }
     redraw();
   }
@@ -59,12 +76,13 @@ export function pipelineControls({ changed, removed, redraw, edit }) {
   // The one button that fits the state: Start or Stop.
   function main(pipeline, kind = "") {
     const can = pipelineActions(pipeline);
+    const awake = !resting.has(pipeline.id);
     return can.edit
-      ? make(pipeline, "run", pipeline.state === "ERROR" ? "Try again" : "Start", can.start, () => run(pipeline, "start"), kind)
-      : make(pipeline, "run", "Stop", can.stop, () => run(pipeline, "stop"));
+      ? make(pipeline, "run", pipeline.state === "ERROR" ? "Try again" : "Start", can.start && awake, () => run(pipeline, "start"), kind)
+      : make(pipeline, "run", "Stop", can.stop && awake, () => run(pipeline, "stop"));
   }
 
-  function rest(pipeline) {
+  function others(pipeline) {
     const can = pipelineActions(pipeline);
     return [
       make(pipeline, "restart", "Restart", can.restart, () => run(pipeline, "restart")),
@@ -78,30 +96,31 @@ export function pipelineControls({ changed, removed, redraw, edit }) {
     return doing ? { tone: "busy", label: doing } : pipelineStatus(pipeline.state, isCurrent());
   }
 
+  const failure = (pipeline) =>
+    pipeline.state === "ERROR" ? explain(pipeline.last_error ?? "It stopped, and no reason was given.", store.cameras ?? []) : null;
+
   // Everything that keeps the pipeline from running, or nothing.
-  function reasons(pipeline) {
+  function reasons(pipeline, props = {}) {
+    const failed = failure(pipeline);
     return [
-      pipeline.state === "ERROR" && (pipeline.last_error ?? "It stopped, and no reason was given."),
-      pipeline.missing.length > 0 && `Deleted: ${pipeline.missing.join(", ")}. Edit the pipeline to choose others.`,
+      failed && [h("p", props, failed.message), original(failed.details, `p:${pipeline.id}:why`)],
+      pipeline.missing.length > 0 && h("p", props, `Deleted: ${pipeline.missing.join(", ")}. Edit the pipeline to choose others.`),
     ].filter(Boolean);
   }
 
   // After a failed start the reason is in last_error already.
   function newError(pipeline) {
     const error = errors.get(pipeline.id);
-    return error && !(pipeline.state === "ERROR" && pipeline.last_error === error.message) ? errorNote(error) : null;
+    return error && describe(error).message !== failure(pipeline)?.message ? errorNote(error, { key: `p:${pipeline.id}:error` }) : null;
   }
 
   return {
-    busy,
-    errors,
+    // For memo: changes whenever something here has to be drawn again.
+    signature: () => [[...busy], [...resting], [...errors].map(([id, error]) => [id, error.message])],
     main,
-    rest,
+    others,
     status,
-    reason: (pipeline) => [reasons(pipeline).map((text) => h("p", { class: "reason" }, text)), newError(pipeline)],
-    note: (pipeline) => [
-      reasons(pipeline).length > 0 && h("div", { class: "note bad" }, reasons(pipeline).map((text) => h("p", {}, text))),
-      newError(pipeline),
-    ],
+    reason: (pipeline) => [reasons(pipeline, { class: "reason" }), newError(pipeline)],
+    note: (pipeline) => [reasons(pipeline).length > 0 && h("div", { class: "note bad" }, reasons(pipeline)), newError(pipeline)],
   };
 }

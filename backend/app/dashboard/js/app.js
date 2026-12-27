@@ -1,11 +1,12 @@
 import { api, lastAnswerAt, onReach } from "./api.js";
-import { h, replace } from "./dom.js";
+import { h, replace, setText } from "./dom.js";
 import { clock } from "./format.js";
 import { createPage } from "./page.js";
 import { poll } from "./poll.js";
 import { systemHealth } from "./status.js";
 import { button, closeDialogs } from "./widgets.js";
 import { startFeed } from "./feed.js";
+import { store, subscribe } from "./store.js";
 import cameras from "./views/cameras.js";
 import events from "./views/events.js";
 import live from "./views/live.js";
@@ -46,9 +47,10 @@ function healthChanged() {
   const bad = health.items().filter((item) => item.tone === "bad").length;
   const trouble = document.getElementById("trouble");
   trouble.className = bad > 0 ? "trouble" : "";
-  trouble.textContent = bad > 0 ? `: ${bad} not working` : "";
-  for (const listener of health.listeners) listener();
+  replace(trouble, bad > 0 && [`: ${bad}`, h("span", { class: "if-wide" }, " not working")]);
+  tellHealth();
 }
+const tellHealth = () => health.listeners.forEach((listener) => listener());
 
 const healthPoll = poll(
   async () => {
@@ -67,22 +69,29 @@ const healthPoll = poll(
 async function readVersion() {
   try {
     health.version = (await api.health()).version;
+    tellHealth();
   } catch {
     // Read again when the API is back.
   }
 }
 
-onReach((ok) => {
-  const back = ok && health.reachable === false;
-  health.reachable = ok;
-  const lost = document.getElementById("lost");
-  if (ok) lost.replaceChildren();
-  else {
+// What is old on this page, and why. Nothing when all is well, or when a page shows the error itself.
+function oldness() {
+  if (store.reachable === false) {
     const at = lastAnswerAt();
-    lost.textContent = at
+    return at
       ? `Nightglass does not answer. Everything except the live picture is from ${clock(at)}. Connecting again by itself.`
       : "Nightglass does not answer. Connecting again by itself.";
   }
+  if (!store.error || !store.pipelines) return "";
+  const why = store.error.code === "database_unavailable" ? "The database does not answer." : "The lists cannot be read.";
+  return `${why} The lists may be old. Trying again by itself.`;
+}
+subscribe(() => setText(document.getElementById("lost"), oldness()));
+
+onReach((ok) => {
+  const back = ok && health.reachable === false;
+  health.reachable = ok;
   healthChanged();
   if (back) {
     healthPoll.now();

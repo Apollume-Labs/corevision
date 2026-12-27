@@ -4,11 +4,13 @@
 <meta charset="utf-8"><title>Running</title>
 <script type="importmap">{"imports": {"node:test": "./browser.js", "node:assert/strict": "./browser.js"}}</script>
 </head>
-<body><h1 tabindex="-1">Tests</h1><div id="announce"></div><pre id="report"></pre>
+<body><div id="announce"></div><pre id="report"></pre>
 <script type="module">
 import { report } from "./browser.js";
-for (const name of ["status", "errors", "sightings", "runs", "silence", "stream", "lists", "measures", "page", "preview", "poll"]) await import(`./${name}.test.js`);
-await import("./elements.browser.js"); // needs a real page, so Node does not run it
+for (const name of ["status", "errors", "sightings", "runs", "silence", "stream", "lists", "measures", "page", "preview", "poll", "first-steps"]) await import(`./${name}.test.js`);
+// These need a real page, so Node does not run them.
+await import("./elements.browser.js");
+await import("./app.browser.js");
 await report();
 </script>
 </body>

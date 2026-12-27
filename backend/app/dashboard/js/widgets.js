@@ -10,12 +10,22 @@ export const button = (label, onClick, { kind = "", disabled = false, ...props }
     {
       type: "button",
       class: `button ${kind}`,
-      "aria-disabled": disabled ? "true" : null,
+      "aria-disabled": disabled ? "true" : null, // see setDisabled
       onClick: (event) => event.currentTarget.getAttribute("aria-disabled") !== "true" && onClick(event),
       ...props,
     },
     label,
   );
+
+export function setDisabled(control, disabled) {
+  if (disabled) control.setAttribute("aria-disabled", "true");
+  else control.removeAttribute("aria-disabled");
+}
+
+// The original words of a failure, one click away, so that it can be reported. `key` as below.
+export const original = (details, key) =>
+  details &&
+  h("details", { class: "original", "data-key": key }, h("summary", { "data-key": `${key}:open` }, "Details"), h("p", { class: "code" }, details));
 
 // What a model looks for, with all names one click away. `key` keeps it open when the list is redrawn.
 export const objectNames = ({ text, all }, key, before = "") =>
@@ -31,17 +41,20 @@ export const objectNames = ({ text, all }, key, before = "") =>
 export const empty = (title, text, action = null) =>
   h("div", { class: "empty" }, h("p", { class: "empty-title" }, title), h("p", {}, text), action);
 
+export const nextNote = ({ text, href }) => h("p", { class: "note next" }, h("a", { href, "data-key": "next" }, `Next: ${text}`));
+
 export const loading = (text) => h("p", { class: "loading" }, text);
 
 // An API error in words, with links to the pipelines that are in the way.
-export function errorNote(error, { retry = null } = {}) {
-  const { message, links } = describe(error);
+export function errorNote(error, { retry = null, key = "error" } = {}) {
+  const { message, details, links } = describe(error);
   return h(
     "div",
     { class: "note bad" },
     h("p", {}, message),
     links.length > 0 &&
       h("p", {}, "Open ", links.map((p, i) => [i > 0 && ", ", h("a", { href: `#/pipelines/${p.id}` }, p.name)])),
+    original(details, key),
     retry && button("Try again", retry, { "data-key": "retry" }),
   );
 }
@@ -220,7 +233,7 @@ function checkInputs(form, others) {
     wrong[box.dataset.field] ??= missing
       ? `${label} is needed.`
       : validity.rangeUnderflow || validity.rangeOverflow || validity.badInput || validity.stepMismatch
-        ? `${label} must be a number from ${control.min} to ${control.max}${control.step === "2" ? ", and even" : ""}.`
+        ? `Type ${control.step === "2" ? "an even" : "a"} number from ${control.min} to ${control.max}.`
         : control.title || `${label} is not valid.`;
   }
   Object.assign(wrong, others);

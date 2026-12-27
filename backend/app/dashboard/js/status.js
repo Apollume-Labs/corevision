@@ -98,6 +98,9 @@ export function modelStatus(status, current = true) {
   };
 }
 
+const RESTART = "Restart Nightglass if this stays for more than 2 minutes.";
+const NO_DATABASE = `Cameras, models and pipelines cannot be read now. ${RESTART}`;
+
 // `ready` is the answer of /health/ready, `error` what it failed with, `reachable` whether the API
 // answers at all. Before the first answer both are empty.
 export function systemHealth({ ready = null, error = null, reachable = null }) {
@@ -105,7 +108,7 @@ export function systemHealth({ ready = null, error = null, reachable = null }) {
   const unknown = (name) => item(name, "idle", reachable === null ? "Checking" : "Unknown");
   if (reachable === false) {
     return [
-      item("Nightglass", "bad", "Not answering", "Check that it is running. This page connects again by itself."),
+      item("Nightglass", "bad", "Not answering", `Check that it is running. This page connects again by itself. ${RESTART}`),
       unknown("Database"),
       unknown("Detection (Triton)"),
       unknown("Video"),
@@ -116,7 +119,7 @@ export function systemHealth({ ready = null, error = null, reachable = null }) {
   if (!ready) {
     const database =
       error.code === "database_unavailable"
-        ? item("Database", "bad", "Not answering", "Cameras, models and pipelines cannot be read now.")
+        ? item("Database", "bad", "Not answering", NO_DATABASE)
         : unknown("Database");
     return [apiItem, database, unknown("Detection (Triton)"), unknown("Video")];
   }
@@ -127,8 +130,8 @@ export function systemHealth({ ready = null, error = null, reachable = null }) {
   };
   return [
     apiItem,
-    part("Database", ready.database, "Cameras, models and pipelines cannot be read now."),
-    part("Detection (Triton)", ready.triton, "Nothing can be detected without it."),
-    part("Video", ready.runtime, "Pipelines cannot run without it."),
+    part("Database", ready.database, NO_DATABASE),
+    part("Detection (Triton)", ready.triton, `Nothing can be detected without it. ${RESTART}`),
+    part("Video", ready.runtime, `Pipelines cannot run without it. ${RESTART}`),
   ];
 }

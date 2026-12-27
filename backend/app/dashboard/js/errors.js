@@ -47,8 +47,27 @@ const FIELD_OF_CODE = {
 const IN_WORDS = {
   masked_password:
     "Type the real password in place of ***. The saved one is only kept while user, host and port stay the same.",
-  runtime_unavailable: null,
 };
+
+// Why a pipeline failed, as the video runtime says it, and what a person can do about it.
+const FAILURES = [
+  [/^Triton could not run/, "The detection did not start. Open System and look at Detection. Then press Try again."],
+  [/^Triton stopped answering/, "The detection does not answer any more. Open System and look at Detection. Then press Try again."],
+  [/^The video runtime cannot be reached/, "The video part of Nightglass does not answer. Open System. When Video says Working, press Try again."],
+  [/^No video within/, "No camera sent video. Open Cameras and press Check again."],
+];
+
+// { message, details }: `details` is the original for a report, with the names of the cameras, or null
+// when the message is the original.
+export function explain(original, cameras = []) {
+  const known = FAILURES.find(([pattern]) => pattern.test(original));
+  if (!known) return { message: original, details: null };
+  const details = original.replace(/\bcamera (\d+)(?=:)/g, (text, id) => {
+    const camera = cameras.find((c) => c.id === Number(id));
+    return camera ? `${camera.name} (${text})` : text;
+  });
+  return { message: known[1], details };
+}
 
 const STATE_CONFLICT = {
   CREATED: "This pipeline has not been started yet.",
@@ -61,8 +80,18 @@ const STATE_CONFLICT = {
 
 export const CHOOSE_CAMERA = "Choose at least one camera.";
 
+const ADDRESS = [
+  [
+    /must not contain spaces or special characters/,
+    "The address has a space or a special character. In the password write a space as %20, # as %23, @ as %40, / as %2F.",
+  ],
+  [/must (have a valid host|contain a host|have a port)/, "The address is not complete. If the password has # or /, write %23 or %2F."],
+];
+
 export function fieldMessage(field, message) {
   if (field === "camera_ids" && /at least 1 item/.test(message)) return CHOOSE_CAMERA;
+  const address = field === "rtsp_url" && ADDRESS.find(([pattern]) => pattern.test(message));
+  if (address) return address[1];
   const label = LABELS[field.split(".")[0]] ?? field;
   const text = String(message)
     .replace(/^(Input|String|List|Value) should /, "must ")
@@ -75,10 +104,10 @@ export function fieldMessage(field, message) {
   return /[.!?]$/.test(sentence) ? sentence : `${sentence}.`;
 }
 
-// { message, links: [{ id, name }], fields: { field: message } }
+// { message, details, links: [{ id, name }], fields: { field: message } }, `details` as in explain
 export function describe(error) {
   if (!(error instanceof ApiError)) {
-    return { message: "Something went wrong on this page. Reload it and try again.", links: [], fields: {} };
+    return { message: "Something went wrong on this page. Reload it and try again.", details: String(error), links: [], fields: {} };
   }
   const { code, details } = error;
   const fields = {};
@@ -88,11 +117,12 @@ export function describe(error) {
       fields[name] ??= fieldMessage(name, message);
     }
   }
-  let message = IN_WORDS[code] ?? error.message;
+  const explained = explain(error.message);
+  let message = IN_WORDS[code] ?? explained.message;
   if (code === "invalid_state" && STATE_CONFLICT[details.state]) message = STATE_CONFLICT[details.state];
   if (FIELD_OF_CODE[code]) fields[FIELD_OF_CODE[code]] = message;
   const links = Array.isArray(details.pipelines)
     ? details.pipelines.filter((p) => Number.isInteger(p?.id)).map((p) => ({ id: p.id, name: String(p.name) }))
     : [];
-  return { message, links, fields };
+  return { message, details: message === explained.message ? explained.details : null, links, fields };
 }

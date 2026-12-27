@@ -25,9 +25,9 @@ export function createLists(api, { now = Date.now } = {}) {
       // The names of a model are null until the video runtime has answered once.
       if (!pipelines.every((p) => isKnown(p.model_id)) || lists.models?.some((m) => m.classes === null)) readModels();
     } catch (error) {
-      // Without an answer keep the last lists: a notice says how old they are.
+      // Keep the last lists, and what is made from them on the page: a notice says that they are old.
       if (error.code === "network" && lists.pipelines) return;
-      Object.assign(lists, { pipelines: null, cameras: null, error });
+      lists.error = error;
     }
     tell();
   }

@@ -1,17 +1,20 @@
-import { h, memo } from "../dom.js";
+import { h, memo, setText } from "../dom.js";
 import { statusLabel } from "../widgets.js";
 
 export default function system(root, page) {
   const body = h("div", {});
   const draw = memo(body);
+  const product = h("span", {});
   root.append(
     h("h1", { tabindex: "-1" }, "System"),
     h("p", { class: "lead" }, "Whether each part of Nightglass works."),
     body,
-    h("p", { class: "about" }, `Nightglass ${page.health.version ?? ""} by Apollume, created by Zakariae Mrabet. `, h("a", { href: "docs" }, "API reference")),
+    h("p", { class: "about" }, product, " by Apollume, created by Zakariae Mrabet. ", h("a", { href: "docs" }, "API reference")),
   );
   page.onLeave(
     page.health.subscribe(() => {
+      const { version } = page.health;
+      setText(product, version ? `Nightglass ${version}` : "Nightglass");
       const items = page.health.items();
       draw(items, () =>
         h(

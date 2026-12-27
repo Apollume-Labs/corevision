@@ -63,7 +63,7 @@ test("models are asked for again while their names are not known", async () => {
   assert.deepEqual(lists.models[0].classes, ["person"]);
 });
 
-test("without an answer the last lists stay, another error replaces them", async () => {
+test("a failure keeps the last lists, and an answer ends it", async () => {
   const { lists, read, answer, asked } = setup();
   read();
   answer("pipelines", []);
@@ -77,5 +77,18 @@ test("without an answer the last lists stay, another error replaces them", async
   await fail("network");
   assert.deepEqual([lists.pipelines, lists.error], [[], null]);
   await fail("database_unavailable");
+  assert.deepEqual([lists.pipelines, lists.cameras, lists.error.code], [[], [], "database_unavailable"]);
+  const reading = read();
+  answer("pipelines", []);
+  answer("cameras", []);
+  await reading;
+  assert.equal(lists.error, null);
+});
+
+test("a failure before the first answer leaves no lists", async () => {
+  const { lists, read, asked } = setup();
+  const reading = read();
+  asked.splice(0).forEach((a) => a.reject({ code: "database_unavailable" }));
+  await reading;
   assert.deepEqual([lists.pipelines, lists.error.code], [null, "database_unavailable"]);
 });

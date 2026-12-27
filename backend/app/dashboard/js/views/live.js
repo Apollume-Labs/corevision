@@ -7,10 +7,11 @@ import { pipelineControls } from "../pipeline-actions.js";
 import { lowestPercent, previewView, tiles, toScore } from "../preview.js";
 import { ACTIVE, cameraHelp, pipelineStatus, sortPipelines } from "../status.js";
 import { camerasOf, isCurrent, pipelineById, put, refresh, store, subscribe } from "../store.js";
-import { announce, button, empty, errorNote, loading, statusLabel } from "../widgets.js";
+import { announce, button, empty, errorNote, loading, setDisabled, statusLabel } from "../widgets.js";
 
 export default function live(root, page) {
   let [pipelineId = null, cameraId = null] = page.params;
+  let asked = pipelineId !== null; // for this pipeline and no other
   let pipeline = null;
   let cameras = [];
 
@@ -24,6 +25,7 @@ export default function live(root, page) {
   const screen = h("div", { class: "screen" }, frame, message);
   const line = h("div", { class: "live-line" });
   const full = button("Full screen", () => screen.requestFullscreen?.().catch(() => announce("Full screen is not possible here")));
+  full.hidden = !document.fullscreenEnabled;
   const problem = h("div", {});
   const slider = createSlider();
   const chooser = h("select", { id: "pipeline-choice", onChange: () => show(Number(chooser.value), null) });
@@ -70,35 +72,43 @@ export default function live(root, page) {
   function show(nextPipeline, nextCamera) {
     pipelineId = nextPipeline;
     cameraId = nextCamera;
+    asked = true;
     history.replaceState(null, "", `#/live/${nextPipeline}${nextCamera ? `/${nextCamera}` : ""}`);
     slider.reset();
     update();
   }
 
+  // The start or the picture. What had the keyboard focus may be hidden now, then go to the title.
+  function open(part) {
+    const old = part === start ? layout : start;
+    const hadFocus = old.contains(document.activeElement);
+    old.hidden = true;
+    part.hidden = false;
+    if (hadFocus) part.querySelector("h1").focus();
+  }
+
   const rebuildOther = memo(other);
   function update() {
+    if (page.signal.aborted) return; // an answer that came after the page was left
     if (!store.pipelines) {
       if (store.error) {
-        layout.hidden = true;
-        start.hidden = false;
+        open(start);
         rebuildOther(["error", store.error.message], () => errorNote(store.error, { retry: refresh }));
       }
       return;
     }
     // Stay with the pipeline that is being watched, also when it stops.
-    if (!pipelineById(pipelineId)) {
+    if (!asked && !pipelineById(pipelineId)) {
       pipelineId = sortPipelines(store.pipelines).find((p) => ACTIVE.has(p.state))?.id ?? null;
       cameraId = null;
     }
     pipeline = pipelineById(pipelineId);
-    start.hidden = pipeline !== null;
-    layout.hidden = pipeline === null;
     if (!pipeline) {
       follow(null);
       page.title("Live");
-      const doing = [...controls.busy];
-      const errors = [...controls.errors].map(([id, e]) => [id, e.message]);
-      rebuildOther([store.pipelines, store.cameras, doing, errors, isCurrent()], nothingRunning);
+      if (asked) rebuildOther("gone", doesNotExist);
+      else rebuildOther([store.pipelines, store.cameras, controls.signature(), isCurrent()], nothingRunning);
+      open(start);
       return;
     }
     cameras = camerasOf(pipeline);
@@ -109,7 +119,10 @@ export default function live(root, page) {
     drawScreen();
     drawSeen();
     slider.update();
+    open(layout);
   }
+
+  const doesNotExist = () => empty("This pipeline does not exist.", "It may have been deleted.", h("a", { href: "#/" }, "Go to the live page"));
 
   function nothingRunning() {
     if (store.pipelines.length === 0) {
@@ -120,7 +133,7 @@ export default function live(root, page) {
           "ol",
           { class: "steps" },
           h("li", {}, h("a", { href: "#/cameras" }, store.cameras.length > 0 ? `Cameras (${store.cameras.length} added)` : "Add a camera")),
-          h("li", {}, h("a", { href: "#/models" }, "Choose a detection model")),
+          h("li", {}, h("a", { href: "#/models" }, "Add a detection model")),
           h("li", {}, h("a", { href: "#/pipelines" }, "Create a pipeline and start it")),
         ),
       );
@@ -168,11 +181,11 @@ export default function live(root, page) {
     screen.style.setProperty("--ratio", String(ratio));
     video.classList.toggle("covered", !view.picture);
     message.hidden = view.picture;
-    full.hidden = !view.picture;
+    setDisabled(full, !view.picture);
     setText(title, camera?.name ?? pipeline.name);
     page.title(camera ? `${camera.name}, live` : "Live");
 
-    rebuildMessage([view, pipeline.state, out && isCurrent() && camera, controls.busy.get(pipeline.id)], () => {
+    rebuildMessage([view, pipeline.state, out && isCurrent() && camera, controls.signature()], () => {
       const help = out && isCurrent() && pipeline.state === "RUNNING" ? cameraHelp(camera.status === "offline" ? camera.status_reason : "no video received") : null;
       return [
         h("p", { class: "screen-title" }, view.title),
@@ -184,10 +197,10 @@ export default function live(root, page) {
     const label = view.picture ? { tone: "ok", label: "Live" } : pipeline.state === "RUNNING" ? { tone: !isCurrent() ? "idle" : out ? "bad" : "busy", label: view.title } : controls.status(pipeline);
     rebuildLine([label, pipeline.name, view.picture, picture.via], () => [
       statusLabel(label),
-      h("a", { href: `#/pipelines/${pipeline.id}` }, pipeline.name),
+      h("a", { href: `#/pipelines/${pipeline.id}`, "data-key": `line:${pipeline.id}` }, pipeline.name),
       view.picture && picture.via === "hls" && h("span", {}, "Some seconds behind"),
     ]);
-    rebuildProblem([pipeline.state, pipeline.last_error, pipeline.missing, controls.errors.get(pipeline.id)?.message], () => controls.note(pipeline));
+    rebuildProblem([pipeline.state, pipeline.last_error, pipeline.missing, cameras.map((c) => c.name), controls.signature()], () => controls.note(pipeline));
   }
 
   // ---- The grid of cameras
@@ -288,7 +301,7 @@ export default function live(root, page) {
     let waiting = null; // the score to send next
     let failed = false;
     const input = h("input", { type: "range", id: "how-sure", step: 1, max: 100, "aria-describedby": "how-sure-hint", onInput });
-    const shown = h("output", { for: "how-sure" });
+    const shown = h("span", { class: "amount" }); // not an output: the slider says its value itself
     const hint = h("p", { class: "hint", id: "how-sure-hint" });
     const element = h("div", { class: "slider" }, h("label", { for: "how-sure" }, "Show objects when at least ", shown, " sure"), input, hint);
 
@@ -333,8 +346,8 @@ export default function live(root, page) {
 
     function words() {
       const text = failed
-        ? "The list follows, but the picture could not be changed. It still shows more."
-        : `This pipeline ignores everything below ${lowest()}%, so it starts there. The picture follows after a moment, for everyone who is watching.`;
+        ? "The picture could not be changed. Move the slider again."
+        : `${lowest()}% is the lowest for this pipeline. The picture changes after a moment, for everyone who watches.`;
       setText(hint, text);
     }
 
@@ -361,6 +374,8 @@ export default function live(root, page) {
           set(next);
           drawSeen();
         }
+        failed = false; // this is what the picture shows
+        words();
       },
     };
   }
