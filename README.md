@@ -56,6 +56,8 @@ page asks for a setup code, to make your account. It is in the log:
 docker compose logs backend
 ```
 
+**You already run a version without a login?** Read [Upgrading](docs/UPGRADING.md) first. It also says how to go back.
+
 After the login, the API documentation is at <http://localhost:8000/docs>.
 To run detection on video, follow [Deployment](docs/DEPLOYMENT.md) and
 [Use a model](docs/MODEL_ONBOARDING.md).
@@ -82,6 +84,7 @@ settings.
 - [Product spec](docs/SPEC.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Deployment](docs/DEPLOYMENT.md), including the video runtime
+- [Upgrading](docs/UPGRADING.md), and how to go back
 - [Use a model](docs/MODEL_ONBOARDING.md)
 - [Dashboard](docs/DASHBOARD.md)
 - [Damaged camera streams](docs/DAMAGED_STREAMS.md)
