@@ -1,6 +1,7 @@
 import json
 import logging
 import sys
+import time
 
 import pytest
 
@@ -145,3 +146,32 @@ def test_the_row_in_a_database_error_is_not_logged() -> None:
     assert "S3cret" not in line
     assert "null value" in line
     assert "INSERT INTO cameras" in line
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "a" * 200_000,
+        "rtsp://user:password@camera/" + "a" * 200_000,
+        "rtsp://camera/" + "pass" * 50_000,
+        "rtsp://camera/" + "pass%3" * 30_000,
+        "rtsp://camera/?" + "p&" * 100_000,
+        "rtsp://camera/?key=a" + "&b" * 100_000,
+        "a://" * 50_000,
+        "rtsp://" + ":" * 200_000,
+        "rtsp://camera/" + "%3a" * 70_000,
+    ],
+    ids=lambda text: text[:24],
+)
+def test_long_texts_do_not_hold_up_the_program(text: str) -> None:
+    start = time.process_time()
+    mask_credentials(text)
+    assert time.process_time() - start < 1
+
+
+def test_the_first_separator_counts() -> None:
+    assert mask_credentials("rtsp://camera/pass%3dSECRET%3dmore") == "rtsp://camera/pass%3d***"
+
+
+def test_a_value_that_holds_the_name_of_a_secret() -> None:
+    assert mask_credentials("rtsp://camera/?p%3dS3cretXtokenS3cretY") == "rtsp://camera/?p%3d***"
