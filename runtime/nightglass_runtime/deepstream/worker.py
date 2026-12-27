@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from collections.abc import Callable
 from typing import Any, TextIO
 
@@ -443,8 +444,10 @@ def main() -> None:
         code = Worker(Start.model_validate_json(request), *sys.argv[1:], out, orders).run()
     except RuntimeError as e:
         out.write(json.dumps({"type": "error", "error": str(e)}) + "\n")
-    # The process owns everything (GPU memory, ports): ending it frees all of it, and a teardown
-    # of the graph could hang.
+    except Exception:
+        traceback.print_exc()
+    # The process owns everything (GPU memory, ports): ending it frees all of it. A teardown of the
+    # graph could hang, and Python's own shutdown can crash while GStreamer's threads still work.
     out.flush()
     sys.stderr.flush()
     os._exit(code)

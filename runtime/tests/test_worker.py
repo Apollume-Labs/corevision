@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -330,3 +331,28 @@ def test_a_graph_that_starts(make: Callable[..., FakeWorker]) -> None:
     worker = make()
     assert worker._play() is True
     assert worker._pipe.get_state(Gst.SECOND)[1] == Gst.State.PLAYING
+
+
+@pytest.mark.parametrize("error", ["RuntimeError", "ValueError"])
+def test_python_never_shuts_down_in_the_worker(error: str) -> None:
+    """GStreamer can crash in there, as long as threads of it still work."""
+    program = f"""
+import atexit, json, tests.gst
+from nightglass_runtime.deepstream import worker
+from tests.conftest import request
+atexit.register(print, "Python shuts down", flush=True)
+def fail(*_args): raise {error}("broken")
+worker.Worker = fail
+worker.main()
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", program, "config", "triton:8001"],
+        input=json.dumps(request()) + "\n",
+        capture_output=True,
+        text=True,
+        cwd=os.path.dirname(os.path.dirname(__file__)),
+        timeout=60,
+    )
+    assert result.returncode == 1
+    assert "broken" in result.stdout + result.stderr
+    assert "Python shuts down" not in result.stdout + result.stderr
