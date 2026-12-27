@@ -114,7 +114,7 @@ export function fieldMessage(field, message) {
   return /[.!?]$/.test(sentence) ? sentence : `${sentence}.`;
 }
 
-// { message, details, links: [{ id, name }], fields: { field: message } }, `details` as in explain
+// { message, details, links: [{ href, name }], fields: { field: message } }, `details` as in explain
 export function describe(error) {
   if (!(error instanceof ApiError)) {
     return { message: "Something went wrong on this page. Reload it and try again.", details: String(error), links: [], fields: {} };
@@ -131,8 +131,11 @@ export function describe(error) {
   let message = IN_WORDS[code] ?? explained.message;
   if (code === "invalid_state" && STATE_CONFLICT[details.state]) message = STATE_CONFLICT[details.state];
   if (FIELD_OF_CODE[code]) fields[FIELD_OF_CODE[code]] = message;
-  const links = Array.isArray(details.pipelines)
-    ? details.pipelines.filter((p) => Number.isInteger(p?.id)).map((p) => ({ id: p.id, name: String(p.name) }))
-    : [];
+  const list = (value) => (Array.isArray(value) ? value : []);
+  const links = [
+    ...list(details.pipelines).filter((p) => Number.isInteger(p?.id)).map((p) => ({ href: `#/pipelines/${p.id}`, name: String(p.name) })),
+    // From extensions, to their pages.
+    ...list(details.links).filter((l) => String(l?.address).startsWith("/")).map((l) => ({ href: `#${l.address}`, name: String(l.name) })),
+  ];
   return { message, details: message === explained.message ? explained.details : null, links, fields };
 }

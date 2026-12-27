@@ -225,9 +225,9 @@ h1 + .lead { margin-top: 8px; }
 .screen-message { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 4px; text-align: center; padding: 16px; color: var(--quiet); background: var(--panel); overflow: auto; }
 .screen-message .button { margin-top: 12px; }
 .screen-title { color: var(--text); font-size: 1.375rem; font-weight: 600; }
-.live-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-top: 16px; }
-.live-head > div { min-width: 0; }
-.live-head .button { flex: none; }
+.live-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-top: 16px; flex-wrap: wrap; }
+.live-head > :first-child { min-width: 0; flex: 1 1 11rem; }
+.live-head .actions { flex: 0 1 auto; }
 .live-line { overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 4px; color: var(--quiet); }
 .live-picture .note { margin-top: 16px; }
 .slider { margin-top: 20px; padding: 16px 20px; background: var(--panel); border-radius: var(--radius); }

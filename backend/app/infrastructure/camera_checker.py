@@ -9,16 +9,21 @@ import ssl
 import threading
 import time
 from dataclasses import dataclass
-from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address
+from ipaddress import IPv4Network, IPv6Network
 from typing import Protocol
 from urllib.parse import SplitResult, unquote
 
 from app.core.camera_url import parse_camera_url
 from app.core.errors import Invalid, Unavailable
+from app.infrastructure.addresses import (
+    OwnServices,
+    TooEarly,
+    TooManyLookUps,
+    is_this_machine,
+    look_up,
+)
 from app.infrastructure.cloud_metadata import is_cloud_metadata
 from app.models.camera import CameraStatus
-
-Address = IPv4Address | IPv6Address
 
 DEFAULT_PORTS = {"rtsp": 554, "rtsps": 322}
 MAX_RESPONSE = 64 * 1024
@@ -37,10 +42,6 @@ class CameraChecker(Protocol):
         """Raises Invalid for a forbidden address, Unavailable when too many checks are running."""
 
 
-class _TooEarly(Exception):
-    """Our own services are not known yet, so this could be the address of one."""
-
-
 class _Offline(Exception):
     pass
 
@@ -54,9 +55,7 @@ class RtspCameraChecker:
     ) -> None:
         self._timeout = timeout
         self._allowed = allowed
-        self._own_services = {host.lower(): _Service(host) for host in own_hosts}
-        for service in self._own_services.values():
-            service.refresh()  # so that the answers are there for the first camera
+        self._own_services = OwnServices(own_hosts)
         self._slots = threading.BoundedSemaphore(MAX_CHECKS)
         self._lookups = threading.BoundedSemaphore(MAX_LOOKUPS)
 
@@ -78,7 +77,7 @@ class RtspCameraChecker:
         try:
             address = self._choose_address(parts, deadline)
             _Conversation(parts, address, deadline).describe()
-        except _TooEarly:
+        except TooEarly:
             reason = "Not checked yet, because Nightglass has just started. Check it again."
             return CheckResult(CameraStatus.UNKNOWN, reason)
         except _Offline as error:
@@ -97,15 +96,25 @@ class RtspCameraChecker:
     def _choose_address(self, parts: SplitResult, deadline: float) -> tuple[str, int]:
         """Look the name up once and connect to that address, so it cannot change in between."""
         host = parts.hostname or ""
-        found = [] if host.rstrip(".") in self._own_services else self._look_up(host, deadline)
-        if found is None:
-            raise _Offline("The host name could not be found.")
+        found = []
+        if not self._own_services.has_name(host):
+            try:
+                found = look_up(host, deadline, self._lookups)
+            except TooManyLookUps:
+                raise _too_many_checks() from None
+            if not found:
+                raise _Offline("The host name could not be found.")
         if any(map(is_cloud_metadata, found)):
             raise Invalid(
                 "camera_address_not_allowed",
                 "This is a metadata address of a cloud provider, which is never allowed.",
             )
-        allowed = [address for address in found if not self._is_own(address, deadline)]
+        # Loopback is left to CAMERA_ALLOWED_NETWORKS, which does not contain it by default.
+        allowed = [
+            address
+            for address in found
+            if not is_this_machine(address) and not self._own_services.has(address, deadline)
+        ]
         if not allowed:
             raise Invalid("camera_address_not_allowed", "This is a service of Nightglass itself.")
         for address in allowed:
@@ -115,105 +124,6 @@ class RtspCameraChecker:
             "camera_address_not_allowed",
             "This address is outside the networks allowed by CAMERA_ALLOWED_NETWORKS.",
         )
-
-    def _is_own(self, address: Address, deadline: float) -> bool:
-        if _is_this_machine(address):
-            return True
-        # Ask for all at once, then wait: names that do not exist can take long.
-        services = self._own_services.values()
-        for service in services:
-            service.refresh()
-        until = min(deadline, time.monotonic() + 1)
-        known = [s.addresses(until if s.was_found_out else deadline) for s in services]
-        if any(address in addresses for addresses in known if addresses is not None):
-            return True
-        if None in known:
-            raise _TooEarly
-        return False
-
-    def _look_up(self, host: str, deadline: float) -> list[Address] | None:
-        """getaddrinfo has no timeout, so it runs in a thread that can be left behind."""
-        if not self._lookups.acquire(blocking=False):
-            raise _too_many_checks()
-        found: list[Address] = []
-        done = threading.Event()
-
-        def run() -> None:
-            try:
-                found.extend(_resolve(host))
-            finally:
-                self._lookups.release()
-                done.set()
-
-        threading.Thread(target=run, daemon=True).start()
-        if not done.wait(max(deadline - time.monotonic(), 0)):
-            raise TimeoutError
-        return found or None
-
-
-class _Service:
-    """The addresses of one of our own services, looked up again when older than 30 s."""
-
-    def __init__(self, host: str) -> None:
-        self._host = host
-        self._lock = threading.Lock()
-        self._known: list[Address] | None = None  # None: never answered yet
-        self._expires = 0.0
-        self._answered = threading.Event()
-        self._answered.set()
-
-    @property
-    def was_found_out(self) -> bool:
-        """Also true when the answer was that the service does not exist."""
-        return self._known is not None
-
-    def refresh(self) -> None:
-        with self._lock:
-            if self._answered.is_set() and time.monotonic() >= self._expires:
-                self._answered.clear()
-                threading.Thread(target=self._run, daemon=True).start()
-
-    def _run(self) -> None:
-        try:
-            self._known = _resolve(self._host)
-            # Without an address the service is not running, but it can start at any time.
-            self._expires = time.monotonic() + 30 if self._known else 0
-        finally:
-            self._answered.set()
-
-    def addresses(self, until: float) -> list[Address] | None:
-        """Without an answer in time, the last known ones. The lookup goes on for the next check."""
-        self._answered.wait(max(until - time.monotonic(), 0))
-        return self._known
-
-
-def _resolve(host: str) -> list[Address]:
-    try:
-        found = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-    except (OSError, UnicodeError):
-        return []
-    return [_plain(str(sockaddr[0])) for *_, sockaddr in found]
-
-
-def _is_this_machine(address: Address) -> bool:
-    """Whether a connection to it would come from the same address. Sends nothing.
-
-    Loopback is left to CAMERA_ALLOWED_NETWORKS, which does not contain it by default.
-    """
-    if address.is_loopback:
-        return False
-    family = socket.AF_INET if address.version == 4 else socket.AF_INET6
-    try:
-        with socket.socket(family, socket.SOCK_DGRAM) as probe:
-            probe.connect((str(address), 9))
-            return ip_address(probe.getsockname()[0]) == address
-    except OSError:
-        return False
-
-
-def _plain(text: str) -> Address:
-    address = ip_address(text)
-    return getattr(address, "ipv4_mapped", None) or address
 
 
 def _too_many_checks() -> Unavailable:

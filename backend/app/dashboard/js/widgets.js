@@ -17,6 +17,24 @@ export const button = (label, onClick, { kind = "", disabled = false, ...props }
     label,
   );
 
+// Copies the text of an element. Browsers allow it only for localhost and https, else it is selected.
+export function copyButton(label, element, said) {
+  const copy = button(label, async () => {
+    try {
+      await navigator.clipboard.writeText(element.textContent);
+      announce(said);
+      copy.textContent = "Copied";
+    } catch {
+      getSelection().selectAllChildren(element);
+      copy.textContent = "Selected, press Ctrl+C";
+    }
+    setTimeout(() => {
+      copy.textContent = label;
+    }, 2500);
+  });
+  return copy;
+}
+
 export function setDisabled(control, disabled) {
   if (disabled) control.setAttribute("aria-disabled", "true");
   else control.removeAttribute("aria-disabled");
@@ -45,7 +63,7 @@ export const nextNote = ({ text, href }) => h("p", { class: "note next" }, h("a"
 
 export const loading = (text) => h("p", { class: "loading" }, text);
 
-// An API error in words, with links to the pipelines that are in the way.
+// An API error in words, with links to what is in the way.
 export function errorNote(error, { retry = null, key = "error" } = {}) {
   const { message, details, links } = describe(error);
   return h(
@@ -53,7 +71,7 @@ export function errorNote(error, { retry = null, key = "error" } = {}) {
     { class: "note bad" },
     h("p", {}, message),
     links.length > 0 &&
-      h("p", {}, "Open ", links.map((p, i) => [i > 0 && ", ", h("a", { href: `#/pipelines/${p.id}` }, p.name)])),
+      h("p", {}, "Open ", links.map((p, i) => [i > 0 && ", ", h("a", { href: p.href }, p.name)])),
     original(details, key),
     retry && button("Try again", retry, { "data-key": "retry" }),
   );
@@ -218,7 +236,7 @@ function setFieldError(box, message) {
   control.setAttribute("aria-describedby", `${box.dataset.hint ?? ""} ${target.id}`.trim());
 }
 
-function clearFieldErrors(...boxes) {
+export function clearFieldErrors(...boxes) {
   for (const box of boxes) {
     if (!box) continue;
     box.querySelector(".field-error").textContent = "";
@@ -240,7 +258,8 @@ function showFieldErrors(form, fields) {
     box.closest("details")?.setAttribute("open", "");
     first ??= box;
   }
-  first?.querySelector("input, select")?.focus();
+  // Not every field is an input: another element can say that it gets the focus.
+  (first?.querySelector("[data-first]") ?? first?.querySelector("input, select"))?.focus();
   return allShown;
 }
 
@@ -251,7 +270,7 @@ function checkInputs(form, others) {
     // A list that could not be loaded is disabled, and browsers do not check it then.
     const missing = control.required && control.value.trim() === "";
     if (!box || (!missing && control.checkValidity())) continue;
-    const label = box.querySelector("label").textContent;
+    const label = control.getAttribute("aria-label") ?? box.querySelector("label").textContent;
     const { validity } = control;
     wrong[box.dataset.field] ??= missing
       ? `${label} is needed.`

@@ -19,7 +19,9 @@ An extension runs inside the backend with all of its rights. This is an interfac
 ### What an extension can do
 
 It is a subclass of `Extension` in `app/extensions/__init__.py`, which holds the whole interface together with
-`app/extensions/api.py`. All parts except the name and the versions are optional.
+`app/extensions/api.py`. The second one names what else of Nightglass an extension may import: the tables of cameras and pipelines,
+errors, common types of the API, the lock for changes, and the look-up of names that keeps the services of the stack
+out of reach. All parts except the name and the versions are optional.
 
 | Part | When it is used | Rules |
 |---|---|---|
@@ -53,7 +55,9 @@ with `import()`, which its Content Security Policy already allows, as they come 
 
 The script is `extension.js`. Its default export is a function that gets what `js/extension-kit.js` exports and
 returns any of: `navigation` (links), `routes` (pages), and `liveLayer` (something that is drawn over the picture on
-the live page, and a part below it). When a script cannot be loaded, or not within 10 s, the dashboard works as without it and says so on the System page.
+the live page, a part below it, and a button beside "Full screen"). The kit also has the live picture, forms and the words for API errors.
+An error of the API can name pages that are in the way in `details.links`, as `{"name": "Front door", "address": "/notes/3"}`: the
+dashboard then shows links to them, also on its own pages when an extension refuses a deletion. When a script cannot be loaded, or not within 10 s, the dashboard works as without it and says so on the System page.
 Errors in its pages, its layer and its listeners stay in the console of the browser.
 
 ### When something is wrong

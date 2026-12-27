@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { h, memo, setText } from "../../app/dashboard/js/dom.js";
 import { ApiError } from "../../app/dashboard/js/errors.js";
-import { button, closeDialogs, field, formDialog, objectNames } from "../../app/dashboard/js/widgets.js";
+import { button, checkbox, closeDialogs, copyButton, field, form as makeForm, formDialog, objectNames } from "../../app/dashboard/js/widgets.js";
 
 // Browsers send this event late to a page in the background.
 const closed = (dialog) => dialog.dispatchEvent(new Event("close"));
@@ -152,4 +152,66 @@ test("an own check is shown at its field and connected to it", async () => {
   dialog.close();
   closed(dialog);
   assert.equal(dialog.isConnected, false);
+});
+
+test("a text is copied, or selected where the browser does not allow it", async () => {
+  const text = h("code", {}, "a text");
+  const copy = copyButton("Copy", text, "Copied it");
+  const box = place(text, copy);
+  const written = [];
+  let allowed = true;
+  const { clipboard } = navigator;
+  const writeText = async (value) => {
+    if (!allowed) throw new Error("no");
+    written.push(value);
+  };
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  getSelection().removeAllRanges();
+  copy.click();
+  await until(() => copy.textContent === "Copied");
+  assert.deepEqual(written, ["a text"]);
+  assert.equal(getSelection().toString(), "");
+  allowed = false;
+  copy.click();
+  await until(() => copy.textContent.startsWith("Selected"));
+  assert.equal(getSelection().toString(), "a text");
+  await until(() => copy.textContent === "Copy");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: clipboard });
+  box.remove();
+});
+
+test("a form that is part of a page sends itself once, and shows what is wrong at its fields", async () => {
+  const size = h("input", { type: "number", min: 1, max: 5, required: true, "aria-label": "Size" });
+  const canvas = h("div", { tabindex: "-1", "data-first": true });
+  const group = h("div", { "data-field": "size" }, canvas, size, h("p", { class: "field-error" }));
+  const on = checkbox("on", "On", true);
+  let answer;
+  let sent = 0;
+  let done = 0;
+  const element = makeForm({
+    content: [group, on.element],
+    submitLabel: "Save",
+    busyLabel: "Saving",
+    submit: () => ((sent += 1), new Promise((resolve, reject) => (answer = { resolve, reject }))),
+    done: () => (done += 1),
+  });
+  const box = place(element);
+  const save = element.querySelector("[type=submit]");
+  const said = () => group.querySelector(".field-error").textContent;
+  save.click();
+  assert.equal(said(), "Size is needed.");
+  assert.equal(document.activeElement, canvas);
+  size.value = "3";
+  save.click();
+  element.requestSubmit();
+  assert.equal(sent, 1);
+  assert.equal(save.textContent, "Saving");
+  answer.reject(new ApiError(422, "validation_error", "x", { fields: [{ field: "size", message: "is odd" }] }));
+  await until(() => said() === "size is odd.");
+  assert.ok(!save.disabled);
+  save.click();
+  answer.resolve();
+  await until(() => done === 1);
+  assert.deepEqual([sent, said()], [2, ""]);
+  box.remove();
 });

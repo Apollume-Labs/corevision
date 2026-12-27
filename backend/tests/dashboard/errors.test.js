@@ -7,7 +7,12 @@ test("a refused delete names the pipelines in the way", () => {
   const pipelines = [{ id: 3, name: "Front" }, { id: "x", name: "bad" }];
   const { message, links } = describe(new ApiError(409, "camera_in_use", "In use.", { pipelines }));
   assert.equal(message, "In use.");
-  assert.deepEqual(links, [{ id: 3, name: "Front" }]);
+  assert.deepEqual(links, [{ href: "#/pipelines/3", name: "Front" }]);
+});
+
+test("an extension can name its own pages that are in the way", () => {
+  const links = [{ name: "Front door", address: "/notes/3" }, { name: "Elsewhere", address: "https://example.com" }, null];
+  assert.deepEqual(describe(new ApiError(409, "camera_has_notes", "x", { links })).links, [{ href: "#/notes/3", name: "Front door" }]);
 });
 
 test("validation errors go to their fields, in words", () => {

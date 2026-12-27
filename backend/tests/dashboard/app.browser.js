@@ -115,6 +115,7 @@ document.body.prepend(frame);
 const main = document.getElementById("main");
 location.hash = "#/system";
 await import("../../app/dashboard/js/app.js");
+const { aspectOf } = await import("../../app/dashboard/js/extension-kit.js");
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(condition, ms = 8000) {
@@ -404,7 +405,9 @@ test("a camera whose events stop has no signal, and a new run begins without tha
   await go("#/");
   await until(playing);
   const socket = sockets.filter((s) => s.id === id).at(-1);
-  socket.onmessage({ data: JSON.stringify({ pipeline_id: id, camera_id: 1, ts: Date.now() / 1000, frame_id: 1, detections: [] }) });
+  assert.equal(aspectOf(id, 1), null);
+  socket.onmessage({ data: JSON.stringify({ pipeline_id: id, camera_id: 1, ts: Date.now() / 1000, frame_id: 1, frame_width: 800, frame_height: 600, detections: [] }) });
+  assert.equal(aspectOf(id, 1), 800 / 600);
   await pause(1000);
   assert.equal(playing(), true);
   await until(shows("No signal"));
@@ -592,6 +595,9 @@ test("an extension adds a link, pages and a part of the live page", async () => 
   await until(() => $(".frame .example-over")?.textContent === "Entrance");
   assert.ok(shows("Entrance, seen by the example")());
   assert.equal(document.querySelectorAll(".example-over").length, 1);
+  assert.deepEqual([...document.querySelectorAll(".live-head button")].map((b) => b.textContent), ["Example", "Full screen"]);
+  document.querySelector(".live-head button").click();
+  assert.ok($(".example-below.used"));
 
   await go("#/notes");
   await until(shows("Made by the example"));
