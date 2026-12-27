@@ -441,7 +441,8 @@ def main() -> None:
     code = 1
     try:
         Gst.init(None)
-        code = Worker(Start.model_validate_json(request), *sys.argv[1:], out, orders).run()
+        config, triton_url = sys.argv[1:]
+        code = Worker(Start.model_validate_json(request), config, triton_url, out, orders).run()
     except RuntimeError as e:
         out.write(json.dumps({"type": "error", "error": str(e)}) + "\n")
     except Exception:
