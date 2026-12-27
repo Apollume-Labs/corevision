@@ -46,7 +46,7 @@ What does not work, or not by default:
 | `nvstreammux` without an explicit `batched-push-timeout` waits forever for a silent camera | It is set to 40000 microseconds. |
 
 Measured speed is not given here: section 4(g) of the DeepStream licence forbids publishing benchmark
-results without NVIDIA's written permission.
+results without NVIDIA's written permission (`LicenseAgreementContainer.pdf` in the image).
 
 ## Consequences
 

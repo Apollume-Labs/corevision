@@ -37,7 +37,7 @@ PostgreSQL is always used. `demo-camera` comes with `--profile demo`, the others
 |---|---|
 | PostgreSQL | PostgreSQL License |
 | NVIDIA Triton Inference Server | BSD-3-Clause. **Its container image also holds NVIDIA software, such as CUDA, under NVIDIA's own terms, which are not open source.** |
-| NVIDIA DeepStream 9.1, the base of the `runtime` image | **NVIDIA's own licence, not open source. NVIDIA GPUs only. Not for uses where a failure could cause injury or death. Speed figures may not be published (section 4(g)).** The image also holds GStreamer (LGPL-2.1-or-later), FastAPI and pydantic (MIT), and Ubuntu packages |
+| NVIDIA DeepStream 9.1, the base of the `runtime` image | **NVIDIA's own licence, not open source. NVIDIA GPUs only. Not for uses where a failure could cause injury or death. Speed figures may not be published (section 4(g) of `LicenseAgreementContainer.pdf` in the image).** The image also holds GStreamer (LGPL-2.1-or-later), FastAPI and pydantic (MIT), and Ubuntu packages |
 | uvicorn, click, h11, PyGObject, added to the `runtime` image | BSD-3-Clause, BSD-3-Clause, MIT, LGPL-2.1-or-later |
 | GStreamer bindings `gir1.2-gstreamer-1.0` and `gir1.2-gst-rtsp-server-1.0`, added to the `runtime` image | LGPL-2.1-or-later |
 | MediaMTX, service `media` | MIT |
