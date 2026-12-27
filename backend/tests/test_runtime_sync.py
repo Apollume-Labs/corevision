@@ -1,6 +1,8 @@
 """Reports from the runtime, and the regular comparison with it. Rules: docs/adr/0003."""
 
 import time
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -16,7 +18,7 @@ from app.schemas.runtime import RunStatus
 from app.services.live import Live
 from app.services.pipeline_state import transition
 from app.services.runtime_sync import Reconciler
-from tests.fakes import FakeRuntime
+from tests.fakes import OFFLINE, FakeChecker, FakeRuntime
 from tests.helpers import API, add_camera, add_pipeline, report, set_state, status_of
 
 URL = f"{API}/pipelines"
@@ -357,3 +359,161 @@ def test_the_comparison_runs_by_itself(
         while result(client, pipeline_id)[0] != "ERROR" and time.monotonic() < deadline:
             time.sleep(0.05)
     assert result(client, pipeline_id) == ("ERROR", "Triton stopped.")
+
+
+START = datetime(2030, 1, 1, tzinfo=UTC)
+
+
+@pytest.fixture
+def at(monkeypatch: pytest.MonkeyPatch) -> Callable[[float], datetime]:
+    """Sets the clock on the wall to so many hours after START."""
+
+    class Wall:
+        time = START
+
+        @classmethod
+        def now(cls, _: Any) -> datetime:
+            return cls.time
+
+    for module in ("live", "runtime_sync", "camera_service"):
+        monkeypatch.setattr(f"app.services.{module}.datetime", Wall)
+
+    def set_to(hours: float) -> datetime:
+        Wall.time = START + timedelta(hours=hours)
+        return Wall.time
+
+    return set_to
+
+
+def checked(client: TestClient, camera_id: int = 1) -> tuple[str, datetime]:
+    body = client.get(f"{API}/cameras/{camera_id}").json()
+    return body["status"], datetime.fromisoformat(body["checked_at"])
+
+
+def running(client: TestClient, pipeline_id: int, *cameras: dict[str, Any]) -> None:
+    report(client, status_of(pipeline_id, 1, "RUNNING", cameras=cameras or [camera(1)]))
+
+
+@pytest.mark.parametrize("end", ["stop", "stop reported", "error", "away", "lost", "stop fails"])
+def test_a_run_that_ends_leaves_the_time_of_its_last_report(
+    client: TestClient,
+    engine: Engine,
+    runtime: FakeRuntime,
+    reconciler: Reconciler,
+    clock: Any,
+    at: Callable[[float], datetime],
+    end: str,
+) -> None:
+    first = at(0)
+    pipeline_id = started(client)
+    running(client, pipeline_id)
+    last = at(8)
+    running(client, pipeline_id)
+    assert checked(client) == ("online", first)  # not written at every report
+
+    at(9)
+    if end == "stop":
+        client.post(f"{URL}/{pipeline_id}/stop")
+    elif end == "stop reported":
+        set_state(engine, pipeline_id, S.STOPPING)
+        report(client, status_of(pipeline_id, 1, "STOPPED"))
+    elif end == "error":
+        report(client, status_of(pipeline_id, 1, "ERROR", last_error="Triton stopped."))
+    elif end == "stop fails":
+        runtime.error = RuntimeFailed("still there")
+        client.post(f"{URL}/{pipeline_id}/stop")
+    else:
+        reconciler.check()
+        runtime.error = RuntimeUnavailable("x") if end == "away" else None
+        clock.now += 20
+        reconciler.check()
+    assert result(client, pipeline_id)[0] in ("STOPPED", "ERROR")
+    assert checked(client) == ("online", last)
+
+
+def test_the_listing_is_a_report_too_but_not_the_one_of_an_ended_run(
+    client: TestClient,
+    runtime: FakeRuntime,
+    reconciler: Reconciler,
+    at: Callable[[float], datetime],
+) -> None:
+    at(0)
+    pipeline_id = started(client)
+    runtime.listed = [listed(pipeline_id, 1, "RUNNING", cameras=[camera(1)])]
+    reconciler.check()
+    last = at(8)
+    reconciler.check()
+    at(9)
+    runtime.listed = [listed(pipeline_id, 1, "ERROR", cameras=[camera(1)])]
+    reconciler.check()
+    reconciler.check()
+    assert checked(client) == ("online", last)
+
+
+def test_no_time_is_invented_for_a_run_without_reports(
+    client: TestClient, reconciler: Reconciler, clock: Any, at: Callable[[float], datetime]
+) -> None:
+    first = at(0)
+    pipeline_id = started(client)
+    reconciler.check()
+    # Nothing is known about a camera that has not sent anything yet.
+    waiting = [camera(1, online=False)]
+    at(1)
+    report(client, status_of(pipeline_id, 1, "STARTING", cameras=waiting))
+    at(8)
+    clock.now += 20
+    reconciler.check()
+    assert result(client, pipeline_id)[0] == "ERROR"
+    assert checked(client) == ("online", first)
+
+
+def test_a_newer_check_by_hand_stays(
+    client: TestClient, checker: FakeChecker, at: Callable[[float], datetime]
+) -> None:
+    at(0)
+    pipeline_id = started(client)
+    running(client, pipeline_id)
+    checker.result = OFFLINE
+    by_hand = at(1)
+    client.post(f"{API}/cameras/1/check")
+    at(2)
+    client.post(f"{URL}/{pipeline_id}/stop")
+    assert checked(client) == ("offline", by_hand)
+
+
+def test_a_report_after_a_check_by_hand_brings_its_state_too(
+    client: TestClient, checker: FakeChecker, at: Callable[[float], datetime]
+) -> None:
+    """Otherwise the camera would be offline at a time when it was seen."""
+    at(0)
+    pipeline_id = started(client)
+    running(client, pipeline_id)
+    checker.result = OFFLINE
+    at(1)
+    client.post(f"{API}/cameras/1/check")
+    last = at(2)
+    running(client, pipeline_id)
+    at(3)
+    client.post(f"{URL}/{pipeline_id}/stop")
+    assert checked(client) == ("online", last)
+
+
+def test_a_camera_that_another_run_still_shows(
+    client: TestClient, at: Callable[[float], datetime]
+) -> None:
+    at(0)
+    first = started(client)
+    second = int(add_pipeline(client, "Exit", camera_ids=[1])["id"])
+    client.post(f"{URL}/{second}/start")
+    running(client, second)
+    at(1)
+    running(client, first, camera(1, online=False, reason="stream not found"))
+    seen_by_second = at(2)
+    running(client, second)
+    at(3)
+    client.post(f"{URL}/{first}/stop")
+    assert checked(client) == ("online", seen_by_second)  # the newest report of all counts
+    last = at(4)
+    running(client, second)
+    client.post(f"{URL}/{second}/stop")
+    assert checked(client) == ("online", last)

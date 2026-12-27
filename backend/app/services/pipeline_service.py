@@ -28,6 +28,7 @@ from app.schemas.pipeline import (
 from app.schemas.runtime import DetectionEvent
 from app.services.live import Live
 from app.services.pipeline_state import ACTIVE_STATES, begin_run, report_failure, transition
+from app.services.runtime_sync import record_last_seen
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +92,8 @@ class PipelineService:
             if isinstance(error, RuntimeFailed):
                 self.live.saw_run(pipeline_id, error.known_run)
             failed = report_failure(self.db, pipeline_id, run_id, _message(error))
+            if failed:
+                record_last_seen(self.db, self.live, [pipeline_id])
             self.db.commit()
             logger.warning("Pipeline did not start: %s", _message(error), extra=log)
             if failed or not isinstance(error, RuntimeUnavailable | RuntimeFailed):
@@ -111,7 +114,8 @@ class PipelineService:
             raise _invalid_state(pipeline, "stopped")
         self.db.commit()
         self._stop_run(pipeline_id, run_id)
-        transition(self.db, pipeline_id, run_id, PipelineState.STOPPED)
+        if transition(self.db, pipeline_id, run_id, PipelineState.STOPPED):
+            record_last_seen(self.db, self.live, [pipeline_id])
         self.db.commit()
         logger.info("Pipeline stopped", extra={"pipeline_id": pipeline_id, "run_id": run_id})
         return self.get(pipeline_id)
@@ -176,7 +180,8 @@ class PipelineService:
             self.runtime.stop(pipeline_id, run_id)
         except Exception as error:
             message = _message(error)
-            transition(self.db, pipeline_id, run_id, PipelineState.ERROR, error=message)
+            if transition(self.db, pipeline_id, run_id, PipelineState.ERROR, error=message):
+                record_last_seen(self.db, self.live, [pipeline_id])
             self.db.commit()
             logger.warning(
                 "Pipeline did not stop: %s",

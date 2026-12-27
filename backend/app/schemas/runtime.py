@@ -32,6 +32,10 @@ class RunStatus(BaseModel):
     display_min_score: float | None = None
     metrics: RunMetrics = RunMetrics()
 
+    def tells_about(self, camera: CameraState) -> bool:
+        """Without a running pipeline "offline" only means something with a reason."""
+        return self.state is PipelineState.RUNNING or camera.reason is not None
+
 
 class Labels(BaseModel):
     classes: list[str]

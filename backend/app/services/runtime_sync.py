@@ -35,17 +35,18 @@ def record(engine: Engine, live: Live, statuses: Iterable[RunStatus]) -> None:
     """Write new states of pipelines and cameras."""
     with Session(engine) as db:
         for status in statuses:
-            _record_state(db, status)
+            ended = _record_state(db, status) and status.state is not S.RUNNING
             # In one order, so that two pipelines with the same cameras cannot block each other.
             for camera in sorted(status.cameras, key=lambda c: c.camera_id):
-                # Without a running pipeline "offline" only means something with a reason.
-                if status.state is S.RUNNING or camera.reason:
+                if status.tells_about(camera):
                     _record_camera(db, status.pipeline_id, camera)
+            if ended:
+                record_last_seen(db, live, [status.pipeline_id])
             db.commit()
             live.recorded(status)
 
 
-def _record_state(db: Session, status: RunStatus) -> None:
+def _record_state(db: Session, status: RunStatus) -> bool:
     run = (db, status.pipeline_id, status.run_id)
     changed = False
     if status.state is S.RUNNING:
@@ -60,11 +61,11 @@ def _record_state(db: Session, status: RunStatus) -> None:
         )
     if changed:
         _log(status.pipeline_id, status.run_id, f"The runtime reports {status.state}")
+    return changed
 
 
 def _record_camera(db: Session, pipeline_id: int, camera: CameraState) -> None:
-    status = CameraStatus.ONLINE if camera.online else CameraStatus.OFFLINE
-    reason = None if camera.online else mask_credentials(camera.reason or "no video received")
+    status, reason = _in_database(camera)
     db.execute(
         update(Camera)
         .where(
@@ -77,6 +78,40 @@ def _record_camera(db: Session, pipeline_id: int, camera: CameraState) -> None:
         .values(status=status, status_reason=reason, checked_at=datetime.now(UTC))
         .execution_options(synchronize_session=False)
     )
+
+
+def _in_database(camera: CameraState) -> tuple[CameraStatus, str | None]:
+    if camera.online:
+        return CameraStatus.ONLINE, None
+    return CameraStatus.OFFLINE, mask_credentials(camera.reason or "no video received")
+
+
+def record_last_seen(db: Session, live: Live, pipeline_ids: Iterable[int]) -> None:
+    """When runs end, keep what was last reported about their cameras, and when.
+
+    While they run only changes are written, so the time in the database can be hours old. A
+    camera can be in several pipelines: the newest report counts. The caller commits.
+    """
+    own = select(PipelineCamera.camera_id).where(PipelineCamera.pipeline_id.in_(pipeline_ids))
+    seen: dict[int, tuple[datetime, CameraState]] = {}
+    for pipeline_id, camera_id in db.execute(
+        select(PipelineCamera.pipeline_id, PipelineCamera.camera_id).where(
+            PipelineCamera.camera_id.in_(own)
+        )
+    ).tuples():
+        if camera_id is None or (last := live.last_seen(pipeline_id, camera_id)) is None:
+            continue
+        if camera_id not in seen or seen[camera_id][0] < last[0]:
+            seen[camera_id] = last
+    for camera_id, (at, camera) in sorted(seen.items(), key=lambda item: item[0]):
+        status, reason = _in_database(camera)
+        db.execute(
+            update(Camera)
+            # A check by hand can be newer.
+            .where(Camera.id == camera_id, or_(Camera.checked_at.is_(None), Camera.checked_at < at))
+            .values(status=status, status_reason=reason, checked_at=at)
+            .execution_options(synchronize_session=False)
+        )
 
 
 @dataclass(frozen=True)
@@ -183,21 +218,28 @@ class Reconciler:
             _log(*run, f"The run did not end: {error}")
         with Session(self._engine) as db:
             if error is None:
-                transition(db, *run, S.STOPPED)
+                ended = transition(db, *run, S.STOPPED)
             else:
-                transition(db, *run, S.ERROR, error=error, sources={S.STOPPING})
+                ended = transition(db, *run, S.ERROR, error=error, sources={S.STOPPING})
+            if ended:
+                record_last_seen(db, self._live, [status.pipeline_id])
             db.commit()
 
     def _fail(
         self, pipelines: Iterable[_Known], error: str, *, stopping_is_done: bool = False
     ) -> None:
+        ended = []
         with Session(self._engine) as db:
             for pipeline in pipelines:
                 run = (pipeline.id, pipeline.run_id)
                 if stopping_is_done and transition(db, *run, S.STOPPED):
                     _log(*run, "Nothing is left of a run that was being stopped")
+                    ended.append(pipeline.id)
                 elif transition(db, *run, S.ERROR, error=error, sources=ACTIVE_STATES):
                     _log(*run, error)
+                    ended.append(pipeline.id)
+            if ended:
+                record_last_seen(db, self._live, ended)
             db.commit()
 
 

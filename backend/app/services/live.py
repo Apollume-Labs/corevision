@@ -5,9 +5,10 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 from app.models.pipeline import PipelineState
-from app.schemas.runtime import DetectionEvent, RunStatus
+from app.schemas.runtime import CameraState, DetectionEvent, RunStatus
 
 # About ten seconds of one camera. A client that is further behind loses the oldest events.
 MAX_WAITING = 250
@@ -46,6 +47,7 @@ class _Run:
     status: RunStatus | None = None
     latest: dict[int, DetectionEvent] = field(default_factory=dict)  # by camera
     recorded: object = None
+    seen: dict[int, tuple[datetime, CameraState]] = field(default_factory=dict)  # by camera
     # Kept with the run: a listener of an older run can never get events of a newer one.
     listeners: set[Listener] = field(default_factory=set)
 
@@ -91,11 +93,20 @@ class Live:
         if run is None:
             return False
         run.status = status
+        if status.state in (PipelineState.STARTING, PipelineState.RUNNING):
+            # The runtime repeats the status of a run that has ended: that is no news.
+            now = datetime.now(UTC)
+            run.seen |= {c.camera_id: (now, c) for c in status.cameras if status.tells_about(c)}
         return run.recorded != _to_record(status)
 
     def recorded(self, status: RunStatus) -> None:
         if run := self._current(status.pipeline_id, status.run_id):
             run.recorded = _to_record(status)
+
+    def last_seen(self, pipeline_id: int, camera_id: int) -> tuple[datetime, CameraState] | None:
+        """The last report about a camera in the current run, and when it came."""
+        run = self._runs.get(pipeline_id)
+        return run.seen.get(camera_id) if run else None
 
     def running(self, pipeline_id: int) -> RunStatus | None:
         run = self._runs.get(pipeline_id)
