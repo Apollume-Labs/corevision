@@ -1,4 +1,4 @@
-"""Runs one pipeline: python -m nightglass_runtime.deepstream.worker NVINFERSERVER.pbtxt
+"""Runs one pipeline: python -m nightglass_runtime.deepstream.worker CONFIG TRITON_HOST:PORT
 
 How it talks to the supervisor is described in nightglass_runtime/engine.py.
 """
@@ -9,6 +9,7 @@ import json
 import math
 import os
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -22,7 +23,7 @@ gi.require_version("GstApp", "1.0")
 gi.require_version("GstRtspServer", "1.0")
 from gi.repository import GLib, Gst, GstRtspServer
 
-from nightglass_runtime.contract import Start
+from nightglass_runtime.contract import Model, Start
 from nightglass_runtime.deepstream.camera import CameraReader
 from nightglass_runtime.deepstream.decoders import Decoders
 from nightglass_runtime.deepstream.stats import (
@@ -43,6 +44,8 @@ TRACKERS = {
 LIBRARY = "/app/libng_ds.so"
 FIRST_FRAME_TIMEOUT = 25  # seconds
 PLAYING_TIMEOUT = 30.0
+MODEL_LIMIT = ("/app/ng_model_limit",)  # native/model_limit.cpp
+MODEL_LIMIT_TIMEOUT = 5.0  # it gives up by itself after 4 s
 
 
 def load_library() -> ctypes.CDLL:
@@ -59,9 +62,38 @@ def load_library() -> ctypes.CDLL:
     return library
 
 
+def model_limit(triton_url: str, model: Model) -> int | None:
+    """How many pictures Triton takes for this model in one request. None if it does not tell."""
+    command = (*MODEL_LIMIT, triton_url, model.triton_model_name, model.triton_model_version)
+    try:
+        answer = subprocess.run(  # noqa: S603
+            command,
+            stdin=subprocess.DEVNULL,  # ours brings the orders of the supervisor
+            capture_output=True,
+            text=True,
+            timeout=MODEL_LIMIT_TIMEOUT,
+        )
+        if answer.returncode == 0:
+            return int(answer.stdout)
+        reason = answer.stderr.strip()
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+        reason = f"{type(e).__name__}: {e}"
+    sys.stderr.write(f"cannot ask Triton for the largest batch: {reason}\n")
+    return None
+
+
 class Worker:
-    def __init__(self, start: Start, config_path: str, out: TextIO, orders: bytes) -> None:
+    def __init__(
+        self, start: Start, config_path: str, triton_url: str, out: TextIO, orders: bytes
+    ) -> None:
         self._start, self._settings = start, start.settings
+        self._triton_url = triton_url
+        limit = model_limit(triton_url, start.model)
+        # Without an answer nvinferserver will most likely fail too, and say why. One picture at a
+        # time is always possible.
+        self._batch_size = self._settings.batch_size or min(len(start.cameras), limit or 1)
+        if limit and self._batch_size > limit:
+            raise RuntimeError(self._too_large(limit))
         self._out, self._out_lock = out, threading.Lock()
         self._library = load_library()
         self._loop = GLib.MainLoop()
@@ -186,7 +218,7 @@ class Worker:
             "nvinferserver",
             "infer",
             config_file_path=config_path,
-            batch_size=settings.batch_size or cameras,
+            batch_size=self._batch_size,  # nvinferserver divides larger batches itself
             interval=settings.infer_interval,
         )
         infer.get_static_pad("sink").add_probe(
@@ -371,8 +403,18 @@ class Worker:
         name = message.src.get_name()
         sys.stderr.write(f"error from {name}: {error.message} {debug}\n")
         if name == "infer":
+            limit = model_limit(self._triton_url, self._start.model)
+            if limit and self._batch_size > limit:
+                return self._too_large(limit)
             return f"Triton could not run the model '{self._model}' ({error.message})."
         return f"{name}: {error.message}"
+
+    def _too_large(self, limit: int) -> str:
+        return (
+            f"The batch size {self._batch_size} is too large: the model '{self._model}' takes at "
+            f"most {limit}. Set the batch size to at most {limit}, or leave it empty. Then start "
+            "the pipeline again."
+        )
 
     def _fail(self, text: str) -> None:
         self._report(type="error", error=text)
@@ -398,7 +440,7 @@ def main() -> None:
     code = 1
     try:
         Gst.init(None)
-        code = Worker(Start.model_validate_json(request), sys.argv[1], out, orders).run()
+        code = Worker(Start.model_validate_json(request), *sys.argv[1:], out, orders).run()
     except RuntimeError as e:
         out.write(json.dumps({"type": "error", "error": str(e)}) + "\n")
     # The process owns everything (GPU memory, ports): ending it frees all of it, and a teardown

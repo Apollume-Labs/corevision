@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -64,10 +65,13 @@ def make(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[..., FakeWorker]]
     monkeypatch.setattr(module, "load_library", FakeLibrary)
     made = []
 
-    def make(cameras: int = 1) -> FakeWorker:
+    def make(cameras: int = 1, batch_size: int | None = 1, limit: int | None = 8) -> FakeWorker:
+        monkeypatch.setattr(module, "model_limit", lambda *_args: limit)
         addresses = [{"id": i + 3, "rtsp_url": "rtsp://192.0.2.1/s"} for i in range(cameras)]
-        start = Start.model_validate(request(cameras=addresses))
-        made.append(FakeWorker(start, "", io.StringIO(), b""))
+        body = request(cameras=addresses)
+        body["settings"]["batch_size"] = batch_size
+        start = Start.model_validate(body)
+        made.append(FakeWorker(start, "", "triton:8001", io.StringIO(), b""))
         return made[-1]
 
     yield make
@@ -122,6 +126,70 @@ def test_an_error_of_inference_ends_the_pipeline(make: Callable[..., FakeWorker]
     worker._on_message(None, Gst.Message.new_error(infer, _gerror(), ""))
     assert worker.errors == ["Triton could not run the model 'yolox_s' (broken)."]
     assert worker._code == 1
+
+
+TOO_LARGE = (
+    "The batch size 12 is too large: the model 'yolox_s' takes at most 8. Set the batch size to at "
+    "most 8, or leave it empty. Then start the pipeline again."
+)
+
+
+@pytest.mark.parametrize(
+    ("cameras", "batch_size", "limit", "expected"),
+    [
+        (4, None, 8, 4),
+        (9, None, 8, 8),
+        (9, None, 1, 1),
+        (9, None, 16, 9),
+        (9, 3, 8, 3),
+        (2, 8, 8, 8),
+        (9, None, None, 1),  # Triton does not tell: one is always possible
+        (9, 3, None, 3),
+    ],
+)
+def test_the_batch_size(
+    make: Callable[..., FakeWorker],
+    cameras: int,
+    batch_size: int | None,
+    limit: int | None,
+    expected: int,
+) -> None:
+    assert make(cameras, batch_size, limit)._batch_size == expected
+
+
+def test_a_batch_size_above_the_limit_of_the_model(make: Callable[..., FakeWorker]) -> None:
+    with pytest.raises(RuntimeError) as error:
+        make(9, 12)
+    assert str(error.value) == TOO_LARGE
+
+
+def test_triton_refuses_the_batch_size_later(
+    make: Callable[..., FakeWorker], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It did not answer the first question, or has loaded the model again with another limit."""
+    worker = make(9, 12, None)
+    monkeypatch.setattr(module, "model_limit", lambda *_args: 8)
+    infer = worker._pipe.get_by_name("infer")
+    worker._on_message(None, Gst.Message.new_error(infer, _gerror(), ""))
+    assert worker.errors == [TOO_LARGE]
+
+
+@pytest.mark.parametrize(
+    ("program", "expected"),
+    [
+        ("import sys; print(8 if sys.argv[1:] == ['triton:8001', 'yolox_s', '1'] else 0)", 8),
+        ("import sys; sys.exit('unknown model')", None),
+        ("import sys; sys.stdin.read(); print(4)", 4),  # it must not get our orders
+        ("import time; time.sleep(60)", None),
+    ],
+)
+def test_asking_triton_for_the_limit(
+    monkeypatch: pytest.MonkeyPatch, program: str, expected: int | None
+) -> None:
+    monkeypatch.setattr(module, "MODEL_LIMIT", (sys.executable, "-c", program))
+    monkeypatch.setattr(module, "MODEL_LIMIT_TIMEOUT", 2.0)
+    model = Start.model_validate(request()).model
+    assert module.model_limit("triton:8001", model) == expected
 
 
 def test_the_end_of_the_whole_graph_is_reported(make: Callable[..., FakeWorker]) -> None:

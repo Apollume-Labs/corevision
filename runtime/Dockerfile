@@ -16,6 +16,10 @@ RUN g++ -std=c++17 -O2 -Wall -Wno-deprecated-declarations -shared -fPIC native/n
       $(pkg-config --cflags --libs gstreamer-1.0) \
       -L/opt/nvidia/deepstream/deepstream/lib -lnvdsgst_meta -lnvds_meta \
       -Wl,-rpath,/opt/nvidia/deepstream/deepstream/lib
+# With Triton's own client, which is part of the base image.
+RUN g++ -std=c++17 -O2 -Wall native/model_limit.cpp -o /app/ng_model_limit \
+      -I/opt/tritonclient/include -L/opt/tritonclient/lib -lgrpcclient \
+      -Wl,-rpath,/opt/tritonclient/lib
 # From infra/deepstream/templates, see docker-compose.yml.
 COPY --from=templates nvinferserver.pbtxt.tmpl templates/
 COPY labels labels

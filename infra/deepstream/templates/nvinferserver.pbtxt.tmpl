@@ -1,7 +1,7 @@
 infer_config {
   unique_id: 1
   gpu_ids: [0]
-  max_batch_size: $batch_size
+  max_batch_size: 1  # the worker sets the real one, after asking Triton what the model takes
   backend {
     inputs: [ { name: "$input_name" dims: [3, $input_height, $input_width] data_type: TENSOR_DT_FP32 } ]
     outputs: [ { name: "$output_name" } ]

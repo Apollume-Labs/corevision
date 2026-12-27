@@ -78,6 +78,9 @@ first, that can take 8 s, so allow 15 s in the client.
 ```
 
 - The order of `cameras` is the order in the preview grid.
+- `batch_size` is the number of pictures in one request to Triton. `null` means one of each camera, or as
+  many as the model takes: the runtime asks Triton for the model's `max_batch_size`. A number above that
+  ends the run in `ERROR` with "The batch size 12 is too large: the model 'yolox_s' takes at most 8. ...".
 - `tracker` is optional: `nvdcf` (default), `nvsort` or `iou`.
 - `parser_type`, `labels_file` and `input_shape` are optional. Without them: `yolox`, the COCO names,
   640x640. `input_shape` is height x width.

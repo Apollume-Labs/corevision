@@ -34,7 +34,8 @@ def model(**changes: object) -> dict[str, object]:
 def test_the_default_model(labels: Path, run_folder: Path) -> None:
     engine = DeepStreamEngine("triton:8001", TEMPLATES, labels)
     command = engine.prepare(start_request(model=model()), run_folder)
-    text = Path(command[-1]).read_text()
+    text = Path(command[-2]).read_text()
+    assert command[-1] == "triton:8001"
     for expected in (
         'model_name: "my-model"',
         "version: 3",
@@ -64,7 +65,7 @@ def test_own_labels_decide_the_number_of_classes(labels: Path, run_folder: Path)
     (labels / "ppe.txt").write_bytes(b"\xef\xbb\xbfhelmet\r\nno helmet\r\n\r\n")
     engine = DeepStreamEngine("triton:8001", TEMPLATES, labels)
     start = start_request(model=model(labels_file="ppe.txt", input_shape="384x640"))
-    text = Path(engine.prepare(start, run_folder)[-1]).read_text()
+    text = Path(engine.prepare(start, run_folder)[-2]).read_text()
     assert "num_detected_classes: 2" in text
     assert "dims: [3, 384, 640]" in text
     assert (run_folder / "labels.txt").read_text() == "helmet\nno helmet\n"

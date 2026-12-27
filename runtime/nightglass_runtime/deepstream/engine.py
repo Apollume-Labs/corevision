@@ -52,7 +52,13 @@ class DeepStreamEngine:
         config = folder / "nvinferserver.pbtxt"
         text = self.render(start, len(labels), labels_path)
         config.write_text(text, encoding="utf-8", newline="\n")
-        return [sys.executable, "-m", "nightglass_runtime.deepstream.worker", str(config)]
+        return [
+            sys.executable,
+            "-m",
+            "nightglass_runtime.deepstream.worker",
+            str(config),
+            self.triton_url,
+        ]
 
     def render(self, start: Start, classes: int, labels_path: Path) -> str:
         model, settings = start.model, start.settings
@@ -70,7 +76,6 @@ class DeepStreamEngine:
         threshold = f"{settings.threshold:.4f}"
         template = Template((self.templates / "nvinferserver.pbtxt.tmpl").read_text("utf-8"))
         return template.substitute(
-            batch_size=settings.batch_size or len(start.cameras),
             input_name=family.input_name,
             input_height=height,
             input_width=width,

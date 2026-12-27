@@ -21,7 +21,13 @@ curl --json '{"name": "YOLOX-S", "triton_model_name": "yolox_s", "parser_type": 
 
 In Windows PowerShell use Git Bash for this command, or the form at <http://localhost:8000/docs>.
 
-A pipeline's `batch_size` must not be above `max_batch_size` in the model's `config.pbtxt`, which is 8.
+`max_batch_size` in the model's `config.pbtxt` is the most pictures in one request, here 8. The runtime asks
+Triton for it at each start:
+
+- A pipeline without a `batch_size` puts one picture of each camera into a request, or as many as the
+  model takes. The pictures of more cameras go into several requests, so there can be more cameras than
+  `max_batch_size`.
+- A `batch_size` above it is refused: the pipeline ends in `ERROR` and `last_error` has both numbers.
 
 ### Optional: a TensorRT engine
 
@@ -52,6 +58,7 @@ Label files are read at each start of a pipeline, so a change needs a restart of
 | `last_error` or answer | Meaning |
 |---|---|
 | Triton could not run the model | The model is missing in Triton, failed to load, or has other inputs or outputs. See `docker compose logs triton`. |
+| The batch size is too large | It is above `max_batch_size` of the model. Lower it, or set it to `null`. |
 | Unknown parser type | Only `yolox` is supported. |
 | The labels file is not a file in the labels folder | It is not directly in `infra/labels`, or not a plain name. |
 | Names are wrong or shifted | The lines are not in the order of the model's classes. |

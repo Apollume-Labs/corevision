@@ -68,7 +68,7 @@ def start(pipeline_id: int, run_id: int, port: int, cameras: list[str], model: s
             "model": {"triton_model_name": model, "triton_model_version": "1"},
             "cameras": [{"id": i + 1, "rtsp_url": CAMERA + c} for i, c in enumerate(cameras)],
             "settings": {
-                "batch_size": len(cameras),
+                "batch_size": None,
                 "infer_interval": 0,
                 "threshold": 0.5,
                 "tracker_enabled": True,
