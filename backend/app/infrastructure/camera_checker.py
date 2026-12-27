@@ -15,6 +15,7 @@ from urllib.parse import SplitResult, unquote
 
 from app.core.camera_url import parse_camera_url
 from app.core.errors import Invalid, Unavailable
+from app.infrastructure.cloud_metadata import is_cloud_metadata
 from app.models.camera import CameraStatus
 
 Address = IPv4Address | IPv6Address
@@ -99,6 +100,11 @@ class RtspCameraChecker:
         found = [] if host.rstrip(".") in self._own_services else self._look_up(host, deadline)
         if found is None:
             raise _Offline("The host name could not be found.")
+        if any(map(is_cloud_metadata, found)):
+            raise Invalid(
+                "camera_address_not_allowed",
+                "This is a metadata address of a cloud provider, which is never allowed.",
+            )
         allowed = [address for address in found if not self._is_own(address, deadline)]
         if not allowed:
             raise Invalid("camera_address_not_allowed", "This is a service of Nightglass itself.")

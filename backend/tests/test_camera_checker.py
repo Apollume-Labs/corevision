@@ -225,6 +225,66 @@ def test_address_outside_the_allowed_networks(host: str) -> None:
     assert error.value.code == "camera_address_not_allowed"
 
 
+@pytest.mark.parametrize(
+    "host",
+    [
+        "169.254.169.254",
+        "100.100.100.200",
+        "168.63.129.16",
+        "[fd00:ec2::254]",
+        "[fd20:ce::254]",
+        # The IPv4 ones inside IPv6: mapped, compatible, NAT64 (public and private prefix), 6to4.
+        "[::ffff:169.254.169.254]",
+        "[::ffff:100.100.100.200]",
+        "[::ffff:168.63.129.16]",
+        "[::169.254.169.254]",
+        "[64:ff9b::a9fe:a9fe]",
+        "[64:ff9b::6464:64c8]",
+        "[64:ff9b::a83f:8110]",
+        "[64:ff9b:1::a9fe:a9fe]",
+        "[64:ff9b:1:a9fe:a9:fe00::]",
+        "[64:ff9b:1:a9:fe:a9fe::]",
+        "[64:ff9b:1:0:a9:fea9:fe00:0]",
+        "[2002:a9fe:a9fe::1]",
+        "[2002:6464:64c8::1]",
+        "[2002:a83f:8110::1]",
+    ],
+)
+def test_cloud_metadata_is_never_allowed(host: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    def connect(*_: Any, **__: Any) -> socket.socket:
+        raise ConnectionRefusedError  # nothing leaves this computer
+
+    monkeypatch.setattr(socket, "create_connection", connect)
+    checker = RtspCameraChecker(1, (ip_network("0.0.0.0/0"), ip_network("::/0")))
+    with pytest.raises(Invalid) as error:
+        checker.check(f"rtsp://{host}/live")
+    assert error.value.code == "camera_address_not_allowed"
+
+
+def test_a_name_with_one_metadata_address_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    def lookup(*_: Any, **__: Any) -> list[Any]:
+        return [(0, 0, 0, "", (address, 0)) for address in ("10.0.0.1", "fd00:ec2::254")]
+
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+    checker = RtspCameraChecker(1, (ip_network("10.0.0.0/8"), ip_network("fc00::/7")))
+    with pytest.raises(Invalid):
+        checker.check("rtsp://camera/live")
+
+
+@pytest.mark.parametrize(
+    "host", ["169.254.169.253", "10.0.0.1", "[fd20:ce::253]", "[64:ff9b::a00:1]", "[2002:a00:1::1]"]
+)
+def test_neighbours_of_cloud_metadata(host: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Allowed when the operator lists them."""
+
+    def connect(*_: Any, **__: Any) -> socket.socket:
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(socket, "create_connection", connect)
+    checker = RtspCameraChecker(1, (ip_network("0.0.0.0/0"), ip_network("::/0")))
+    assert checker.check(f"rtsp://{host}/live").status == CameraStatus.OFFLINE
+
+
 def test_a_slow_name_does_not_hide_the_other_services(monkeypatch: pytest.MonkeyPatch) -> None:
     """Without the gpu profile, looking up `triton` takes seconds before it fails."""
     real = socket.getaddrinfo

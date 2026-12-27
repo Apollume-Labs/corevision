@@ -21,7 +21,8 @@ Only the latest version gets fixes.
   8080. Other containers in the same Docker network can reach both.
 - **The backend connects to addresses its users choose.** Saving a camera makes the server open
   a connection to it. Only the networks in `CAMERA_ALLOWED_NETWORKS` are contacted, by default the
-  private ranges; public and link-local (cloud metadata) addresses are refused. The name is looked up
+  private ranges; public and link-local addresses are refused. The metadata addresses
+  of Amazon, Google, Azure and Alibaba Cloud are refused always, also inside an allowed network. The name is looked up
   once and the connection goes to the address that was checked. What this does not prevent:
   - Someone with access to the API can find out which hosts and ports answer inside these networks.
   - The backend's own database, Triton and the video runtime are refused, but other
