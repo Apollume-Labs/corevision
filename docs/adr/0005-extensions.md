@@ -30,7 +30,7 @@ out of reach. All parts except the name and the versions are optional.
 | `routers()` | At the start | Below `/api/v1/`. The first part after it must not be used by the base or another extension. The routes get the same checks as those of the base, and answer 503 while the extension is not active |
 | `start(context)`, `stop()` | With the backend | In a thread, with 60 s and 8 s. `context` has the database engine and the host names of the stack. When `start` ends too late, `stop` is called |
 | `on_event(run_id, event)` | For each detection event of a current run | Called in the event loop, so it must only put the event aside. What waits here holds up the whole backend |
-| `before_delete(db, kind, id, name)` | Before a camera or pipeline is deleted | Can refuse with an error 409 that says why. Must not commit or wait, as no other change can be made meanwhile |
+| `before_delete(db, kind, id, name)` | Before a camera or pipeline is deleted | Can refuse with an error 409 that says why. Must not commit or wait, as no other change can be made meanwhile. Also asked when its `start` failed, so it may only use `db` |
 | `pipeline_changed(db, id, fields)` | In the transaction that changes a pipeline | Must not commit or wait |
 | `after_change()` | After a camera or pipeline was changed or deleted, and once after the start | To read again what it keeps in memory |
 | `metrics(db)` | At `/metrics` | In a thread, with 2 s. Names begin with `nightglass_<name>_` |
@@ -44,8 +44,12 @@ An extension reads its own settings from environment variables that begin with i
 - Its foreign keys to tables of the base use `ON DELETE CASCADE`. So the base can delete a camera or pipeline
   when the extension is not installed any more. While it is installed, `before_delete` can refuse that first.
 - The base never drops tables of an extension. Without the extension they stay and are not used.
-- An extension that is installed but not active cannot refuse. So its rows for a camera go when that camera is
-  deleted. While it is still starting, a deletion, or a change of a pipeline, answers 503 instead.
+- An extension whose `start` failed, for example because of a wrong setting, is still asked, and can refuse. Its other
+  errors are then only logged. One that could not be loaded, or whose tables are not up to date, cannot refuse, so its rows
+  for a camera go when that camera is deleted.
+- A migration of the base changes `cameras` and `pipelines` in place. It never drops and rebuilds them, as tables of
+  extensions refer to them, also of ones that were removed.
+- While an extension is still starting, a deletion, or a change of a pipeline, answers 503 instead.
 - `alembic check` and `alembic revision --autogenerate` leave out the tables of extensions.
 
 ### Dashboard

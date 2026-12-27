@@ -24,7 +24,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from app.core.errors import NightglassError, Unavailable
+from app.core.errors import Conflict, NightglassError, Unavailable
 from app.extensions import INTERFACE, Context, Extension, Kind
 from app.extensions.migrations import is_current, upgrade
 from app.schemas.runtime import DetectionEvent
@@ -72,6 +72,7 @@ class Loaded:
     extension: Extension | None = None  # None: it could not be loaded
     state: State = State.STARTING
     problem: str | None = None
+    has_tables: bool = False  # up to date, so it can say what it keeps in them
     files: Path | None = None
     migrations: Path | None = None
     routers: tuple[APIRouter, ...] = ()
@@ -237,6 +238,7 @@ class Extensions:
                     with context.engine.connect() as connection:
                         if not is_current(connection, each.name, each.migrations):
                             raise _Refused(f"Its tables are not up to date. {_SEE_MIGRATE}")
+                each.has_tables = True
                 extension.start(context)
             except OperationalError as error:
                 with context.engine.connect() as connection:
@@ -302,6 +304,18 @@ class Extensions:
         for each in self._active():
             with _named(each, "before_delete"):
                 each.extension.before_delete(db, kind, item_id, name)  # type: ignore[union-attr]
+        for each in self.all:
+            if each.state is not State.FAILED or not each.has_tables:
+                continue
+            # Its data is still there, and a wrong setting must not cost it. But as it is broken,
+            # only a refusal counts: other errors must not stop the base.
+            try:
+                with db.begin_nested():
+                    each.extension.before_delete(db, kind, item_id, name)  # type: ignore[union-attr]
+            except Conflict:
+                raise
+            except (Exception, SystemExit):
+                each.count_error("before_delete")
 
     def pipeline_changed(self, db: Session, pipeline_id: int, fields: frozenset[str]) -> None:
         if not fields:
