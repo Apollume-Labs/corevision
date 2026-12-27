@@ -47,6 +47,8 @@ test("a failed pipeline says what to do, and keeps the original for a report", (
     const { message, details } = explain(text);
     assert.match(message, /Open System.*press Try again\.$/);
     assert.equal(details, text);
+    // It is also said when the detection stopped while the pipeline was running.
+    assert.doesNotMatch(message, /did not start/);
   }
   assert.deepEqual(explain("The video stream ended."), { message: "The video stream ended.", details: null });
 });

@@ -52,7 +52,7 @@ const IN_WORDS = {
 
 // Why a pipeline failed, as the video runtime says it, and what a person can do about it.
 const FAILURES = [
-  [/^Triton could not run/, "The detection did not start. Open System and look at Detection. Then press Try again."],
+  [/^Triton could not run/, "The detection does not work. Open System and look at Detection. Then press Try again."],
   [/^Triton stopped answering/, "The detection does not answer any more. Open System and look at Detection. Then press Try again."],
   [/^The video runtime cannot be reached/, "The video part of Nightglass does not answer. Open System. When Video says Working, press Try again."],
   [/^No video within/, "No camera sent video. Open Cameras and press Check again."],
