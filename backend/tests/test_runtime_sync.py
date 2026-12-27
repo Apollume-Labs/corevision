@@ -517,3 +517,177 @@ def test_a_camera_that_another_run_still_shows(
     running(client, second)
     client.post(f"{URL}/{second}/stop")
     assert checked(client) == ("online", last)
+
+
+WRONG = "wrong user name or password"
+
+
+def refused(camera_id: int = 1) -> dict[str, Any]:
+    return camera(camera_id, online=False, reason=WRONG)
+
+
+@pytest.mark.parametrize("known_before", [True, False])
+def test_an_ended_run_does_not_undo_a_check_by_hand(
+    client: TestClient,
+    runtime: FakeRuntime,
+    reconciler: Reconciler,
+    at: Callable[[float], datetime],
+    known_before: bool,
+) -> None:
+    """The runtime lists it with its old reasons until the next start."""
+    at(0)
+    pipeline_id = started(client)
+    seen = at(0.5)
+    if known_before:
+        report(client, status_of(pipeline_id, 1, "STARTING", cameras=[refused()]))
+        at(1)
+    # Otherwise the reason comes only with this final report.
+    report(client, status_of(pipeline_id, 1, "ERROR", last_error=WRONG, cameras=[refused()]))
+    assert result(client, pipeline_id) == ("ERROR", WRONG)
+    assert checked(client) == ("offline", seen)
+
+    by_hand = at(2)
+    client.post(f"{API}/cameras/1/check")
+    runtime.listed = [listed(pipeline_id, 1, "ERROR", last_error=WRONG, cameras=[refused()])]
+    for hours in (3, 4):
+        at(hours)
+        reconciler.check()
+        assert checked(client) == ("online", by_hand)
+
+
+def test_an_ended_run_does_not_argue_with_a_running_one(
+    client: TestClient,
+    runtime: FakeRuntime,
+    reconciler: Reconciler,
+    at: Callable[[float], datetime],
+) -> None:
+    at(0)
+    first = started(client)
+    second = int(add_pipeline(client, "Exit", camera_ids=[1])["id"])
+    client.post(f"{URL}/{second}/start")
+    at(1)
+    report(client, status_of(first, 1, "ERROR", last_error=WRONG, cameras=[refused()]))
+    assert checked(client)[0] == "offline"
+    back = at(2)
+    running(client, second)
+    runtime.listed = [
+        listed(second, 1, "RUNNING", cameras=[camera(1)]),
+        listed(first, 1, "ERROR", last_error=WRONG, cameras=[refused()]),
+    ]
+    for hours in (3, 4):
+        at(hours)
+        reconciler.check()
+        assert checked(client) == ("online", back)
+
+
+def test_a_restarted_backend_does_not_believe_an_ended_run(
+    client: TestClient,
+    engine: Engine,
+    runtime: FakeRuntime,
+    clock: Any,
+    at: Callable[[float], datetime],
+) -> None:
+    """It hears the old reasons for the first time then."""
+    at(0)
+    first = started(client)
+    second = int(add_pipeline(client, "Exit", camera_ids=[1])["id"])
+    client.post(f"{URL}/{second}/start")
+    report(client, status_of(first, 1, "ERROR", last_error=WRONG, cameras=[refused()]))
+    by_hand = at(1)
+    client.post(f"{API}/cameras/1/check")
+    runtime.listed = [
+        listed(first, 1, "ERROR", last_error=WRONG, cameras=[refused()]),
+        listed(second, 1, "RUNNING", cameras=[camera(1)]),
+    ]
+    restarted = Reconciler(engine, runtime, Live())
+    for hours in (2, 3):
+        at(hours)
+        restarted.check()
+        assert checked(client) == ("online", by_hand)
+
+
+def test_a_check_by_hand_during_a_run(
+    client: TestClient,
+    runtime: FakeRuntime,
+    reconciler: Reconciler,
+    at: Callable[[float], datetime],
+) -> None:
+    at(0)
+    pipeline_id = started(client)
+    at(1)
+    report(client, status_of(pipeline_id, 1, "RUNNING", cameras=[refused()]))
+    status = listed(pipeline_id, 1, "RUNNING", cameras=[refused()])
+
+    def checked_meanwhile() -> list[RunStatus]:
+        at(3)
+        client.post(f"{API}/cameras/1/check")
+        at(4)
+        return [status]
+
+    # What the runtime says was asked for before the check.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(runtime, "pipelines", checked_meanwhile)
+        at(2)
+        reconciler.check()
+    assert checked(client) == ("online", START + timedelta(hours=3))
+    runtime.listed = [status]
+    later = at(5)
+    reconciler.check()
+    assert checked(client) == ("offline", later)
+
+
+def test_a_report_that_was_overtaken_by_the_end(
+    client: TestClient, at: Callable[[float], datetime]
+) -> None:
+    at(0)
+    pipeline_id = started(client)
+    end = at(1)
+    report(client, status_of(pipeline_id, 1, "ERROR", last_error=WRONG, cameras=[refused()]))
+    at(2)
+    running(client, pipeline_id)
+    assert checked(client) == ("offline", end)
+    live: Live = client.app.state.services.live  # type: ignore[attr-defined]
+    assert live.running(pipeline_id) is None
+
+
+@pytest.mark.parametrize("end", ["reported", "lost"])
+def test_each_transaction_writes_its_cameras_in_one_order(
+    client: TestClient, engine: Engine, reconciler: Reconciler, clock: Any, end: str
+) -> None:
+    """Also when runs end, so that two that end together do not wait for each other."""
+    ids = [add_camera(client, name)["id"] for name in "abcd"]
+    both = []
+    for name, cameras in (("one", [ids[3], ids[0], ids[2]]), ("two", [ids[2], ids[1]])):
+        pipeline_id = int(add_pipeline(client, name, camera_ids=cameras)["id"])
+        client.post(f"{URL}/{pipeline_id}/start")
+        running(client, pipeline_id, *(camera(c) for c in cameras))
+        both.append((pipeline_id, cameras))
+    transactions: list[list[int]] = [[]]
+
+    def note(_c: Any, _cursor: Any, statement: str, values: Any, *_: Any) -> None:
+        if statement.startswith("UPDATE cameras"):
+            transactions[-1].append(next(v for k, v in values.items() if k.startswith("id")))
+
+    def committed(_: Any) -> None:
+        transactions.append([])
+
+    own: Engine = client.app.state.services.engine  # type: ignore[attr-defined]
+    # The comparison uses the engine of the tests, reports use the one of the app.
+    for used in (own, engine):
+        sqlalchemy_event.listen(used, "before_cursor_execute", note)
+        sqlalchemy_event.listen(used, "commit", committed)
+    try:
+        if end == "reported":
+            for pipeline_id, cameras in both:
+                gone = [refused(c) for c in cameras]
+                report(client, status_of(pipeline_id, 1, "ERROR", cameras=gone))
+        else:
+            reconciler.check()
+            clock.now += 20
+            reconciler.check()
+    finally:
+        sqlalchemy_event.remove(engine, "before_cursor_execute", note)
+        sqlalchemy_event.remove(engine, "commit", committed)
+    written = [t for t in transactions if t]
+    expected = [[ids[0], ids[2], ids[3]], [ids[1], ids[2]]] if end == "reported" else [ids]
+    assert written == expected

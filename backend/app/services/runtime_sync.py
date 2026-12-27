@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import time
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -32,15 +32,13 @@ logger = logging.getLogger(__name__)
 
 
 def record(engine: Engine, live: Live, statuses: Iterable[RunStatus]) -> None:
-    """Write new states of pipelines and cameras."""
+    """Write new states of pipelines and cameras. `live` must have the statuses already."""
     with Session(engine) as db:
         for status in statuses:
-            ended = _record_state(db, status) and status.state is not S.RUNNING
-            # In one order, so that two pipelines with the same cameras cannot block each other.
-            for camera in sorted(status.cameras, key=lambda c: c.camera_id):
-                if status.tells_about(camera):
-                    _record_camera(db, status.pipeline_id, camera)
-            if ended:
+            changed = _record_state(db, status)
+            if status.state in (S.STARTING, S.RUNNING):
+                record_last_seen(db, live, [status.pipeline_id], changes_only=True)
+            elif changed:  # once: the runtime goes on listing a run that has ended
                 record_last_seen(db, live, [status.pipeline_id])
             db.commit()
             live.recorded(status)
@@ -64,54 +62,55 @@ def _record_state(db: Session, status: RunStatus) -> bool:
     return changed
 
 
-def _record_camera(db: Session, pipeline_id: int, camera: CameraState) -> None:
-    status, reason = _in_database(camera)
-    db.execute(
-        update(Camera)
-        .where(
-            Camera.id == camera.camera_id,
-            Camera.id.in_(
-                select(PipelineCamera.camera_id).where(PipelineCamera.pipeline_id == pipeline_id)
-            ),
-            or_(Camera.status != status, Camera.status_reason.is_distinct_from(reason)),
-        )
-        .values(status=status, status_reason=reason, checked_at=datetime.now(UTC))
-        .execution_options(synchronize_session=False)
-    )
-
-
 def _in_database(camera: CameraState) -> tuple[CameraStatus, str | None]:
     if camera.online:
         return CameraStatus.ONLINE, None
     return CameraStatus.OFFLINE, mask_credentials(camera.reason or "no video received")
 
 
-def record_last_seen(db: Session, live: Live, pipeline_ids: Iterable[int]) -> None:
-    """When runs end, keep what was last reported about their cameras, and when.
+def record_last_seen(
+    db: Session, live: Live, pipeline_ids: Collection[int], *, changes_only: bool = False
+) -> None:
+    """Write what was last reported about the cameras of these pipelines, and when.
 
-    While they run only changes are written, so the time in the database can be hours old. A
-    camera can be in several pipelines: the newest report counts. The caller commits.
+    While they run only changes are written. So when they end all is written once, as the time
+    in the database can be hours old. A camera can be in several pipelines: the newest report of
+    these and of the active ones counts. An older run has written its own when it ended.
+
+    Call it once in a transaction: it locks the cameras in one order, so that two of them cannot
+    block each other. The caller commits.
     """
     own = select(PipelineCamera.camera_id).where(PipelineCamera.pipeline_id.in_(pipeline_ids))
-    seen: dict[int, tuple[datetime, CameraState]] = {}
-    for pipeline_id, camera_id in db.execute(
-        select(PipelineCamera.pipeline_id, PipelineCamera.camera_id).where(
-            PipelineCamera.camera_id.in_(own)
+    places = (
+        select(PipelineCamera.pipeline_id, PipelineCamera.camera_id)
+        .join(Pipeline, Pipeline.id == PipelineCamera.pipeline_id)
+        .where(
+            PipelineCamera.camera_id.in_(own),
+            or_(Pipeline.id.in_(pipeline_ids), Pipeline.state.in_(ACTIVE_STATES)),
         )
-    ).tuples():
+    )
+    seen: dict[int, tuple[datetime, CameraState]] = {}
+    for pipeline_id, camera_id in db.execute(places).tuples():
         if camera_id is None or (last := live.last_seen(pipeline_id, camera_id)) is None:
             continue
         if camera_id not in seen or seen[camera_id][0] < last[0]:
             seen[camera_id] = last
     for camera_id, (at, camera) in sorted(seen.items(), key=lambda item: item[0]):
         status, reason = _in_database(camera)
-        db.execute(
+        change = (
             update(Camera)
             # A check by hand can be newer.
-            .where(Camera.id == camera_id, or_(Camera.checked_at.is_(None), Camera.checked_at < at))
+            .where(
+                Camera.id == camera_id, or_(Camera.checked_at.is_(None), Camera.checked_at <= at)
+            )
             .values(status=status, status_reason=reason, checked_at=at)
             .execution_options(synchronize_session=False)
         )
+        if changes_only:
+            change = change.where(
+                or_(Camera.status != status, Camera.status_reason.is_distinct_from(reason))
+            )
+        db.execute(change)
 
 
 @dataclass(frozen=True)
@@ -144,6 +143,7 @@ class Reconciler:
 
     def check(self) -> None:
         # Ask first, read the database second: then a run it does not know is an old one.
+        asked = datetime.now(UTC)
         listed = self._ask()
         with Session(self._engine) as db:
             columns = select(Pipeline.id, Pipeline.run_id, Pipeline.state)
@@ -163,7 +163,7 @@ class Reconciler:
                 old = [p for p in active if self._first_seen[p.id, p.run_id] <= since]
                 self._fail(old, "The video runtime cannot be reached.")
             return
-        self._compare(pipelines, listed)
+        self._compare(pipelines, listed, asked)
         known = {(status.pipeline_id, status.run_id) for status in listed}
         lost = [
             p
@@ -188,7 +188,9 @@ class Reconciler:
         self._last_answer = time.monotonic()
         return listed
 
-    def _compare(self, pipelines: dict[int, _Known], listed: list[RunStatus]) -> None:
+    def _compare(
+        self, pipelines: dict[int, _Known], listed: list[RunStatus], asked: datetime
+    ) -> None:
         unwanted = []
         for status in listed:
             self._live.saw_run(status.pipeline_id, status.run_id)
@@ -200,7 +202,7 @@ class Reconciler:
             if status.state in ACTIVE_STATES and not is_wanted:
                 unwanted.append(status)
             elif is_current:
-                self._live.update(status)
+                self._live.update(status, asked)
                 record(self._engine, self._live, [status])
         if unwanted:
             with ThreadPoolExecutor(max_workers=8) as pool:

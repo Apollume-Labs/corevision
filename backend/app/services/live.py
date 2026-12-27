@@ -13,6 +13,7 @@ from app.schemas.runtime import CameraState, DetectionEvent, RunStatus
 # About ten seconds of one camera. A client that is further behind loses the oldest events.
 MAX_WAITING = 250
 
+_ENDED = (PipelineState.STOPPED, PipelineState.ERROR)
 
 # Why a WebSocket is closed.
 NEW_RUN = (4001, "new run")
@@ -87,21 +88,36 @@ class Live:
         """The runtime can know higher numbers than a database that was made anew."""
         return self._highest.get(pipeline_id, 0)
 
-    def update(self, status: RunStatus) -> bool:
-        """True if the database does not have this yet: a new state, or a camera lost or back."""
+    def update(self, status: RunStatus, at: datetime | None = None) -> bool:
+        """True if the database does not have this yet: a new state, or a camera lost or back.
+
+        `at` is the time that the report is known to be true for. Without it: now.
+        """
         run = self._current(status.pipeline_id, status.run_id)
         if run is None:
             return False
+        if run.status and run.status.state in _ENDED and status.state not in _ENDED:
+            return False  # sent before the end, and overtaken by it
         run.status = status
-        if status.state in (PipelineState.STARTING, PipelineState.RUNNING):
-            # The runtime repeats the status of a run that has ended: that is no news.
-            now = datetime.now(UTC)
-            run.seen |= {c.camera_id: (now, c) for c in status.cameras if status.tells_about(c)}
+        self._see(run, status, at or datetime.now(UTC))
         return run.recorded != _to_record(status)
 
     def recorded(self, status: RunStatus) -> None:
         if run := self._current(status.pipeline_id, status.run_id):
             run.recorded = _to_record(status)
+
+    def _see(self, run: _Run, status: RunStatus, at: datetime) -> None:
+        for camera in status.cameras:
+            before, known = run.seen.get(camera.camera_id, (at, None))
+            if status.state in (PipelineState.STARTING, PipelineState.RUNNING):
+                if status.tells_about(camera) and before <= at:
+                    run.seen[camera.camera_id] = (at, camera)
+                continue
+            # The runtime repeats the reasons of a run that has ended for as long as it lists it.
+            # Only one that it never gave before is news.
+            is_new = camera.reason and (known is None or known.reason != camera.reason)
+            if status.state is PipelineState.ERROR and is_new:
+                run.seen[camera.camera_id] = (max(before, at), camera)
 
     def last_seen(self, pipeline_id: int, camera_id: int) -> tuple[datetime, CameraState] | None:
         """The last report about a camera in the current run, and when it came."""
