@@ -4,6 +4,7 @@ The decoder here runs on the CPU, and a funnel stands in for the batcher.
 """
 
 import threading
+import time
 from collections import Counter
 from collections.abc import Iterator
 from typing import Any
@@ -27,6 +28,7 @@ class Graph:
         self.pipe.add(sink)
         self.mux.link(sink)
         self.fail_after = -1
+        self.end_seen = False
         self.hang: threading.Event | None = None
         self.pictures: Counter[int] = Counter()
         self.decoders = Decoders(self.pipe, self.mux, self.make_decoder)
@@ -49,10 +51,18 @@ class Graph:
         decoder.get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, count)
         return decoder
 
+    def ended(self) -> bool:
+        """Whether the whole graph has come to its end."""
+        time.sleep(0.3)
+        self.errors()
+        return self.end_seen
+
     def errors(self) -> list[str]:
         found = []
-        while message := self.pipe.get_bus().pop_filtered(Gst.MessageType.ERROR):
-            found.append(message.src.get_name())
+        while message := self.pipe.get_bus().pop():
+            if message.type == Gst.MessageType.ERROR:
+                found.append(message.src.get_name())
+            self.end_seen |= message.type == Gst.MessageType.EOS
         return found
 
 
@@ -92,6 +102,19 @@ def test_one_failing_decoder_is_replaced_and_the_others_go_on(graph: Graph) -> N
     push(good)
     assert until(lambda: graph.pictures[0] == 5 and graph.pictures[1] == 5)
     assert graph.errors() == []
+
+
+def test_the_only_decoder_can_fail_without_ending_the_graph(graph: Graph) -> None:
+    graph.fail_after = 2
+    push(graph.decoders.add(0, "h264"))
+    assert until(lambda: graph.errors())
+    assert not graph.ended()
+    graph.decoders.remove(0)
+    graph.fail_after = -1
+    graph.pictures.clear()
+    push(graph.decoders.add(0, "h264"))
+    assert until(lambda: graph.pictures[0] == 5)
+    assert not graph.ended()
 
 
 def test_a_decoder_that_never_ends_is_left_behind(

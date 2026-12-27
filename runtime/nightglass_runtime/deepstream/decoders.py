@@ -15,6 +15,14 @@ REMOVE_WITHIN = 5.0
 _NAME = re.compile(r"(?:in|dec|fresh)(\d+)_(\d+)")
 
 
+def _keep_open(_pad: Any, info: Any) -> Any:
+    """A failed decoder makes its appsrc announce the end of the stream. When no other camera sends,
+    the batcher would pass that on and end the whole pipeline."""
+    if info.get_event().type == Gst.EventType.EOS:
+        return Gst.PadProbeReturn.DROP
+    return Gst.PadProbeReturn.OK
+
+
 class Decoders:
     """Adds and replaces decoders while the graph runs.
 
@@ -34,7 +42,8 @@ class Decoders:
         with self._lock:
             version = self._versions[index] = self._versions.get(index, 0) + 1
             if index not in self._inputs:
-                self._inputs[index] = self._mux.request_pad_simple(f"sink_{index}")
+                pad = self._inputs[index] = self._mux.request_pad_simple(f"sink_{index}")
+                pad.add_probe(Gst.PadProbeType.EVENT_DOWNSTREAM, _keep_open)
         suffix = f"{index}_{version}"
         source = Gst.ElementFactory.make("appsrc", f"in{suffix}")
         source.set_property("is-live", True)

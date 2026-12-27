@@ -36,9 +36,11 @@ class FakeGraph:
         self.stuck = False
         self.gone = True
         self.late = False
+        self.now: int | None = None
+        self.data: list[bytes] = []
 
     def running_time(self) -> int:
-        return time.monotonic_ns()
+        return time.monotonic_ns() if self.now is None else self.now
 
     def inference_is_late(self) -> bool:
         return self.late
@@ -64,7 +66,9 @@ class FakeGraph:
         return self.gone
 
     def _on_sample(self, sink: Any) -> Any:
-        self.frames.append(sink.emit("pull-sample").get_buffer().pts)
+        buffer = sink.emit("pull-sample").get_buffer()
+        self.data.append(buffer.extract_dup(0, buffer.get_size()))
+        self.frames.append(buffer.pts)
         return Gst.FlowReturn.OK
 
 
@@ -220,6 +224,55 @@ def test_a_camera_that_keeps_breaking_decoders_is_given_up(
     assert not thread.is_alive()
     assert graph.removed == [0] * camera.MAX_LEFT_BEHIND
     assert one.reason == "the video decoder stopped, start the pipeline again"
+
+
+def test_a_failure_between_two_sessions_is_not_forgotten(
+    server: Server, graph: FakeGraph, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(camera, "RETRY_EVERY", 0.1)
+    server.serve("between", H264)
+    one = reader(graph, server.url("between"))
+    one._codec, one._appsrc = "h264", object()  # as after a session
+    one.decoder_failed()
+    one.start()
+    assert until(lambda: len(graph.frames) > 5)
+    assert (graph.removed, graph.codecs) == ([0], ["h264"])
+
+
+class FakeSink:
+    def __init__(self) -> None:
+        self.sample: Any = None
+
+    def emit(self, _signal: str) -> Any:
+        return self.sample
+
+    def frame(self, data: bytes, pts: int) -> None:
+        buffer = Gst.Buffer.new_wrapped(data)
+        buffer.pts = pts
+        caps = Gst.Caps.from_string("video/x-h264,stream-format=byte-stream,alignment=au")
+        self.sample = Gst.Sample.new(buffer, caps, None, None)
+
+
+def test_missing_parameter_sets_are_added_to_key_frames(graph: FakeGraph) -> None:
+    one, sink = reader(graph, "rtsp://unused"), FakeSink()
+    sets, own, key = b"\0\0\0\1\x67A\0\0\0\1\x68B", b"\0\0\0\1\x67C", b"\0\0\0\1\x65D"
+    one._parameter_sets = sets
+    for i, data in enumerate((key, own + key)):
+        sink.frame(data, i * 40_000_000)
+        one._on_sample(sink, "h264")
+    assert until(lambda: len(graph.data) == 2)
+    assert graph.data == [sets + key, own + key]
+
+
+def test_late_frames_keep_their_distance(graph: FakeGraph) -> None:
+    one, sink = reader(graph, "rtsp://unused"), FakeSink()
+    # A frame every 40 ms. The second one is late, the last one was quicker than all before.
+    for pts, arrival in ((0, 100), (40, 250), (80, 260), (120, 210)):
+        sink.frame(b"\0\0\0\1\x65", pts * 1_000_000)
+        graph.now = arrival * 1_000_000
+        one._on_sample(sink, "h264")
+    assert until(lambda: len(graph.frames) == 4)
+    assert [pts // 1_000_000 for pts in graph.frames] == [100, 140, 180, 210]
 
 
 def test_a_missing_stream(server: Server, graph: FakeGraph) -> None:

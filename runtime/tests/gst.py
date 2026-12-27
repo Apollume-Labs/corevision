@@ -22,7 +22,7 @@ except ValueError as e:
 
 from gi.repository import GLib, Gst, GstApp, GstRtspServer  # noqa: E402, F401
 
-__all__ = ["Gst", "Server", "until"]
+__all__ = ["GLib", "Gst", "Server", "until"]
 Gst.init(None)
 
 

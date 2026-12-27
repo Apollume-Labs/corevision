@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <cstring>
 #include <string>
 #include <vector>
 
@@ -86,13 +85,14 @@ extern "C" int ng_batch_inferred(GstBuffer *buf) {
 // "detections":[...]}, ...] with all boxes, in pixels of the camera's own frame. Boxes below
 // `min_score` are then taken out of the picture, and only there: the tracker is already done.
 // `columns` is the number of tiles in a row of the preview.
-// Returns the length, or -1 if there is nothing or it does not fit.
-extern "C" int ng_batch(GstBuffer *buf, float out_w, float out_h, float min_score, int columns,
-                        char *dst, int cap) {
+// Returns nullptr if there is nothing. The text is valid until the same thread calls this again.
+extern "C" const char *ng_batch(GstBuffer *buf, float out_w, float out_h, float min_score,
+                                int columns) {
   NvDsBatchMeta *batch = gst_buffer_get_nvds_batch_meta(buf);
-  if (!batch) return -1;
+  if (!batch) return nullptr;
   const float font_size = std::max(10.f, std::round(out_h / 50));
-  std::string s = "[";
+  static thread_local std::string s;
+  s = "[";
   char t[256];
   for (NvDsMetaList *l = batch->frame_meta_list; l; l = l->next) {
     auto *f = static_cast<NvDsFrameMeta *>(l->data);
@@ -139,7 +139,5 @@ extern "C" int ng_batch(GstBuffer *buf, float out_w, float out_h, float min_scor
     for (auto *o : hidden) nvds_remove_obj_meta_from_frame(f, o);
   }
   s += ']';
-  if (static_cast<int>(s.size()) >= cap) return -1;
-  memcpy(dst, s.c_str(), s.size() + 1);
-  return s.size();
+  return s.c_str();
 }

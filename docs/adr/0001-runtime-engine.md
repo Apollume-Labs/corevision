@@ -15,12 +15,14 @@ failing hardware decoding there, so it was tried before being chosen.
 - The graph of a pipeline is:
 
 ```
-per camera: rtspsrc > depay > parse > appsink   (small pipeline of its own)
+per camera: rtspsrc > depay > appsink           (small pipeline of its own)
             appsrc > nvv4l2decoder > leaky queue >
 all cameras: nvstreammux > nvinferserver > nvtracker (NvDCF) > metadata to JSON
              > nvmultistreamtiler > nvdsosd > nvv4l2h264enc > RTSP server, /live
 ```
 
+- There is no parse step for a camera: a damaged stream can crash GStreamer's `h264parse`, and with it
+  all cameras of the pipeline.
 - The graph is driven from Python (PyGObject). One small C++ library holds the box parser and turns
   DeepStream metadata into JSON.
 - A second engine can be added behind the HTTP API of [ADR 0003](0003-process-model-and-runtime-api.md).

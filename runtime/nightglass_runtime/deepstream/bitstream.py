@@ -1,7 +1,6 @@
 """Parameter sets of H.264 and H.265, which a decoder needs before the first picture."""
 
 import base64
-import binascii
 import re
 from collections.abc import Callable
 
@@ -17,7 +16,7 @@ def parameter_sets(codec: str, field: Callable[[str], str | None]) -> bytes:
         for part in (field(name) or "").split(","):
             try:
                 unit = base64.b64decode(part, validate=True)
-            except binascii.Error:
+            except ValueError:  # also for letters that are not ASCII
                 continue
             found += START + unit if unit else b""
     return found

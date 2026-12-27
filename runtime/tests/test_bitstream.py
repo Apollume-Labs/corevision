@@ -19,6 +19,11 @@ def test_missing_or_damaged_parameter_sets() -> None:
     assert parameter_sets("h264", {"sprop-parameter-sets": "!!,Z0I=,"}.get) == START + b"\x67\x42"
 
 
+def test_letters_that_are_no_base64() -> None:
+    field = {"sprop-parameter-sets": "Z\u00e90I=,Z0I="}
+    assert parameter_sets("h264", lambda name: field.get(name)) == START + b"\x67\x42"
+
+
 def test_key_frames_with_and_without_them() -> None:
     assert has_parameter_sets("h264", START + SPS + START + PPS + START + KEY)
     assert has_parameter_sets("h264", b"\x00\x00\x01" + SPS)

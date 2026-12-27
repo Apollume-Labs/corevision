@@ -83,7 +83,8 @@ class CameraReader:
     def _run(self) -> None:
         while self._left_behind < MAX_LEFT_BEHIND:
             try:
-                self._session()
+                if not self._new_decoder:  # it can also fail in the pause after a session
+                    self._session()
                 if self._new_decoder:
                     self._replace_decoder()
             except Exception as e:  # this thread must live as long as the pipeline
@@ -115,7 +116,10 @@ class CameraReader:
         pipe.set_state(Gst.State.PLAYING)
         bus = pipe.get_bus()
         reason = "no video received"
-        while time.monotonic() - self._last_packet < OFFLINE_AFTER and not self._problem:
+        while time.monotonic() - self._last_packet < OFFLINE_AFTER:
+            if self._problem or self._new_decoder:
+                reason = UNDECODABLE
+                break
             message = bus.timed_pop_filtered(
                 200 * Gst.MSECOND, Gst.MessageType.ERROR | Gst.MessageType.EOS
             )

@@ -191,7 +191,7 @@ Ids are from 1 to 2,147,483,647. Only cameras of the reported pipeline are updat
 |---|---|---|
 | (start) | `STARTING` | the request is accepted |
 | `STARTING` | `RUNNING` | the first frame of any camera has been through inference |
-| `STARTING` | `ERROR` | Triton or the model fails, or no camera sends video within 25 s |
+| `STARTING` | `ERROR` | Triton or the model fails or is not ready within 30 s, or then no camera sends video within 25 s |
 | `RUNNING` | `ERROR` | inference fails, or the process ends |
 | `STARTING`, `RUNNING` | `STOPPING` > `STOPPED` | stop |
 
@@ -207,6 +207,7 @@ Ids are from 1 to 2,147,483,647. Only cameras of the reported pipeline are updat
 | No camera at start | `ERROR`, `last_error` names each camera and its reason. |
 | Triton stops | `ERROR` naming the model. The user starts again. |
 | Triton takes a request but gives no answer for 15 s, or 25 s for the first one | The same. |
+| Triton does not answer when a pipeline starts | `ERROR` naming the model after 30 s. |
 | A child process dies, or reports nothing for 15 s (45 s for the first report) | That pipeline becomes `ERROR`. Others are not affected. |
 | The backend restarts | Pipelines go on. Reports are lost until it is back; it then reconciles. |
 | The runtime restarts or crashes | All pipelines end: a child stops when its supervisor is gone. The runtime comes back empty; the backend sets them to `ERROR`. |

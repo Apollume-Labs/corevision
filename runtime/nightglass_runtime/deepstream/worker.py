@@ -6,6 +6,7 @@ How it talks to the supervisor is described in nightglass_runtime/engine.py.
 import ctypes
 import itertools
 import json
+import math
 import os
 import signal
 import sys
@@ -41,6 +42,7 @@ TRACKERS = {
 }
 LIBRARY = "/app/libng_ds.so"
 FIRST_FRAME_TIMEOUT = 25  # seconds
+PLAYING_TIMEOUT = 30.0
 
 
 def load_library() -> ctypes.CDLL:
@@ -52,9 +54,8 @@ def load_library() -> ctypes.CDLL:
         ctypes.c_float,
         ctypes.c_float,
         ctypes.c_int,
-        ctypes.c_char_p,
-        ctypes.c_int,
     ]
+    library.ng_batch.restype = ctypes.c_char_p
     return library
 
 
@@ -63,14 +64,14 @@ class Worker:
         self._start, self._settings = start, start.settings
         self._out, self._out_lock = out, threading.Lock()
         self._library = load_library()
-        self._json = ctypes.create_string_buffer(1 << 20)
         self._loop = GLib.MainLoop()
         self._code = 0
         self._running = False
         self._min_score = start.settings.threshold  # of the boxes that are drawn
         self._orders = orders  # what has already been read of them
         self._probe_failed = False
-        self._created = time.monotonic()
+        self._ended = threading.Event()  # the supervisor wants it to end
+        self._reading_since = math.inf
         self._timer = InferenceTimer()
         self._stats = [CameraStats(camera.id) for camera in start.cameras]
         self._build(config_path)
@@ -83,18 +84,49 @@ class Worker:
         for number in (signal.SIGTERM, signal.SIGINT):
             GLib.unix_signal_add(GLib.PRIORITY_HIGH, number, self._loop.quit)
         threading.Thread(target=self._read_orders, daemon=True).start()
-        bus = self._pipe.get_bus()
-        if self._pipe.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
-            message = bus.pop_filtered(Gst.MessageType.ERROR)
-            self._fail(self._explain(message) if message else "The pipeline did not start.")
+        if not self._play():
             return self._code
+        bus = self._pipe.get_bus()
         bus.add_signal_watch()
         bus.connect("message", self._on_message)
         GLib.timeout_add_seconds(1, self._every_second)
-        for reader in self._readers:
-            reader.start()
+        self._start_readers()
         self._loop.run()
         return self._code
+
+    def _play(self) -> bool:
+        """Starts the graph. nvinferserver waits for Triton in there, without a limit of its own."""
+        results: list[Any] = []
+        thread = threading.Thread(target=lambda: results.append(self._set_playing()), daemon=True)
+        thread.start()
+        began = reported = time.monotonic()
+        while thread.is_alive():
+            thread.join(0.1)
+            now = time.monotonic()
+            if self._ended.is_set():
+                return False
+            if now - reported > 1:  # or the supervisor takes this process for dead
+                reported = now
+                self._report_stats(now)
+            if now - began > PLAYING_TIMEOUT:
+                self._fail(
+                    f"Triton could not run the model '{self._model}' "
+                    f"(not ready within {PLAYING_TIMEOUT:g} s)."
+                )
+                return False
+        if not results or results[0] == Gst.StateChangeReturn.FAILURE:
+            message = self._pipe.get_bus().pop_filtered(Gst.MessageType.ERROR)
+            self._fail(self._explain(message) if message else "The pipeline did not start.")
+            return False
+        return True
+
+    def _set_playing(self) -> Any:
+        return self._pipe.set_state(Gst.State.PLAYING)
+
+    def _start_readers(self) -> None:
+        self._reading_since = time.monotonic()
+        for reader in self._readers:
+            reader.start()
 
     # Called by the camera threads
 
@@ -255,18 +287,16 @@ class Worker:
 
     def _on_result(self, buffer: Any) -> None:
         now, ts = time.monotonic(), round(time.time(), 3)
-        length = self._library.ng_batch(
+        text = self._library.ng_batch(
             hash(buffer),
             self._settings.width,
             self._settings.height,
             self._min_score,
             grid(len(self._stats)),
-            self._json,
-            len(self._json),
         )
-        if length < 0:
+        if text is None:
             return
-        frames = json.loads(self._json.raw[:length])
+        frames = json.loads(text)
         for frame in frames:
             self._stats[frame["source"]].came_out(frame["pts"], now)
             frame["inferred"] |= not self._settings.infer_interval
@@ -281,6 +311,22 @@ class Worker:
 
     def _every_second(self) -> bool:
         now = time.monotonic()
+        self._report_stats(now)
+        if self._timer.is_stuck(now):
+            self._fail(f"Triton stopped answering for the model '{self._model}'.")
+        elif (
+            not self._running
+            and not self._timer.has_work()
+            and now - self._reading_since > FIRST_FRAME_TIMEOUT
+        ):
+            reasons = ", ".join(
+                f"camera {stats.camera_id}: {reader.reason or 'no video received'}"
+                for stats, reader in zip(self._stats, self._readers, strict=True)
+            )
+            self._fail(f"No video within {FIRST_FRAME_TIMEOUT} s ({reasons}).")
+        return True
+
+    def _report_stats(self, now: float) -> None:
         self._report(
             type="stats",
             cameras=[
@@ -289,19 +335,6 @@ class Worker:
             ],
             avg_inference_latency_ms=self._timer.average_ms(now),
         )
-        if self._timer.is_stuck(now):
-            self._fail(f"Triton stopped answering for the model '{self._model}'.")
-        elif (
-            not self._running
-            and not self._timer.has_work()
-            and now - self._created > FIRST_FRAME_TIMEOUT
-        ):
-            reasons = ", ".join(
-                f"camera {stats.camera_id}: {reader.reason or 'no video received'}"
-                for stats, reader in zip(self._stats, self._readers, strict=True)
-            )
-            self._fail(f"No video within {FIRST_FRAME_TIMEOUT} s ({reasons}).")
-        return True
 
     def _on_message(self, _bus: Any, message: Any) -> None:
         if message.type == Gst.MessageType.EOS:
@@ -326,6 +359,7 @@ class Worker:
             if not (part := os.read(0, 4096)):
                 break
             waiting += part
+        self._ended.set()
         GLib.idle_add(self._loop.quit)
 
     @property
