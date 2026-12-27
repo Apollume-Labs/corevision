@@ -8,7 +8,7 @@ from sqlalchemy.engine import Engine
 from app.models.model import ModelStatus
 from app.models.pipeline import PipelineState
 from tests.fakes import FakeTriton
-from tests.helpers import API, add_model, add_pipeline, error_code, set_state
+from tests.helpers import API, add_model, add_pipeline, emptied_after_commit, error_code, set_state
 
 URL = f"{API}/models"
 
@@ -112,3 +112,13 @@ def test_reading_models_keeps_no_connection_and_asks_triton_once(
         assert client.get(path).status_code == 200
         assert triton.calls == 1
     assert held == [0, 0]
+
+
+def test_a_model_that_is_deleted_right_after_it_was_added(
+    client: TestClient, engine: Engine
+) -> None:
+    with emptied_after_commit(engine, "models"):
+        created = client.post(URL, json={"name": "People", "triton_model_name": "detector"})
+    assert created.status_code == 201
+    assert (created.json()["name"], created.json()["status"]) == ("People", "available")
+    assert client.get(URL).json() == []

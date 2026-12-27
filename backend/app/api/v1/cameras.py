@@ -10,8 +10,8 @@ from app.schemas.common import Limit, Offset, PathId, Text
 router = APIRouter(prefix="/api/v1/cameras", tags=["cameras"])
 
 
-@router.post("", response_model=CameraResponse, status_code=201)
-def create_camera(data: CameraCreate, cameras: Cameras) -> Camera:
+@router.post("", status_code=201)
+def create_camera(data: CameraCreate, cameras: Cameras) -> CameraResponse:
     """Check the connection and save the camera, also when it is offline."""
     return cameras.create(data)
 
@@ -32,8 +32,8 @@ def get_camera(camera_id: PathId, cameras: Cameras) -> Camera:
     return cameras.get(camera_id)
 
 
-@router.patch("/{camera_id}", response_model=CameraResponse)
-def update_camera(camera_id: PathId, data: CameraUpdate, cameras: Cameras) -> Camera:
+@router.patch("/{camera_id}")
+def update_camera(camera_id: PathId, data: CameraUpdate, cameras: Cameras) -> CameraResponse:
     """A new address is checked. 409 when it would disturb an active pipeline."""
     return cameras.update(camera_id, data)
 

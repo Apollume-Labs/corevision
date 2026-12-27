@@ -12,7 +12,7 @@ from app.infrastructure.camera_checker import CameraChecker, CheckResult
 from app.infrastructure.database import lock_configuration, violated_constraint
 from app.models.camera import Camera
 from app.models.pipeline import Pipeline, PipelineCamera
-from app.schemas.camera import CameraCreate, CameraUpdate
+from app.schemas.camera import CameraCreate, CameraResponse, CameraUpdate
 from app.services.pipeline_state import refuse_if_in_use
 
 
@@ -21,14 +21,13 @@ class CameraService:
         self.db = db
         self.checker = checker
 
-    def create(self, data: CameraCreate) -> Camera:
+    def create(self, data: CameraCreate) -> CameraResponse:
         if MASK in data.rtsp_url:
             raise _masked_password()
         result = self.checker.check(data.rtsp_url)
         camera = Camera(**data.model_dump(), **_check_values(result))
         self.db.add(camera)
-        self._commit(data.name)
-        return camera
+        return self._commit(camera)
 
     def get(self, camera_id: int) -> Camera:
         camera = self.db.get(Camera, camera_id)
@@ -51,7 +50,7 @@ class CameraService:
             )
         return [*self.db.scalars(query)]
 
-    def update(self, camera_id: int, data: CameraUpdate) -> Camera:
+    def update(self, camera_id: int, data: CameraUpdate) -> CameraResponse:
         changes = data.model_dump(exclude_unset=True)
         if "rtsp_url" in changes:
             stored = self.get(camera_id).rtsp_url
@@ -70,8 +69,7 @@ class CameraService:
         self._refuse_if_in_use(camera, changes)
         for field, value in changes.items():
             setattr(camera, field, value)
-        self._commit(camera.name)
-        return camera
+        return self._commit(camera)
 
     def check(self, camera_id: int) -> Camera:
         """Check the connection again and store the result."""
@@ -115,14 +113,19 @@ class CameraService:
             Pipeline.places.any(PipelineCamera.camera_id == camera.id),
         )
 
-    def _commit(self, name: str) -> None:
+    def _commit(self, camera: Camera) -> CameraResponse:
+        name = camera.name
         try:
-            self.db.commit()
+            self.db.flush()
         except IntegrityError as error:
             self.db.rollback()
             if violated_constraint(error) != "ix_cameras_name":
                 raise
             raise Conflict("name_taken", f"A camera named '{name}' already exists.") from None
+        # Before the commit, as somebody could delete it right after.
+        response = CameraResponse.model_validate(camera)
+        self.db.commit()
+        return response
 
 
 def _check_values(result: CheckResult) -> dict[str, Any]:

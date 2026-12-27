@@ -10,7 +10,15 @@ from app.core.config import load_settings
 from app.main import create_app
 from app.models.pipeline import PipelineState
 from tests.fakes import OFFLINE, FakeChecker
-from tests.helpers import API, BASE_URL, add_camera, add_pipeline, error_code, set_state
+from tests.helpers import (
+    API,
+    BASE_URL,
+    add_camera,
+    add_pipeline,
+    emptied_after_commit,
+    error_code,
+    set_state,
+)
 
 URL = f"{API}/cameras"
 SECRET = "rtsp://user:S3cretX@192.168.1.10/live"
@@ -252,3 +260,18 @@ def test_camera_deleted_while_its_check_is_stored(client: TestClient, engine: En
     response = client.post(f"{URL}/{camera_id}/check")
     assert deleted
     assert error_code(response, 404) == "camera_not_found"
+
+
+def test_a_camera_that_is_deleted_right_after_a_change(client: TestClient, engine: Engine) -> None:
+    with emptied_after_commit(engine, "cameras"):
+        created = client.post(URL, json={"name": "Gate", "rtsp_url": SECRET})
+    assert created.status_code == 201
+    assert (created.json()["name"], created.json()["rtsp_url"]) == ("Gate", MASKED)
+
+    path = f"{URL}/{add_camera(client)['id']}"
+    with emptied_after_commit(engine, "cameras"):
+        changed = client.patch(path, json={"name": "Door"})
+    assert changed.status_code == 200
+    assert changed.json()["name"] == "Door"
+    assert changed.json()["updated_at"]
+    assert error_code(client.get(path), 404) == "camera_not_found"

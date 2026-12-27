@@ -30,14 +30,15 @@ class ModelService:
         model = Model(**data.model_dump())
         self.db.add(model)
         try:
-            self.db.commit()
+            self.db.flush()
         except IntegrityError as error:
             self.db.rollback()
             if violated_constraint(error) != "ix_models_name":
                 raise
             raise Conflict("name_taken", f"A model named '{data.name}' already exists.") from None
+        # Before the commit, as somebody could delete it right after.
         response = _response(model, status)
-        self.db.rollback()  # gives the connection back
+        self.db.commit()
         return self._with_classes([response])[0]
 
     def get(self, model_id: int) -> ModelResponse:

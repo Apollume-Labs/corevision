@@ -1,7 +1,9 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -46,6 +48,32 @@ def set_state(engine: Engine, pipeline_id: int, state: PipelineState) -> None:
             run_id = db.scalars(select(Pipeline.run_id).where(Pipeline.id == pipeline_id)).one()
             assert transition(db, pipeline_id, run_id, state)
         db.commit()
+
+
+@contextmanager
+def emptied_after_commit(engine: Engine, table: str) -> Iterator[None]:
+    """Somebody else empties the table right after the commit that adds or changes a row of it."""
+    writers: list[Session] = []
+    deleted: list[int] = []
+
+    def flushed(db: Session, _: object) -> None:
+        if any(row.__tablename__ == table for row in [*db.new, *db.dirty]):
+            writers.append(db)
+
+    def committed(db: Session) -> None:
+        # Sessions of the background tasks commit too.
+        if db in writers and not deleted:
+            with engine.begin() as connection:
+                deleted.append(connection.execute(text(f"DELETE FROM {table}")).rowcount)
+
+    event.listen(Session, "after_flush", flushed)
+    event.listen(Session, "after_commit", committed)
+    try:
+        yield
+    finally:
+        event.remove(Session, "after_flush", flushed)
+        event.remove(Session, "after_commit", committed)
+    assert deleted == [1]
 
 
 def error_code(response: Any, status: int) -> str:
