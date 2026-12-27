@@ -208,7 +208,7 @@ export default function live(root, page) {
   function drawChooser() {
     const names = sortPipelines(store.pipelines).filter((p) => ACTIVE.has(p.state) || p.id === pipelineId);
     choice.hidden = names.length < 2;
-    fill(names.map((p) => [String(p.id), p.state === "RUNNING" ? p.name : `${p.name} (${pipelineStatus(p.state).label.toLowerCase()})`]));
+    fill(names.map((p) => [String(p.id), p.state === "RUNNING" || !isCurrent() ? p.name : `${p.name} (${pipelineStatus(p.state).label.toLowerCase()})`]));
     chooser.value = String(pipelineId);
   }
   const rebuildChooser = memo(chooser);

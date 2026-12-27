@@ -33,6 +33,16 @@ test("the last picture of an offline camera is not shown", () => {
   assert.equal(previewView({ state: "STOPPED", player: "connecting", offline: true }).title, "Stopped");
 });
 
+test("no old state is shown as the state of now", () => {
+  for (const state of ["CREATED", "STARTING", "STOPPING", "STOPPED", "ERROR"]) {
+    const view = previewView({ state, player: "connecting", current: false });
+    assert.deepEqual(view, { picture: false, title: "Unknown", text: "Nightglass cannot read the state now." });
+  }
+  assert.match(previewView({ state: "RUNNING", player: "failed" }).text, /^The pipeline runs/);
+  assert.equal(previewView({ state: "RUNNING", player: "failed", current: false }).text, "The video does not reach this browser. Trying again.");
+  assert.equal(previewView({ state: "RUNNING", player: "live", current: false }).picture, true);
+});
+
 test("one tile of the video fills the box", () => {
   const [, second, third] = tiles(4).map(crop);
   assert.deepEqual(crop(tiles(1)[0]), { width: "100%", height: "100%", left: "0%", top: "0%" });

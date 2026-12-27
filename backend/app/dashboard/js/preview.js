@@ -33,13 +33,13 @@ const NO_PICTURE = {
 // Its picture may only be seen when `picture` is true: an old frame must never look live.
 export function previewView({ state, player, offline = false, current = true }) {
   const none = (title, text = null) => ({ picture: false, title, text });
+  if (!current && (offline || state !== "RUNNING")) return none("Unknown", "Nightglass cannot read the state now.");
   if (state !== "RUNNING") return none(...(NO_PICTURE[state] ?? ["No picture"]));
-  if (offline && !current) return none("Unknown", "Nightglass does not answer, so the state of this camera is not known.");
   if (offline) return none("No signal");
   if (player === "live") return { picture: true, title: null, text: null };
   if (player === "stalled") return none("The picture stopped", "Connecting again.");
   if (player === "failed") {
-    return none("No picture", "The pipeline runs, but its video does not reach this browser. Trying again.");
+    return none("No picture", current ? "The pipeline runs, but its video does not reach this browser. Trying again." : "The video does not reach this browser. Trying again.");
   }
   return none("Connecting");
 }
