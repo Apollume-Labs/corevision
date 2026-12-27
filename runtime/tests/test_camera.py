@@ -46,7 +46,6 @@ class FakeGraph:
         return self.late
 
     def add_decoder(self, index: int, codec: str) -> Any:
-        self.codecs.append(codec)
         pipe = Gst.parse_launch("appsrc name=in is-live=true format=time ! appsink name=out")
         sink = pipe.get_by_name("out")
         sink.set_property("sync", False)
@@ -57,12 +56,13 @@ class FakeGraph:
             sink.connect("new-sample", self._on_sample)
         pipe.set_state(Gst.State.PLAYING)
         self.pipes.append(pipe)
+        self.codecs.append(codec)  # last: tests wait for it, and then change this object
         return pipe.get_by_name("in")
 
     def remove_decoder(self, index: int) -> bool:
-        self.removed.append(index)
         if self.pipes:
             self.pipes[-1].set_state(Gst.State.NULL)
+        self.removed.append(index)
         return self.gone
 
     def _on_sample(self, sink: Any) -> Any:

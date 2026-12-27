@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -121,6 +122,78 @@ def test_an_error_of_inference_ends_the_pipeline(make: Callable[..., FakeWorker]
     worker._on_message(None, Gst.Message.new_error(infer, _gerror(), ""))
     assert worker.errors == ["Triton could not run the model 'yolox_s' (broken)."]
     assert worker._code == 1
+
+
+def test_the_end_of_the_whole_graph_is_reported(make: Callable[..., FakeWorker]) -> None:
+    worker = make()
+    worker._on_message(None, Gst.Message.new_eos(worker._pipe))
+    assert (worker.errors, worker._code) == (["The video stream ended."], 1)
+
+
+def test_triton_stops_answering_while_running(make: Callable[..., FakeWorker]) -> None:
+    worker, now = make(), time.monotonic()
+    worker._running = True
+    worker._timer.enter(1, now - 30)
+    worker._timer.leave(1, now - 30, inferred=True)
+    worker._timer.enter(2, now - 10)
+    worker._every_second()
+    assert worker.errors == []
+    worker._timer.leave(2, now - 10, inferred=True)
+    worker._timer.enter(3, now - 16)
+    worker._every_second()
+    assert worker.errors == ["Triton stopped answering for the model 'yolox_s'."]
+
+
+@pytest.fixture
+def close_stdin(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[], None]]:
+    """Gives run() a stdin of its own, and closes it when called."""
+    ours, theirs = os.pipe()
+    read, closed = os.read, threading.Event()
+    monkeypatch.setattr(os, "read", lambda fd, size: read(fd or ours, size))
+    monkeypatch.setattr(GLib, "unix_signal_add", lambda *_args: 0, raising=False)
+
+    def close() -> None:
+        if not closed.is_set():
+            closed.set()
+            os.close(theirs)
+
+    # So that a failing test ends too.
+    timer = threading.Timer(10, close)
+    timer.start()
+    yield close
+    timer.cancel()
+    close()
+
+
+def test_run_reads_the_cameras_until_stdin_is_closed(
+    make: Callable[..., FakeWorker],
+    monkeypatch: pytest.MonkeyPatch,
+    close_stdin: Callable[[], None],
+) -> None:
+    worker, started = make(), threading.Event()
+
+    def start() -> None:
+        started.set()
+        close_stdin()
+
+    monkeypatch.setattr(worker._readers[0], "start", start)
+    assert worker.run() == 0
+    assert started.is_set()
+    assert worker.errors == []
+
+
+def test_stdin_is_closed_while_the_graph_starts(
+    make: Callable[..., FakeWorker],
+    monkeypatch: pytest.MonkeyPatch,
+    close_stdin: Callable[[], None],
+) -> None:
+    monkeypatch.setattr(module, "PLAYING_TIMEOUT", 3.0)
+    worker, go_on = make(), threading.Event()
+    monkeypatch.setattr(worker, "_set_playing", go_on.wait)
+    threading.Timer(0.3, close_stdin).start()
+    assert worker.run() == 0
+    go_on.set()
+    assert worker.errors == []
 
 
 def test_the_time_for_the_first_video(
