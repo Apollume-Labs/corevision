@@ -67,6 +67,7 @@ export default function pipelinePage(root, page) {
   const facts = (values) => values.map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, value?.text ? objectNames(value, "looks") : value)));
 
   function draw() {
+    if (page.signal.aborted) return; // a button that rested, or an answer after the page was left
     if (!store.pipelines) {
       if (store.error) rebuildBody(["error", store.error.message], () => errorNote(store.error, { retry: refresh }));
       return;
