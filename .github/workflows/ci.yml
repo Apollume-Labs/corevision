@@ -70,8 +70,9 @@ jobs:
           python3 -m http.server 8123 --bind 127.0.0.1 --directory backend 2> /dev/null &
           page=http://127.0.0.1:8123/tests/dashboard/run.html
           curl --silent --output /dev/null --retry 10 --retry-connrefused "$page"
-          docker run --rm --network host --entrypoint /headless-shell/headless-shell "$BROWSER" \
-            --no-sandbox --virtual-time-budget=300000 --dump-dom "$page" | tee result.txt
+          timeout 90 docker run --rm --init --network host --shm-size 1g \
+            --entrypoint /headless-shell/headless-shell "$BROWSER" \
+            --no-sandbox --disable-gpu --virtual-time-budget=300000 --dump-dom "$page" | tee result.txt
           grep --quiet ' passed, 0 failed' result.txt
 
   image:
