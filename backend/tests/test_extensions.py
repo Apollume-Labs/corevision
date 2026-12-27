@@ -430,6 +430,23 @@ def test_changes_wait_until_an_extension_has_started() -> None:
         extensions.before_delete(db, "camera", 1, "Gate")
 
 
+def test_one_that_could_not_start_still_keeps_its_data() -> None:
+    def refuse(*_: object) -> None:
+        raise Conflict("busy", "No")
+
+    keeps = like(name="keeps", start=broken, before_delete=refuse)
+    fails = like(name="fails", start=broken, before_delete=broken)
+    extensions = Extensions([fails, keeps])
+    run(extensions)
+    with Session(memory()) as db:
+        with pytest.raises(Conflict):
+            extensions.before_delete(db, "camera", 1, "Gate")
+        assert extensions.all[0].errors == {"before_delete": 1}  # which stopped nothing
+        assert not extensions.all[1].errors
+        extensions.all[1].has_tables = False
+        extensions.before_delete(db, "camera", 1, "Gate")
+
+
 def test_a_refusal_is_passed_on_and_an_error_too() -> None:
     def refuse(*_: object) -> None:
         raise Conflict("busy", "No")

@@ -58,7 +58,8 @@ class Extension:
 
     def before_delete(self, db: Session, kind: Kind, item_id: int, name: str) -> None:
         """In the transaction that deletes. Raise Conflict to refuse. Do not commit, and do not
-        wait for anything: no other change can be made meanwhile."""
+        wait for anything: no other change can be made meanwhile. Also called when `start`
+        failed, so use only `db` here."""
 
     def pipeline_changed(self, db: Session, pipeline_id: int, fields: frozenset[str]) -> None:
         """In the transaction that changes these fields of a pipeline. The same rules."""
