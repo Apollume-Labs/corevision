@@ -253,7 +253,8 @@ video, Triton and DeepStream on an RTX 3060, without the backend (`runtime/smoke
 The backend's side is covered by its own tests (`backend/tests`). It was also run as a real process with
 the real supervisor, both outside containers, and with a child process that only pretends to handle
 video: start, events, a killed backend, ten restarts in a row, and a runtime that restarts or stays away
-behaved as described here. The backend has not run with real video, DeepStream and Triton yet.
+behaved as described here. Later, all services ran together with recorded
+video, DeepStream and Triton, and the same failures were caused there.
 
 ## Consequences
 

@@ -2,7 +2,8 @@
 
 Ordered backlog for v1. An item marked **planned** is not finished, or has
 not been seen working on the full stack. An item marked **done** was
-run and seen working, by its tests or on the real Compose stack.
+run and seen working, by its tests or on the real Compose stack. **Works** means the
+same, except for the point named as open.
 "§" refers to [SPEC.md](SPEC.md), "Arch §" to [ARCHITECTURE.md](ARCHITECTURE.md).
 API paths are relative to `/api/v1` unless noted. "Active" means a pipeline in
 `STARTING`, `RUNNING` or `STOPPING`. Time limits are v1 targets, not measurements.
@@ -83,48 +84,48 @@ API paths are relative to `/api/v1` unless noted. "Active" means a pipeline in
 
 ## B. A pipeline that really runs
 
-- **B1. Repeatable test stream** (planned; §6.1). Anyone can try Nightglass without owning a camera.
+- **B1. Repeatable test stream** (done; §6.1). Anyone can try Nightglass without owning a camera.
   - One documented command serves a looping RTSP stream containing known objects.
   - The stream can be stopped and restarted alone, to test failures.
   - The video and default model have a recorded source and an MIT-compatible licence.
-- **B2. Start runs detection** (planned; §5.3, §7.2). Pressing start gives real detections.
+- **B2. Start runs detection** (done; §5.3, §7.2). Pressing start gives real detections.
   - Start returns within 2 s with `STARTING`; `RUNNING` appears only after a first frame has been processed.
   - The known objects in the test stream are detected with the expected class.
   - Raising `threshold` removes lower scores; `tracker_enabled` gives a `track_id` that stays the same for an object in continuous view.
   - Two start requests at once create one run; the other returns 409.
-- **B3. Live events and latest detections** (planned; §6.2, D1, D8, D9). Other software can react to what cameras see.
+- **B3. Live events and latest detections** (done; §6.2, D1, D8, D9). Other software can react to what cameras see.
   - A client on `/ws/pipelines/{id}/events` receives events matching the §6.2 schema with D1, D8 and D9 applied.
   - `GET /pipelines/{id}/detections/latest` returns the latest event per camera, or an empty list before the first.
   - A slow or disconnected client does not delay other clients or the pipeline.
   - An unknown pipeline returns 404 over REST and closes the WebSocket with a reason.
-- **B4. Annotated preview** (planned; §6.1, D10, D11). Users see that detection is right.
+- **B4. Annotated preview** (works; open: Firefox; §6.1, D10, D11). Users see that detection is right.
   - `rtsp://127.0.0.1:<port>/live` plays with boxes, class names and scores.
   - The browser preview plays in current Chrome and Firefox without a plugin.
   - With 1 to 4 cameras on one GPU, every camera is visible.
-- **B5. Clean stop and restart** (planned; §5.3, D5). Stopping really frees the GPU and the port.
+- **B5. Clean stop and restart** (done; §5.3, D5). Stopping really frees the GPU and the port.
   - Stop goes through `STOPPING` to `STOPPED` within 15 s, by force if needed.
   - After stop, no runtime process or container for it remains and its port is free.
   - Restart returns to `RUNNING` with the same settings; ten restarts in a row leave no leftovers.
-- **B6. Clear start failures** (planned; §5.2, §5.3, D4). A failed start explains itself and can be retried.
+- **B6. Clear start failures** (works; open: a start on a computer without a usable GPU; §5.2, §5.3, D4). A failed start explains itself and can be retried.
   - Model missing in Triton, or Triton down: `ERROR` at most 30 s after the video process has loaded its plugins, and `last_error` names the model or Triton.
   - GPU unavailable, or a runtime crash: `ERROR` with a readable reason, and nothing left running.
   - After fixing the cause, start works from `ERROR` without recreating the pipeline.
   - Killing one pipeline's runtime sets it to `ERROR` within 15 s; another pipeline keeps sending events.
-- **B7. Cameras that fail or come back** (planned; §5.1, §5.3). One bad camera does not stop the others.
+- **B7. Cameras that fail or come back** (done; §5.1, §5.3). One bad camera does not stop the others.
   - All cameras offline at start: `ERROR` within 30 s, naming each camera.
   - One of two offline at start: `RUNNING`, that camera shown `offline`, the other sending events.
   - Stream drops mid-run: the camera shows `offline` within 15 s, the pipeline stays `RUNNING` and keeps retrying.
   - When the stream returns, events resume within 30 s without user action.
-- **B8. Backend restart during a run** (planned; §7.1). The state shown is always the real one.
+- **B8. Backend restart during a run** (done; §7.1). The state shown is always the real one.
   - After `docker compose restart backend` or a kill, each pipeline's state is correct within 30 s: `RUNNING` with events arriving, or `ERROR` saying it was interrupted.
   - No pipeline stays in `STARTING` or `STOPPING` for more than 60 s.
   - No runtime is left without a matching pipeline, and stop still works.
-- **B9. Output ports** (planned; §5.3, D12). Two pipelines never fight over one port.
+- **B9. Output ports** (done; §5.3, D12). Two pipelines never fight over one port.
   - Creating or editing a pipeline with another pipeline's port returns 409 naming that pipeline.
   - Two simultaneous creates without a port get different ports.
   - A port taken by another program gives `ERROR` with the port number.
   - When the range is full, create returns 409 saying so.
-- **B10. Metrics** (planned; §6.3, D13). Users see whether the PC keeps up.
+- **B10. Metrics** (done; §6.3, D13). Users see whether the PC keeps up.
   - `GET /pipelines/{id}/metrics` returns the five §6.3 fields, with FPS per camera.
   - For a 60 s run, reported FPS is within 10% of the event rate at `infer_interval=0`.
   - Uptime resets on restart; an offline camera reports 0 FPS.
@@ -132,24 +133,24 @@ API paths are relative to `/api/v1` unless noted. "Active" means a pipeline in
 
 ## C. Dark dashboard
 
-- **C1. App shell and health** (planned). One page shows whether everything works.
+- **C1. App shell and health** (works; open: a full pass by keyboard and a measured contrast on every page). One page shows whether everything works.
   - One Compose command serves it on 127.0.0.1, on a port other than 3000, 3001 and 9090.
   - API, database and Triton health are shown; stopping Triton changes its state within 15 s.
   - If the backend is down, the page says so and recovers without a reload.
   - Dark theme with WCAG AA text contrast, usable by keyboard and at 1280 px and 390 px wide.
-- **C2. Cameras and models** (planned; §5.1, §5.2). Users set up without using the API.
+- **C2. Cameras and models** (works; open: adding and deleting a model by hand on the full stack; §5.1, §5.2). Users set up without using the API.
   - Add, edit, search, enable, disable and delete cameras; register and delete models; see each status.
   - API errors appear next to the field or action, in plain words.
   - Passwords are never shown, including in the page source and network responses.
-- **C3. Pipelines** (planned; §5.3). Users control runs and understand failures.
+- **C3. Pipelines** (works; open: copying the video address and opening it in a player; §5.3). Users control runs and understand failures.
   - Create, start, stop, restart and delete; the state updates within 3 s without a reload.
   - Actions that are not allowed in the current state are disabled; deletes ask for confirmation.
   - `ERROR` shows `last_error` and a retry button; the RTSP URL can be copied.
-- **C4. Live preview and metrics** (planned; §6.1, §6.3). Users watch cameras with boxes in the browser.
+- **C4. Live preview and metrics** (works; open: full screen in an ordinary browser; §6.1, §6.3). Users watch cameras with boxes in the browser.
   - The preview of a running pipeline shows a picture with boxes within 5 s of opening.
   - An offline camera is labelled offline, not shown as a frozen live picture.
   - FPS, latency, dropped frames and uptime match the API.
-- **C5. Events** (planned; §6.2). Users see what was detected, where and when.
+- **C5. Events** (works; open: 30 minutes with the page open; §6.2). Users see what was detected, where and when.
   - New events appear live with time, camera, class and score, and can be filtered by camera and class.
   - After a lost connection, the list says so and reconnects by itself.
   - After 30 minutes of events the page still responds, and the list length is capped.

@@ -9,13 +9,21 @@ cameras, choose a model, and manage the pipelines that connect them.
 A night glass is the optical instrument sailors used to see in the dark.
 This one is made for cameras.
 
-> **Status: early development.** The control API below works today. The video
-> runtime that decodes streams and runs detection is new and has not been run
-> together with the rest yet. See the [roadmap](docs/ROADMAP.md) for what is
-> planned.
+> **Status: early development.** Everything under "What works today" has been
+> run with real recorded video on one Windows 11 PC with an NVIDIA RTX 3060. It
+> has not been tried with a real camera yet, on native Linux or on other
+> graphics cards. See the [roadmap](docs/ROADMAP.md) for what is open.
 
 ## What works today
 
+- Detection on live video: pick a model, start, and see boxes with names and
+  scores in the browser, for one camera or several at once
+- Dashboard for computer and phone: live picture, events, cameras, models,
+  pipelines and the health of every part
+- Events for other software, over a WebSocket or as the latest answer over
+  REST, and metrics for Prometheus
+- Failures: a lost camera comes back by itself, and a pipeline that fails says
+  why and can be started again
 - Cameras: create, list, search, update and delete RTSP sources, with a real
   connection check that tells why a camera is offline
 - Models: register models served by NVIDIA Triton and see whether each one is

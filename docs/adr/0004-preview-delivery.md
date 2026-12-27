@@ -49,8 +49,8 @@ paths:
 
 ## Evidence
 
-Tried on the target PC with a prototype and this path rule, on other host ports. WebRTC through the
-finished services has not been tried yet:
+Tried on the target PC with a prototype and this path rule, on other host ports. RTSP, HLS and WebRTC
+were later checked through the finished services too:
 
 - An RTSP client reads `/live` as H.264 Constrained Baseline, 1280x720.
 - A Chromium-based browser played a four-camera grid over WebRTC, with boxes, class names, scores and

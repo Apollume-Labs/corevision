@@ -2,8 +2,8 @@
 
 ## The video runtime
 
-> The runtime, Triton and the demo camera have run together on a real GPU, with the check below. They
-> have not been run together with the backend yet, nor for many hours.
+> All services have run together on a real GPU with recorded video, for one hour at a time and with
+> failures caused on purpose. They have not been run for days.
 
 It needs a 64-bit x86 computer with an NVIDIA GPU, a current driver, and Docker with access to the GPU:
 Docker Desktop on Windows, or the NVIDIA Container Toolkit on Linux. It was developed on Windows 11
@@ -24,7 +24,7 @@ docker compose --profile gpu --profile demo up --build -d
 
 and use `rtsp://demo-camera:8554/cam-1`, up to `cam-8`, as camera addresses. Then open
 <http://localhost:8000/>, register the model `yolox_s` with parser type `yolox`, add the camera, create
-a pipeline and start it. This full path has not been run on a GPU yet.
+a pipeline and start it.
 
 | Service | Profile | Published on 127.0.0.1 |
 |---|---|---|
