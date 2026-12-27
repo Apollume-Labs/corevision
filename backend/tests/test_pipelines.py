@@ -14,7 +14,16 @@ from app.main import create_app
 from app.models.pipeline import PipelineState
 from app.services.pipeline_state import ACTIVE_STATES, TRANSITIONS, report_failure, transition
 from tests.fakes import FakeRuntime
-from tests.helpers import API, BASE_URL, add_camera, add_model, add_pipeline, error_code, set_state
+from tests.helpers import (
+    API,
+    BASE_URL,
+    add_camera,
+    add_model,
+    add_pipeline,
+    emptied_after_commit,
+    error_code,
+    set_state,
+)
 
 URL = f"{API}/pipelines"
 S = PipelineState
@@ -409,3 +418,34 @@ def test_a_launch_that_outlives_a_failed_stop_is_cleaned_up(
     assert client.post(f"{path}/start").json()["state"] == "ERROR"
     # Once by the request that failed, once more after the launch.
     assert len(runtime.stopped) == 2
+
+
+def test_a_pipeline_that_is_deleted_right_after_a_change(
+    client: TestClient, engine: Engine
+) -> None:
+    camera, model = add_camera(client)["id"], add_model(client)["id"]
+    body = {"name": "Entrance", "camera_ids": [camera], "model_id": model}
+    with emptied_after_commit(engine, "pipelines"):
+        created = client.post(URL, json=body)
+    assert created.status_code == 201
+    assert body.items() <= created.json().items()
+
+    path = f"{URL}/{client.post(URL, json=body).json()['id']}"
+    with emptied_after_commit(engine, "pipelines"):
+        changed = client.patch(path, json={"name": "Exit"})
+    assert changed.status_code == 200
+    assert (body | {"name": "Exit"}).items() <= changed.json().items()
+    assert changed.json()["updated_at"]
+    assert error_code(client.get(path), 404) == "pipeline_not_found"
+
+
+def test_the_answer_to_a_change_shows_the_new_parts(client: TestClient) -> None:
+    pipeline = add_pipeline(client)
+    path = f"{URL}/{pipeline['id']}"
+    client.delete(f"{API}/cameras/{pipeline['camera_ids'][0]}")
+    client.delete(f"{API}/models/{pipeline['model_id']}")
+    assert len(client.get(path).json()["missing"]) == 2
+    parts = {"camera_ids": [add_camera(client)["id"]], "model_id": add_model(client)["id"]}
+    changed = client.patch(path, json=parts).json()
+    assert (parts | {"missing": []}).items() <= changed.items()
+    assert client.get(path).json() == changed

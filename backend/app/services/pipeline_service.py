@@ -19,7 +19,12 @@ from app.infrastructure.runtime_client import (
 from app.models.camera import Camera
 from app.models.model import Model
 from app.models.pipeline import Pipeline, PipelineCamera, PipelineState
-from app.schemas.pipeline import PipelineCreate, PipelineMetrics, PipelineUpdate
+from app.schemas.pipeline import (
+    PipelineCreate,
+    PipelineMetrics,
+    PipelineResponse,
+    PipelineUpdate,
+)
 from app.schemas.runtime import DetectionEvent
 from app.services.live import Live
 from app.services.pipeline_state import ACTIVE_STATES, begin_run, report_failure, transition
@@ -34,13 +39,12 @@ class PipelineService:
         self.settings = settings
         self.live = live
 
-    def create(self, data: PipelineCreate) -> Pipeline:
+    def create(self, data: PipelineCreate) -> PipelineResponse:
         lock_configuration(self.db)
         pipeline = Pipeline()
         self._apply(pipeline, data.model_dump())
         self.db.add(pipeline)
-        self._commit(pipeline.name)
-        return pipeline
+        return self._commit(pipeline)
 
     def get(self, pipeline_id: int) -> Pipeline:
         pipeline = self.db.get(Pipeline, pipeline_id)
@@ -53,13 +57,12 @@ class PipelineService:
             *self.db.scalars(select(Pipeline).order_by(Pipeline.id).limit(limit).offset(offset))
         ]
 
-    def update(self, pipeline_id: int, data: PipelineUpdate) -> Pipeline:
+    def update(self, pipeline_id: int, data: PipelineUpdate) -> PipelineResponse:
         lock_configuration(self.db)
         pipeline = self.get(pipeline_id)
         _refuse_if_active(pipeline)
         self._apply(pipeline, data.model_dump(exclude_unset=True))
-        self._commit(pipeline.name)
-        return pipeline
+        return self._commit(pipeline)
 
     def delete(self, pipeline_id: int) -> None:
         lock_configuration(self.db)
@@ -232,14 +235,20 @@ class PipelineService:
                 return port
         raise Conflict("no_free_port", f"All output ports from {low} to {high} are in use.")
 
-    def _commit(self, name: str) -> None:
+    def _commit(self, pipeline: Pipeline) -> PipelineResponse:
+        name = pipeline.name
         try:
-            self.db.commit()
+            self.db.flush()
         except IntegrityError as error:
             self.db.rollback()
             if violated_constraint(error) != "ix_pipelines_name":
                 raise
             raise Conflict("name_taken", f"A pipeline named '{name}' already exists.") from None
+        # Before the commit, as somebody could delete it right after.
+        self.db.refresh(pipeline)  # its cameras and model may be others now
+        response = PipelineResponse.model_validate(pipeline)
+        self.db.commit()
+        return response
 
 
 def _message(error: Exception) -> str:

@@ -15,8 +15,8 @@ from app.schemas.runtime import DetectionEvent
 router = APIRouter(prefix="/api/v1/pipelines", tags=["pipelines"])
 
 
-@router.post("", response_model=PipelineResponse, status_code=201)
-def create_pipeline(data: PipelineCreate, pipelines: Pipelines) -> Pipeline:
+@router.post("", status_code=201)
+def create_pipeline(data: PipelineCreate, pipelines: Pipelines) -> PipelineResponse:
     return pipelines.create(data)
 
 
@@ -30,8 +30,10 @@ def get_pipeline(pipeline_id: PathId, pipelines: Pipelines) -> Pipeline:
     return pipelines.get(pipeline_id)
 
 
-@router.patch("/{pipeline_id}", response_model=PipelineResponse)
-def update_pipeline(pipeline_id: PathId, data: PipelineUpdate, pipelines: Pipelines) -> Pipeline:
+@router.patch("/{pipeline_id}")
+def update_pipeline(
+    pipeline_id: PathId, data: PipelineUpdate, pipelines: Pipelines
+) -> PipelineResponse:
     """409 while the pipeline is active."""
     return pipelines.update(pipeline_id, data)
 
