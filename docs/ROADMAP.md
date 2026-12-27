@@ -159,15 +159,17 @@ API paths are relative to `/api/v1` unless noted. "Active" means a pipeline in
 
 - Training and dataset tools, Kubernetes, several hosts, multi-GPU scheduling (§2, Arch §9)
 - User accounts, roles, tokens, and access from other machines
-- Rules, zones, counting, alerts and reports: planned after v1, see below
+- Rules, zones, counting, alerts and reports: planned as a separate paid extension, see below
 - Event history in a database, JSONL export, video recording and playback
 - Sources other than RTSP; models other than bounding-box detectors; several models in one pipeline
 - Audio, camera control (PTZ), ONVIF discovery, and face or licence plate recognition
 - Encrypting stored camera passwords: they are masked in output, but readable by anyone with database access
 
-## After v1: rules for any object
+## After v1: a paid extension with rules for any object
 
-Starts only when parts A to C are done. Rules work for every class the chosen model knows.
+Everything in this repository is free and stays under the MIT licence. The features below are planned as a
+separate extension that Apollume offers with setup and support. It is not released yet, and its code will not
+be in this repository. Nightglass works without it. Rules work for every class the chosen model knows.
 
 - **D1. Zones and lines** (planned). Draw areas and lines on a camera's picture and choose the classes.
 - **D2. Counting** (planned). Count objects in a zone or crossing a line, with the direction for lines.
