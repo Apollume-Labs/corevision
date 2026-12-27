@@ -45,6 +45,10 @@ Open `http://127.0.0.1:8889/live/8601/` in a browser to watch the pipeline with 
 - Logs are JSON, one object per line: `docker compose logs runtime`. What a video process prints is in
   there with its `pipeline_id` and `run_id`, without camera passwords, at most 200 lines per run and
   the last 20 when it fails.
+- "Pictures skipped" (`frames_dropped`) counts from the start of a run. A few seconds of video are always
+  skipped at the start, while the model warms up. If the number goes on growing, the PC is too busy:
+  other programs that move much memory slow the detection down, even when the graphics card is not
+  full. Close them, or use fewer cameras.
 - When the runtime restarts, all its pipelines end and have to be started again.
 - When the backend cannot reach the runtime for 15 seconds, it gives up all active pipelines: they show
   `ERROR`, "The video runtime cannot be reached." Runs that are still going are ended when the runtime

@@ -149,6 +149,8 @@ further file once 2 s have passed, and keeps an answer for 30 s.
 - `fps` and `avg_inference_latency_ms` are averages over the last 10 s. Latency is the time a batch
   spends in `nvinferserver`, including the trip to Triton. Numbers above are examples.
 - `frames_dropped` counts, since the start, frames received from the camera that never left inference.
+  Some are always dropped in the first seconds, while the first inference warms up, so a healthy
+  pipeline does not show 0. What matters is whether the number goes on growing.
 - When the state is not `RUNNING`, `fps`, latency and uptime are `null` and `online` is false.
 - `display_min_score` is the lowest score of the boxes that are drawn into the preview.
 - `reason` is one of `cannot connect`, `stream not found`, `wrong user name or password`,
