@@ -20,7 +20,7 @@ extern "C" int test_drawn(float score, float min_score) { return ng::drawn(score
 
 extern "C" void test_label(const char *name, float score, float left, float top, float font_size,
                            float shrink, float width, float height, char *text, unsigned *at) {
-  const auto label = ng::label_text(name, score);
+  const auto label = ng::label_text(name, score, font_size, width / shrink);
   std::strcpy(text, label.c_str());
   const auto point = ng::place_label(label, left, top, font_size, shrink, width, height);
   at[0] = point.x;

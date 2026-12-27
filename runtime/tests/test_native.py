@@ -95,10 +95,17 @@ def test_which_boxes_are_drawn(library: ctypes.CDLL) -> None:
 
 
 def label(
-    library: ctypes.CDLL, name: str, left: float, top: float, shrink: float = 1, score: float = 0.94
+    library: ctypes.CDLL,
+    name: str,
+    left: float,
+    top: float,
+    shrink: float = 1,
+    score: float = 0.94,
+    height: int = 720,
 ) -> tuple[str, int, int]:
     text, at = ctypes.create_string_buffer(300), (ctypes.c_uint * 2)()
-    numbers = [ctypes.c_float(v) for v in (score, left, top, 14, shrink, 1280, 720)]
+    numbers = [ctypes.c_float(v) for v in (score, left, top, round(height / 50), shrink)]
+    numbers += [ctypes.c_float(height * 16 / 9), ctypes.c_float(height)]
     library.test_label(name.encode(), *numbers, text, at)
     return text.value.decode(), at[0], at[1]
 
@@ -112,12 +119,48 @@ def test_labels(library: ctypes.CDLL) -> None:
     assert label(library, "\u00e9l\u00e9phant", 0, 0)[0] == "\u00e9l\u00e9phant 94%"
 
 
-def test_labels_stay_inside_the_picture(library: ctypes.CDLL) -> None:
-    _, x, y = label(library, "traffic light", 1270, 3)
-    assert x + len("Traffic light 94%") * 14 * 0.7 < 1280
-    assert y == 3  # no room above, so inside the box
-    # In a grid of 2 by 2 the picture is halved later, but the letters are not.
-    _, x, _ = label(library, "traffic light", 1270, 3, shrink=2)
-    assert x + len("Traffic light 94%") * 14 * 0.7 * 2 < 1280
-    _, _, y = label(library, "bus", 0, 40, shrink=2)
-    assert y == 40
+# Labels with their background as nvdsosd drew them, measured in pictures of the preview.
+DRAWN = [
+    (720, "bus", 0.84, 96, 28),
+    (720, "person", 0.79, 122, 28),
+    (720, "bicycle", 0.72, 124, 28),
+    (1080, "bus", 0.96, 150, 44),
+    (1080, "person", 0.88, 196, 42),
+    (1080, "bicycle", 0.79, 199, 44),
+    (1080, "handbag", 0.57, 230, 44),
+]
+
+
+@pytest.mark.parametrize("side", [1, 2, 3])
+@pytest.mark.parametrize(("height", "name", "score", "drawn_width", "drawn_height"), DRAWN)
+def test_labels_stay_inside_their_tile(
+    library: ctypes.CDLL,
+    side: int,
+    height: int,
+    name: str,
+    score: float,
+    drawn_width: int,
+    drawn_height: int,
+) -> None:
+    """The picture of a camera is made smaller for its tile, but the letters are not."""
+    width = height * 16 / 9
+    text, x, y = label(library, name, width - 5, height - 2, side, score, height)
+    assert text == f"{name.capitalize()} {score:.0%}"  # not cut
+    assert x / side + drawn_width <= width / side
+    assert x / side + drawn_width > width / side - 40  # and not far away from its box
+    assert y / side + drawn_height <= height / side
+    _, x, y = label(library, name, 7, 3, side, score, height)
+    assert (x, y) == (7, 3)  # no room above, so inside the box
+
+
+def test_a_label_that_is_wider_than_its_tile_is_cut(library: ctypes.CDLL) -> None:
+    # 64 cameras: a tile is 160 pixels wide.
+    text, _, _ = label(library, "fire hydrant", 1270, 300, shrink=8)
+    assert text.startswith("Fire")
+    assert text.endswith("\u2026 94%")
+    # Whole characters go, also those of several bytes.
+    text, _, _ = label(library, "\u00e9" * 60, 1270, 300, shrink=3)
+    assert text.strip("\u00e9") == "\u2026 94%"
+    # At least the score is left, and nothing at all when even that has no room.
+    assert label(library, "bus", 0, 300, shrink=16)[0] == "94%"
+    assert label(library, "bus", 0, 300, shrink=40)[0] == ""

@@ -57,7 +57,7 @@ static void style(NvDsObjectMeta *o, float score, float font_size, float shrink,
                   float height) {
   static char font[] = "Sans";
   const NvOSD_ColorParams accent{0xff / 255.0, 0x84 / 255.0, 0x69 / 255.0, 1.0};
-  const std::string text = ng::label_text(o->obj_label, score);
+  const std::string text = ng::label_text(o->obj_label, score, font_size, width / shrink);
   const auto at = ng::place_label(text, o->rect_params.left, o->rect_params.top, font_size, shrink,
                                   width, height);
   o->rect_params.border_color = accent;
@@ -70,7 +70,7 @@ static void style(NvDsObjectMeta *o, float score, float font_size, float shrink,
   label.font_params.font_name = font;
   label.font_params.font_size = static_cast<unsigned>(font_size);
   label.font_params.font_color = NvOSD_ColorParams{0.08, 0.06, 0.06, 1.0};  // readable on the accent
-  label.set_bg_clr = 1;
+  label.set_bg_clr = !text.empty();
   label.text_bg_clr = accent;
 }
 
