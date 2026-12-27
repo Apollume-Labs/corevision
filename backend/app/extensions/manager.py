@@ -312,7 +312,7 @@ class Extensions:
             try:
                 with db.begin_nested():
                     each.extension.before_delete(db, kind, item_id, name)  # type: ignore[union-attr]
-            except Conflict:
+            except (Conflict, OperationalError):  # the second: a fault of the database, not its own
                 raise
             except (Exception, SystemExit):
                 each.count_error("before_delete")
