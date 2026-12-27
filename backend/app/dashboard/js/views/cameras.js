@@ -4,7 +4,7 @@ import { moment } from "../format.js";
 import { describe } from "../errors.js";
 import { nextStep } from "../first-steps.js";
 import { cameraHelp, cameraStatus } from "../status.js";
-import { drop, isCurrent, put, readModels, refresh, store, subscribe } from "../store.js";
+import { drop, dropOver, isCurrent, put, readModels, refresh, store, subscribe } from "../store.js";
 import { announce, button, checkbox, confirmDialog, empty, errorNote, field, formDialog, loading, nextNote, statusLabel } from "../widgets.js";
 
 export default function cameras(root, page) {
@@ -40,6 +40,7 @@ export default function cameras(root, page) {
     if (list.length > 0 && store.pipelines.length === 0 && !store.models) readModels();
     const step = nextStep(store);
     rebuildNext(step, () => step && nextNote(step));
+    dropOver(errors);
     const wanted = search.value.trim().toLowerCase();
     const shown = list.filter((c) => `${c.name} ${c.tags ?? ""}`.toLowerCase().includes(wanted));
     rebuild([shown, [...busy], [...errors].map(([id, e]) => [id, e.message]), list.length, isCurrent()], () => {

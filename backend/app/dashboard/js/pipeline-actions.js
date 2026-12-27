@@ -2,7 +2,7 @@ import { api } from "./api.js";
 import { h } from "./dom.js";
 import { describe, explain } from "./errors.js";
 import { pipelineActions, pipelineStatus } from "./status.js";
-import { isCurrent, refresh, store } from "./store.js";
+import { dropOver, isCurrent, refresh, store } from "./store.js";
 import { announce, button, confirmDialog, errorNote, original } from "./widgets.js";
 
 const VERBS = {
@@ -116,7 +116,10 @@ export function pipelineControls({ changed, removed, redraw, edit }) {
 
   return {
     // For memo: changes whenever something here has to be drawn again.
-    signature: () => [[...busy], [...resting], [...errors].map(([id, error]) => [id, error.message])],
+    signature() {
+      dropOver(errors);
+      return [[...busy], [...resting], [...errors].map(([id, error]) => [id, error.message])];
+    },
     main,
     others,
     status,

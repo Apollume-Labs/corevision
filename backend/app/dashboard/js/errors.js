@@ -6,6 +6,7 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    this.at = Date.now();
     this.details = details && typeof details === "object" ? details : {};
   }
 }

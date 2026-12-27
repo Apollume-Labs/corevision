@@ -3,7 +3,7 @@
 // A slow answer must not undo a change: one that was asked for before the last change is dropped, and
 // the list is asked for again at once.
 export function createLists(api, { now = Date.now } = {}) {
-  const lists = { pipelines: null, cameras: null, models: null, error: null, reachable: null };
+  const lists = { pipelines: null, cameras: null, models: null, error: null, readAt: null, reachable: null };
   const listeners = new Set();
   const tell = () => listeners.forEach((listener) => listener());
   let edits = 0;
@@ -20,7 +20,7 @@ export function createLists(api, { now = Date.now } = {}) {
   async function read() {
     try {
       const [pipelines, cameras] = await current(() => Promise.all([api.pipelines(), api.cameras()]));
-      Object.assign(lists, { pipelines, cameras, error: null });
+      Object.assign(lists, { pipelines, cameras, error: null, readAt: now() });
       const isKnown = (id) => id === null || lists.models?.some((m) => m.id === id);
       // The names of a model are null until the video runtime has answered once.
       if (!pipelines.every((p) => isKnown(p.model_id)) || lists.models?.some((m) => m.classes === null)) readModels();
