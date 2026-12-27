@@ -1,3 +1,5 @@
+import { ago } from "./format.js";
+
 // What the API says, in words for a person. `tone` is ok, busy, bad or idle.
 
 export const ACTIVE = new Set(["STARTING", "RUNNING", "STOPPING"]);
@@ -40,11 +42,15 @@ export function sortPipelines(pipelines) {
   return [...pipelines].sort((a, b) => place(a) - place(b) || a.name.localeCompare(b.name));
 }
 
-export function cameraStatus(camera, current = true) {
+// A camera from cameraNow that no running pipeline uses has only the state of its last check.
+export function cameraStatus(camera, current = true, now = Date.now()) {
   if (!camera.enabled) return { tone: "idle", label: "Switched off" };
   if (!current) return UNKNOWN;
-  if (camera.status === "online") return { tone: "ok", label: "Online" };
-  if (camera.status === "offline") return { tone: "bad", label: "No signal" };
+  if (camera.status === "connecting") return { tone: "busy", label: "Connecting" };
+  const old = camera.watched === false;
+  const when = old ? [" when last checked", ago(camera.checked_at, now)].filter(Boolean).join(", ") : "";
+  if (camera.status === "online") return { tone: old ? "idle old" : "ok", label: `Online${when}` };
+  if (camera.status === "offline") return { tone: old ? "bad old" : "bad", label: `No signal${when}` };
   return { tone: "idle", label: "Not checked yet" };
 }
 

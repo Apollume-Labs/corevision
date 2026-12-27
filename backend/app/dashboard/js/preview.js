@@ -38,12 +38,14 @@ const NO_PICTURE = {
 };
 
 // For one camera. `player`: connecting, live, stalled or failed. `offline`: whether it sends nothing.
+// `waiting`: whether that is only because the run has just begun.
 // Its picture may only be seen when `picture` is true: an old frame must never look live.
-export function previewView({ state, player, offline = false, current = true }) {
+export function previewView({ state, player, offline = false, waiting = false, current = true }) {
   const none = (title, text = null) => ({ picture: false, title, text });
   if (!current && (offline || state !== "RUNNING")) return none("Unknown", "Nightglass cannot read the state now.");
   if (state !== "RUNNING") return none(...(NO_PICTURE[state] ?? ["No picture"]));
   if (offline) return none("No signal");
+  if (waiting) return none("Connecting");
   if (player === "live") return { picture: true, title: null, text: null };
   if (player === "stalled") return none("The picture stopped", "Connecting again.");
   if (player === "failed") {

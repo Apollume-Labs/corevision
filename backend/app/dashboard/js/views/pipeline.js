@@ -1,5 +1,6 @@
 import { api } from "../api.js";
 import { h, memo, replace, setText } from "../dom.js";
+import { cameraNow } from "../feed.js";
 import { number, percent } from "../format.js";
 import { measures } from "../measures.js";
 import { pipelineControls } from "../pipeline-actions.js";
@@ -100,7 +101,7 @@ export default function pipelinePage(root, page) {
     const measuredNow = measures(now);
     rebuildMeasured(measuredNow, () => facts(measuredNow));
 
-    const cameras = camerasOf(pipeline).map((c) => ({
+    const cameras = camerasOf(pipeline).map(cameraNow).map((c) => ({
       name: c.name,
       ...cameraStatus(c, isCurrent()),
       wrong: isCurrent() && c.enabled && c.status === "offline" ? cameraHelp(c.status_reason).wrong : null,

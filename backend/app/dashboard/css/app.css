@@ -144,6 +144,9 @@ input[type="range"]:focus-visible { outline-offset: -4px; border-radius: 22px; }
 .status.bad { color: var(--problem); }
 .status.busy { color: var(--text); }
 .status.idle { color: var(--quiet); }
+.status.old { white-space: normal; align-items: baseline; }
+.status.old::before { flex: none; }
+.plain .status.old { grid-column: 1 / -1; }
 .status.idle::before { background: transparent; border: 2px solid currentColor; }
 
 /* Pages */

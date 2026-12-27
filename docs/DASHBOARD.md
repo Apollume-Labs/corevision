@@ -11,7 +11,7 @@ strict content security policy (`backend/app/api/dashboard.py`).
 | `app.js`, `page.js` | Addresses (`#/cameras`), health, the notice when the backend is gone, and what ends with a page |
 | `api.js`, `errors.js` | Requests, and API errors in plain words |
 | `lists.js`, `store.js` | The cameras, pipelines and models that all pages share |
-| `status.js`, `measures.js` | What states and measurements mean, and which actions a state allows |
+| `status.js`, `camera-now.js`, `measures.js` | What states and measurements mean, and which actions a state allows |
 | `views/` | One file per page |
 | `pipeline-form.js`, `pipeline-actions.js` | Shared by the pages that show pipelines |
 | `first-steps.js` | What comes after the first camera and the first model |
@@ -54,6 +54,10 @@ strict content security policy (`backend/app/api/dashboard.py`).
   click does not undo itself.
 - A camera's picture is covered when its status is offline, or when its events stop while the event
   connection is open: for 4 s, or longer when the pipeline skips frames (`silence.js`).
+- In the first 10 s of a run, "no video received" is shown as "Connecting". Any other reason is shown at
+  once (`camera-now.js`).
+- Only a running pipeline keeps the state of its cameras up to date. For all others the page says that it
+  is the state of the last check, and how long ago that was.
 - After 30 s in the background, the page closes its video and events. It opens them again when shown.
 - HLS needs a browser that plays it without help. In others, only WebRTC works.
 

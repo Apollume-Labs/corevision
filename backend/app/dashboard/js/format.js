@@ -23,6 +23,17 @@ export function moment(value, now = Date.now()) {
   return new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 }
 
+// Null when it never was. A time in the future means that two clocks differ: then say the time itself.
+export function ago(value, now = Date.now()) {
+  const minutes = Math.floor((now - Date.parse(value ?? "")) / 60000);
+  if (Number.isNaN(minutes)) return null;
+  if (minutes < -1) return moment(value, now);
+  if (minutes < 1) return "less than a minute ago";
+  if (minutes < 60) return `${count(minutes, "minute")} ago`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? `${count(hours, "hour")} ago` : `${count(Math.floor(hours / 24), "day")} ago`;
+}
+
 export const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const number = (n, digits = 0) => (Number.isFinite(n) ? n.toFixed(digits) : "–");
 export const percent = (score) => (Number.isFinite(score) ? `${Math.round(score * 100)}%` : "–");

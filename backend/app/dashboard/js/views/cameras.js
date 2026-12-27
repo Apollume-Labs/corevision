@@ -1,5 +1,6 @@
 import { api } from "../api.js";
 import { h, memo } from "../dom.js";
+import { cameraNow } from "../feed.js";
 import { moment } from "../format.js";
 import { describe } from "../errors.js";
 import { nextStep } from "../first-steps.js";
@@ -42,8 +43,8 @@ export default function cameras(root, page) {
     rebuildNext(step, () => step && nextNote(step));
     dropOver(errors);
     const wanted = search.value.trim().toLowerCase();
-    const shown = list.filter((c) => `${c.name} ${c.tags ?? ""}`.toLowerCase().includes(wanted));
-    rebuild([shown, [...busy], [...errors].map(([id, e]) => [id, e.message]), list.length, isCurrent()], () => {
+    const shown = list.filter((c) => `${c.name} ${c.tags ?? ""}`.toLowerCase().includes(wanted)).map(cameraNow);
+    rebuild([shown, shown.map((c) => cameraStatus(c).label), [...busy], [...errors].map(([id, e]) => [id, e.message]), list.length, isCurrent()], () => {
       if (list.length === 0) {
         return empty("No cameras yet", "Add the video address of your camera. It starts with rtsp://. The camera's manual or app shows it.");
       }
@@ -68,7 +69,7 @@ export default function cameras(root, page) {
         h("p", { class: "address" }, camera.rtsp_url),
         camera.tags && h("p", { class: "quiet" }, `Tags: ${camera.tags}`),
         help && h("p", { class: "reason" }, `${help.wrong} ${help.check}`),
-        h("p", { class: "quiet" }, `Last check: ${moment(camera.checked_at)}`),
+        !camera.watched && h("p", { class: "quiet" }, `Last check: ${moment(camera.checked_at)}`),
       ),
       statusLabel(doing ? { tone: "busy", label: doing } : status),
       h(

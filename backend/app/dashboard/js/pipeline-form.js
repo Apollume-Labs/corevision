@@ -1,12 +1,18 @@
 import { api } from "./api.js";
 import { h, replace } from "./dom.js";
 import { CHOOSE_CAMERA } from "./errors.js";
+import { cameraNow } from "./feed.js";
 import { modelStatus } from "./status.js";
 import { announce, checkbox, errorNote, field, formDialog, numberOrNull } from "./widgets.js";
 
 const AS_IS = "You can leave this as it is.";
 
 // Create a pipeline, or edit `pipeline`. `saved` gets the answer of the API.
+function offline(camera) {
+  const { status, watched } = cameraNow(camera);
+  return status === "offline" && (watched ? " (no signal)" : " (no signal when last checked)");
+}
+
 export function pipelineForm({ pipeline = null, saved, signal }) {
   const cameraBox = h("div", { class: "choices" }, h("p", { class: "hint" }, "Loading cameras"));
   const order = [...(pipeline?.camera_ids ?? [])];
@@ -59,7 +65,7 @@ export function pipelineForm({ pipeline = null, saved, signal }) {
               number();
             },
           });
-          return h("label", {}, box, h("span", {}, camera.name, !camera.enabled && " (switched off)", camera.enabled && camera.status === "offline" && " (no signal)"), place);
+          return h("label", {}, box, h("span", {}, camera.name, !camera.enabled && " (switched off)", camera.enabled && offline(camera)), place);
         }),
       );
       number();

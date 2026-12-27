@@ -33,6 +33,11 @@ test("the last picture of an offline camera is not shown", () => {
   assert.equal(previewView({ state: "STOPPED", player: "connecting", offline: true }).title, "Stopped");
 });
 
+test("a camera that has not sent anything yet is connecting", () => {
+  assert.deepEqual(previewView({ state: "RUNNING", player: "live", waiting: true }), { picture: false, title: "Connecting", text: null });
+  assert.equal(previewView({ state: "STOPPED", player: "live", waiting: true }).title, "Stopped");
+});
+
 test("no old state is shown as the state of now", () => {
   for (const state of ["CREATED", "STARTING", "STOPPING", "STOPPED", "ERROR"]) {
     const view = previewView({ state, player: "connecting", current: false });

@@ -407,6 +407,47 @@ test("a camera whose events stop has no signal, and a new run begins without tha
   await until(playing);
 });
 
+test("a run that begins is connecting, then live, without a false alarm", async () => {
+  const { id } = await begin("STARTING", { started_at: null });
+  await go("#/");
+  const camera = (what) => Object.assign(world.cameras[0], what);
+  camera({ status: "offline", status_reason: "no video received" });
+  await change({ state: "RUNNING", started_at: now() });
+  await until(shows("Connecting"));
+  await pause(3000);
+  assert.equal(shows("No signal")(), false);
+  assert.equal(playing(), false);
+  // The first event, before the list of cameras knows it.
+  sockets.filter((s) => s.id === id).at(-1).onmessage({ data: JSON.stringify({ pipeline_id: id, camera_id: 1, ts: Date.now() / 1000, frame_id: 1, detections: [] }) });
+  await until(playing, 1500);
+});
+
+test("a camera that sends nothing after a run began has no signal, and a wrong password is said at once", async () => {
+  await begin("STARTING", { started_at: null });
+  await go("#/");
+  Object.assign(world.cameras[0], { status: "offline", status_reason: "no video received" });
+  await change({ state: "RUNNING", started_at: now() });
+  await until(shows("Connecting"));
+  Object.assign(world.cameras[0], { status_reason: "wrong user name or password" });
+  refresh();
+  await until(shows("It refuses the user name or password."), 1500);
+  Object.assign(world.cameras[0], { status_reason: "no video received" });
+  refresh();
+  await until(shows("Connecting"));
+  await until(shows("It answers, but sends no video."), 14000);
+});
+
+test("a camera that no running pipeline uses is only as it was when last checked", async () => {
+  await begin("RUNNING");
+  world.cameras[0].checked_at = new Date(Date.now() - 45 * 60000).toISOString();
+  await go("#/cameras");
+  await until(() => $(".row .status")?.textContent === "Online");
+  assert.equal(shows("Last check")(), false);
+  await change({ state: "STOPPED" });
+  await until(shows("Online when last checked, 45 minutes ago"));
+  assert.ok(key("c:1:check"));
+});
+
 test("after the first camera the page leads to a model and to a pipeline", async () => {
   await begin("STOPPED");
   world.pipelines = [];

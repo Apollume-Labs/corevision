@@ -1,4 +1,5 @@
 import { onReach } from "./api.js";
+import { Beginnings, cameraNow as judge } from "./camera-now.js";
 import { Runs } from "./runs.js";
 import { silentAfter } from "./silence.js";
 import { Sightings } from "./sightings.js";
@@ -12,6 +13,7 @@ const HIDDEN = 30000; // a page in the background stops listening after this lon
 const RATES = 8000; // measured frame rates are old after this long
 
 const feeds = new Map(); // pipeline id -> feed
+const beginnings = new Beginnings();
 export const openedAt = Date.now();
 let hiddenSince = document.hidden ? Date.now() : null;
 
@@ -24,6 +26,7 @@ function notSilentYet({ heard }) {
 
 function follow() {
   if (!store.pipelines) return;
+  beginnings.update(store.pipelines);
   const ids = new Set(store.pipelines.map((p) => p.id));
   for (const [id, feed] of feeds) {
     if (ids.has(id)) continue;
@@ -93,6 +96,13 @@ export function setRates(id, rates) {
   const feed = feeds.get(id);
   if (feed) Object.assign(feed, { rates, ratesAt: Date.now() });
 }
+
+// The camera as it is now, see camera-now.js.
+export const cameraNow = (camera) =>
+  judge(camera, store.pipelines ?? [], {
+    isBeginning: (id) => beginnings.has(id),
+    hasSent: (id, cameraId) => feeds.get(id)?.heard.has(cameraId) ?? false,
+  });
 
 export function isSilent(id, cameraId) {
   const feed = feeds.get(id);

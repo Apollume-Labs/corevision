@@ -1,7 +1,7 @@
 import { api } from "../api.js";
 import { h, memo, setText } from "../dom.js";
 import { capital, clock, percent } from "../format.js";
-import { feedState, inBackground, isSilent, seen, setRates } from "../feed.js";
+import { cameraNow, feedState, inBackground, isSilent, seen, setRates } from "../feed.js";
 import { createPicture } from "../picture.js";
 import { pipelineControls } from "../pipeline-actions.js";
 import { lowestPercent, previewView, tiles, toScore } from "../preview.js";
@@ -111,7 +111,7 @@ export default function live(root, page) {
       open(start);
       return;
     }
-    cameras = camerasOf(pipeline);
+    cameras = camerasNow();
     if (!cameras.some((c) => c.id === cameraId)) cameraId = cameras[0]?.id ?? null;
     follow(inBackground() ? null : pipeline);
     drawChooser();
@@ -164,6 +164,8 @@ export default function live(root, page) {
 
   // ---- The large picture
 
+  const camerasNow = () => camerasOf(pipeline).map(cameraNow);
+  const isWaiting = (camera) => camera.status === "connecting";
   const isOut = (camera) => camera.status === "offline" || isSilent(pipeline.id, camera.id);
   const chosen = () => cameras.find((c) => c.id === cameraId) ?? null;
 
@@ -174,7 +176,7 @@ export default function live(root, page) {
     if (!pipeline) return;
     const camera = chosen();
     const out = camera !== null && isOut(camera);
-    const view = previewView({ state: pipeline.state, player: picture.state, offline: out, current: isCurrent() });
+    const view = previewView({ state: pipeline.state, player: picture.state, offline: out, waiting: camera !== null && isWaiting(camera), current: isCurrent() });
     const place = tiles(cameras.length)[cameras.indexOf(camera)];
     if (place) select(place);
     const ratio = place ? (place.width * pipeline.width) / (place.height * pipeline.height) : 16 / 9;
@@ -241,7 +243,7 @@ export default function live(root, page) {
     });
     small.forEach(({ id, tile, canvas, label }) => {
       const camera = cameras.find((c) => c.id === id);
-      const view = previewView({ state: pipeline.state, player: picture.state, offline: isOut(camera), current: isCurrent() });
+      const view = previewView({ state: pipeline.state, player: picture.state, offline: isOut(camera), waiting: isWaiting(camera), current: isCurrent() });
       tile.setAttribute("aria-pressed", String(id === cameraId));
       canvas.classList.toggle("covered", !view.picture);
       tile.classList.toggle("out", isOut(camera) && isCurrent() && pipeline.state === "RUNNING");
@@ -253,7 +255,10 @@ export default function live(root, page) {
   function paint() {
     if (document.hidden || pipeline?.state !== "RUNNING" || picture.state !== "live") return;
     const places = tiles(cameras.length);
-    small.forEach(({ id, canvas }, i) => !isOut(cameras.find((c) => c.id === id) ?? {}) && draw(canvas, places[i]));
+    small.forEach(({ id, canvas }, i) => {
+      const camera = cameras.find((c) => c.id === id) ?? {};
+      if (!isOut(camera) && !isWaiting(camera)) draw(canvas, places[i]);
+    });
   }
 
   // ---- Just seen
@@ -398,6 +403,7 @@ export default function live(root, page) {
     }
     if (!pipeline) return;
     follow(pipeline);
+    cameras = camerasNow();
     drawTiles();
     drawScreen();
     drawSeen();
