@@ -14,7 +14,10 @@
 #include "nvdsinfer_custom_impl.h"
 #include "nvdstracker.h"
 #include "overlay.h"
+#include "scores.h"
 #include "yolox.h"
+
+static_assert(ng::Scores::untracked == UNTRACKED_OBJECT_ID);
 
 extern "C" bool NvDsInferParseYolox(std::vector<NvDsInferLayerInfo> const &layers,
                                     NvDsInferNetworkInfo const &net,
@@ -81,6 +84,7 @@ extern "C" int ng_batch_inferred(GstBuffer *buf) {
 // Writes [{"source":0,"frame_id":1,"pts":0,"inferred":true,"frame_width":1920,"frame_height":1080,
 // "detections":[...]}, ...] with all boxes, in pixels of the camera's own frame. Boxes below
 // `min_score` are then taken out of the picture, and only there: the tracker is already done.
+// An object that only the tracker found has the last score of the model. Without one it is left out.
 // `columns` is the number of tiles in a row of the preview.
 // Returns nullptr if there is nothing. The text is valid until the same thread calls this again.
 extern "C" const char *ng_batch(GstBuffer *buf, float out_w, float out_h, float min_score,
@@ -91,6 +95,7 @@ extern "C" const char *ng_batch(GstBuffer *buf, float out_w, float out_h, float 
   static thread_local std::string s;
   // By camera and track: where the labels of the last picture are. A pipeline has a thread of its own here.
   static thread_local std::map<unsigned, std::map<guint64, ng::Place>> places;
+  static thread_local std::map<unsigned, ng::Scores> scores;
   s = "[";
   char t[256];
   for (NvDsMetaList *l = batch->frame_meta_list; l; l = l->next) {
@@ -111,10 +116,18 @@ extern "C" const char *ng_batch(GstBuffer *buf, float out_w, float out_h, float 
     std::vector<NvDsObjectMeta *> shown, hidden;
     std::vector<ng::Object> objects;
     auto &last = places[f->pad_index];
+    auto &known_scores = scores[f->pad_index];
+    known_scores.next_picture(f->frame_num);
     for (NvDsMetaList *m = f->obj_meta_list; m; m = m->next) {
       auto *o = static_cast<NvDsObjectMeta *>(m->data);
-      const float score =
-          std::clamp<float>(o->confidence >= 0 ? o->confidence : o->tracker_confidence, 0.f, 1.f);
+      const float score = known_scores.score(o->object_id, o->confidence);
+      if (score < 0) {
+        // A track begins with an object that the model found, but the tracker can wait some pictures
+        // before it shows the track. So this one gets its score when the model sees it next. Until then
+        // nobody can say whether it is above a threshold, and any number would be invented.
+        hidden.push_back(o);
+        continue;
+      }
       const auto &b = o->rect_params;
       const float x1 = std::clamp((b.left - ox) / scale, 0.f, sw);
       const float y1 = std::clamp((b.top - oy) / scale, 0.f, sh);

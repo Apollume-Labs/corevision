@@ -1,8 +1,11 @@
 // Makes the headers in native/ callable from test_native.py.
+#include <cstdint>
 #include <cstring>
+#include <map>
 #include <vector>
 
 #include "../native/overlay.h"
+#include "../native/scores.h"
 #include "../native/yolox.h"
 
 extern "C" int test_decode(const float *p, int rows, int row, int width, int height,
@@ -48,4 +51,19 @@ extern "C" void test_layout(const char *const *names, const float *boxes, int co
     out += 4;
     *places++ = static_cast<int>(label.place);
   }
+}
+
+// Objects one after the other. Gives the score of each, below 0 for none, and returns how many tracks
+// are remembered at the end.
+extern "C" int test_scores(const unsigned *cameras, const int *pictures, const uint64_t *tracks,
+                           const float *confidences, int count, float *out) {
+  std::map<unsigned, ng::Scores> scores;
+  for (int i = 0; i < count; i++) {
+    auto &camera = scores[cameras[i]];
+    camera.next_picture(pictures[i]);
+    out[i] = camera.score(tracks[i], confidences[i]);
+  }
+  size_t kept = 0;
+  for (const auto &camera : scores) kept += camera.second.size();
+  return static_cast<int>(kept);
 }

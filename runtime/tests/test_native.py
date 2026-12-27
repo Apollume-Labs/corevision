@@ -324,3 +324,83 @@ def test_labels_do_not_jump_when_scores_change_a_little(library: ctypes.CDLL) ->
     # One that is clearly higher gets the place.
     lay_out(library, scene(0.80, 0.60, 0.75), places=places)
     assert places == [above, none, below]
+
+
+UNTRACKED = 2**64 - 1
+TRACKED_ONLY = -0.1  # what DeepStream writes when only the tracker has found the object
+
+
+def scores(
+    library: ctypes.CDLL, *objects: tuple[int, int, int, float]
+) -> tuple[list[float | None], int]:
+    """`objects` are camera, number of the picture, track and the confidence of the model.
+
+    Gives the score of each, and how many tracks are remembered at the end."""
+    cameras, pictures, tracks, confidences = zip(*objects, strict=True)
+    count, out = len(objects), (ctypes.c_float * len(objects))()
+    kept = library.test_scores(
+        (ctypes.c_uint * count)(*cameras),
+        (ctypes.c_int * count)(*pictures),
+        (ctypes.c_uint64 * count)(*tracks),
+        (ctypes.c_float * count)(*confidences),
+        count,
+        out,
+    )
+    return [None if score < 0 else round(score, 3) for score in out], kept
+
+
+def test_a_score_stays_until_the_model_gives_another(library: ctypes.CDLL) -> None:
+    found, kept = scores(
+        library,
+        (0, 1, 7, 0.74),
+        (0, 2, 7, TRACKED_ONLY),
+        (0, 3, 7, TRACKED_ONLY),
+        (0, 4, 7, 0.71),
+        (0, 5, 7, TRACKED_ONLY),
+    )
+    assert found == [0.74, 0.74, 0.74, 0.71, 0.71]
+    assert kept == 1
+
+
+def test_an_object_without_a_score_of_the_model_has_none(library: ctypes.CDLL) -> None:
+    found, kept = scores(library, (0, 1, 7, TRACKED_ONLY), (0, 1, 8, math.nan), (0, 2, 7, 0.6))
+    assert found == [None, None, 0.6]
+    assert kept == 1
+
+
+def test_tracks_and_cameras_do_not_share_scores(library: ctypes.CDLL) -> None:
+    found, kept = scores(
+        library,
+        (0, 1, 7, 0.9),
+        (1, 1, 7, TRACKED_ONLY),
+        (0, 2, 8, TRACKED_ONLY),
+        (1, 2, 7, 0.5),
+        (0, 3, 7, TRACKED_ONLY),
+    )
+    assert found == [0.9, None, None, 0.5, 0.9]
+    assert kept == 2
+
+
+def test_without_tracking_nothing_is_remembered(library: ctypes.CDLL) -> None:
+    found, kept = scores(library, (0, 1, UNTRACKED, 0.9), (0, 2, UNTRACKED, TRACKED_ONLY))
+    assert found == [0.9, None]
+    assert kept == 0
+
+
+def test_a_track_that_is_gone_is_forgotten(library: ctypes.CDLL) -> None:
+    # Shadow tracking: it comes back after a while.
+    assert scores(library, (0, 1, 7, 0.9), (0, 101, 7, TRACKED_ONLY))[0] == [0.9, 0.9]
+    assert scores(library, (0, 1, 7, 0.9), (0, 102, 7, TRACKED_ONLY))[0] == [0.9, None]
+    # Being seen keeps it, also when the model looks at few pictures.
+    seen = [(0, picture, 7, TRACKED_ONLY) for picture in range(2, 302)]
+    assert scores(library, (0, 1, 7, 0.9), *seen)[0] == [0.9] * 301
+
+
+def test_the_memory_does_not_grow(library: ctypes.CDLL) -> None:
+    new_track_each_time = [(0, picture, picture, 0.9) for picture in range(20_000)]
+    assert scores(library, *new_track_each_time)[1] == 101
+
+
+def test_a_camera_that_starts_again_has_new_tracks(library: ctypes.CDLL) -> None:
+    """Its pictures are counted from the beginning, and so may be its tracks."""
+    assert scores(library, (0, 50, 7, 0.9), (0, 1, 7, TRACKED_ONLY))[0] == [0.9, None]

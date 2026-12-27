@@ -187,6 +187,10 @@ Ids are from 1 to 2,147,483,647. Only cameras of the reported pipeline are updat
   so that a display can clear old boxes. Frames that `infer_interval` skips give no event. `event` is the public event of the spec.
 - `ts` is Unix seconds, taken when inference and tracking are done. `xyxy` is in pixels of the camera's
   own frame. `track_id` is `null` without a tracker, and starts again with every run.
+- `score` always comes from the model. An object that only the tracker found has the last score that the
+  model gave this track. The tracker's own confidence says how well it can follow, and is never used. A
+  track without a score of the model yet is left out, of the events and of the preview, until it has one.
+  The score of a track is forgotten when the track was gone for more than 100 pictures of its camera.
 - Delivery is best effort. A failed request is not repeated, and at most 5000 messages or 32 MiB wait; the oldest go first. Nothing may
   depend on one report arriving: see "Reconciling".
 
