@@ -44,9 +44,10 @@ An extension reads its own settings from environment variables that begin with i
 - Its foreign keys to tables of the base use `ON DELETE CASCADE`. So the base can delete a camera or pipeline
   when the extension is not installed any more. While it is installed, `before_delete` can refuse that first.
 - The base never drops tables of an extension. Without the extension they stay and are not used.
-- An extension whose `start` failed, for example because of a wrong setting, is still asked, and can refuse. Its other
-  errors are then only logged. One that could not be loaded, or whose tables are not up to date, cannot refuse, so its rows
-  for a camera go when that camera is deleted.
+- An extension whose `start` failed, for example because of a wrong setting, is still asked, and can refuse. Only
+  `Conflict` counts then, and a fault of the database stops the deletion as always. Its other errors, also `Unavailable`, are
+  only logged, as they could last for ever. One that could not be loaded, whose routes were refused, or whose tables are not up
+  to date cannot refuse, so its rows for a camera go when that camera is deleted.
 - A migration of the base changes `cameras` and `pipelines` in place. It never drops and rebuilds them, as tables of
   extensions refer to them, also of ones that were removed.
 - While an extension is still starting, a deletion, or a change of a pipeline, answers 503 instead.

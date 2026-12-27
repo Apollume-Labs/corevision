@@ -447,6 +447,17 @@ def test_one_that_could_not_start_still_keeps_its_data() -> None:
         extensions.before_delete(db, "camera", 1, "Gate")
 
 
+def test_a_fault_of_the_database_is_not_taken_for_a_broken_extension() -> None:
+    def deadlock(*_: object) -> None:
+        raise OperationalError("SELECT", {}, Exception("deadlock detected"))
+
+    extensions = Extensions([like(start=broken, before_delete=deadlock)])
+    run(extensions)
+    with Session(memory()) as db, pytest.raises(OperationalError):
+        extensions.before_delete(db, "camera", 1, "Gate")
+    assert not extensions.all[0].errors
+
+
 def test_a_refusal_is_passed_on_and_an_error_too() -> None:
     def refuse(*_: object) -> None:
         raise Conflict("busy", "No")
