@@ -32,7 +32,7 @@ def test_the_page_works_with_a_strict_policy() -> None:
     page = SOURCES[FILES / "index.html"]
     assert not re.search(r"<style|\sstyle=|\son[a-z]+=|javascript:", page)
     assert re.findall(r"<script(.*?)>(.*?)</script>", page) == [
-        (' type="module" src="js/app.js"', "")
+        (' type="module" src="js/start.js"', "")
     ]
 
 
@@ -100,6 +100,6 @@ def test_the_mock_server_answers(mock: str) -> None:
         with urllib.request.urlopen(mock + path) as response:
             return json.load(response)
 
-    for path in ("cameras", "models", "pipelines", "pipelines/6/metrics", "config"):
+    for path in ("cameras", "models", "pipelines", "pipelines/6/metrics", "session", "tokens"):
         assert get(f"/api/v1/{path}")
     assert get("/api/v1/pipelines/6/detections/latest") == []

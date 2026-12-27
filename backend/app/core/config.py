@@ -48,9 +48,9 @@ class Settings(BaseSettings):
 
     # The video runtime's own API. It has no login, so its port is never published.
     runtime_url: HttpUrl = HttpUrl("http://runtime:8080")
-    # Where browsers find the previews (MediaMTX).
-    preview_webrtc_url: HttpUrl = HttpUrl("http://127.0.0.1:8889")
-    preview_hls_url: HttpUrl = HttpUrl("http://127.0.0.1:8888")
+    # Where the backend finds the previews (MediaMTX). No login there either.
+    media_webrtc_url: HttpUrl = HttpUrl("http://media:8889")
+    media_hls_url: HttpUrl = HttpUrl("http://media:8888")
 
     camera_check_timeout_seconds: float = Field(default=5, gt=0, le=8)
     # Private networks only: the backend connects to addresses that API users choose.

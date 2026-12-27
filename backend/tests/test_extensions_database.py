@@ -13,11 +13,10 @@ from sqlalchemy.engine import Engine
 from alembic import command
 from app.core.config import Settings
 from app.extensions.manager import Extensions, State
-from app.main import create_app
 from app.migrate import ALEMBIC_INI, migrate
 from tests.example_extension import Notes
 from tests.fakes import FakeChecker, FakeRuntime, FakeTriton
-from tests.helpers import API, BASE_URL, add_camera, add_pipeline, error_code
+from tests.helpers import API, AUTH, BASE_URL, add_camera, add_pipeline, error_code, make_app
 
 
 @pytest.fixture
@@ -31,7 +30,7 @@ def tables(client: TestClient, engine: Engine) -> Iterator[None]:
 @pytest.fixture
 def notes(tables: None, settings: Settings) -> Iterator[tuple[TestClient, Notes]]:
     extensions = Extensions([Notes])
-    app = create_app(
+    app = make_app(
         settings,
         checker=FakeChecker(),
         triton=FakeTriton(),
@@ -39,7 +38,7 @@ def notes(tables: None, settings: Settings) -> Iterator[tuple[TestClient, Notes]
         installed=extensions,
         poll_seconds=3600,
     )
-    with TestClient(app, base_url=BASE_URL) as with_notes:
+    with TestClient(app, base_url=BASE_URL, headers=AUTH) as with_notes:
         end = time.monotonic() + 10
         while extensions.all[0].state is State.STARTING and time.monotonic() < end:
             time.sleep(0.01)
@@ -148,8 +147,8 @@ def test_nightglass_works_after_the_extension_was_removed(
 
 def test_without_its_tables_it_is_not_used(client: TestClient, settings: Settings) -> None:
     extensions = Extensions([Notes])
-    app = create_app(settings, installed=extensions, poll_seconds=3600)
-    with TestClient(app, base_url=BASE_URL) as other:
+    app = make_app(settings, installed=extensions, poll_seconds=3600)
+    with TestClient(app, base_url=BASE_URL, headers=AUTH) as other:
         end = time.monotonic() + 10
         while extensions.all[0].state is State.STARTING and time.monotonic() < end:
             time.sleep(0.01)

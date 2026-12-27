@@ -26,8 +26,8 @@ paths:
 | Use | Address |
 |---|---|
 | RTSP player | `rtsp://127.0.0.1:<port>/live` |
-| Browser, WebRTC (WHEP) | `http://127.0.0.1:8889/live/<port>/whep` |
-| Browser, HLS as fallback | `http://127.0.0.1:8888/live/<port>/index.m3u8` |
+| Browser, WebRTC (WHEP), changed by [0006](0006-login.md) | `http://127.0.0.1:8889/live/<port>/whep` |
+| Browser, HLS as fallback, changed by [0006](0006-login.md) | `http://127.0.0.1:8888/live/<port>/index.m3u8` |
 
 - The dashboard tries WebRTC first and uses HLS if no picture arrives within 5 s.
 - With several cameras the picture is a grid of `n` x `n` tiles, `n = ceil(sqrt(cameras))`: 1x1 for one
@@ -37,6 +37,7 @@ paths:
   is offline.
 - The picture is 1280x720 unless the pipeline sets another `width` and `height`. The bit rate follows
   the size.
+- Changed by [0006](0006-login.md): only the WebRTC video port is published by default.
 - `runtime` publishes the output port range on 127.0.0.1. MediaMTX publishes 8888, 8889 and the WebRTC
   media port, also on 127.0.0.1. Its own RTSP port and its API are not published.
 

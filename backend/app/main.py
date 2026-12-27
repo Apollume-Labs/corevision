@@ -1,19 +1,23 @@
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
 from fastapi.routing import APIRoute
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import SQLAlchemyError
 
 from app import __version__
-from app.api import dashboard, events, health, internal, metrics
+from app.api import events, health, internal, metrics, preview
 from app.api.dashboard import Dashboard
 from app.api.deps import Services
 from app.api.errors import ErrorResponse, add_error_handlers
+from app.api.login import Checker, LoginMiddleware
 from app.api.middleware import RequestContextMiddleware
 from app.api.origin import OriginMiddleware
-from app.api.v1 import cameras, extensions, models, pipelines
+from app.api.preview import Previews
+from app.api.v1 import cameras, extensions, login, models, pipelines
 from app.core.config import Settings, load_settings
 from app.core.logging import configure_logging
 from app.extensions import Context
@@ -24,18 +28,22 @@ from app.infrastructure.runtime_client import HttpRuntimeClient, RuntimeClient
 from app.infrastructure.triton_client import Triton, TritonClient
 from app.services.class_names import ClassNames
 from app.services.live import Live
+from app.services.login import Login
 from app.services.runtime_sync import POLL_SECONDS, Reconciler
+
+logger = logging.getLogger(__name__)
 
 # They hold their full prefix, so that the log can show it.
 ROUTERS = (
     health.router,
     metrics.router,
-    dashboard.router,
+    login.router,
     cameras.router,
     models.router,
     pipelines.router,
     extensions.router,
     events.router,
+    preview.router,
     internal.router,
 )
 
@@ -47,6 +55,7 @@ def create_app(
     triton: Triton | None = None,
     runtime: RuntimeClient | None = None,
     installed: Extensions | None = None,
+    checks_login: Checker | None = None,
     poll_seconds: float = POLL_SECONDS,
 ) -> FastAPI:
     settings = settings or load_settings()
@@ -56,6 +65,9 @@ def create_app(
     live = Live()
     reconciler = Reconciler(engine, runtime, live)
     installed = installed or Extensions()
+    accounts = Login(engine)
+    checks_login = checks_login or accounts
+    previews = Previews(str(settings.media_webrtc_url), str(settings.media_hls_url), checks_login)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -63,12 +75,15 @@ def create_app(
         tasks = [
             asyncio.create_task(reconciler.run(poll_seconds)),
             asyncio.create_task(installed.run(context)),
+            asyncio.create_task(previews.run()),
+            asyncio.create_task(_show_setup_code(accounts)),
         ]
         yield
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await installed.stop()
+        await previews.close()
         engine.dispose()
 
     app = FastAPI(
@@ -92,29 +107,44 @@ def create_app(
         live=live,
         class_names=ClassNames(runtime, live),
         extensions=installed,
+        login=accounts,
+        previews=previews,
     )
     add_error_handlers(app)
+    app.add_middleware(LoginMiddleware, login=checks_login)
     app.add_middleware(
         OriginMiddleware, hosts=settings.allowed_hosts, origins=settings.allowed_origins
     )
     app.add_middleware(RequestContextMiddleware)  # added last, so it runs first
     for router in ROUTERS:
         app.include_router(router)
-    _add_extensions(app, installed, settings)
-    app.router.routes.append(Dashboard(settings))
+    _add_extensions(app, installed)
+    app.router.routes.append(Dashboard())
     return app
 
 
-def _add_extensions(app: FastAPI, installed: Extensions, settings: Settings) -> None:
+def _add_extensions(app: FastAPI, installed: Extensions) -> None:
     paths = [route.path for each in ROUTERS for route in each.routes if isinstance(route, APIRoute)]
     installed.prepare_routes({p.removeprefix(PREFIX).split("/")[0] for p in paths if PREFIX in p})
     for each in installed.all:
         for router in each.routers:
             app.include_router(router, dependencies=[Depends(each.refuse_unless_active)])
         if each.files:
-            app.router.routes.append(
-                Dashboard(settings, each.files, path=f"/extensions/{each.name}")
-            )
+            app.router.routes.append(Dashboard(each.files, path=f"/extensions/{each.name}"))
+
+
+async def _show_setup_code(accounts: Login) -> None:
+    """Only while there is no account. The database can be later than the backend."""
+    while True:
+        try:
+            code = await asyncio.to_thread(accounts.new_setup_code)
+            break
+        except SQLAlchemyError:
+            await asyncio.sleep(5)
+    if code is not None:
+        logger.warning(
+            "There is no account yet. Open the dashboard and enter this setup code: %s", code
+        )
 
 
 def _own_hosts(settings: Settings) -> tuple[str, ...]:

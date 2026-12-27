@@ -8,6 +8,7 @@ strict content security policy (`backend/app/api/dashboard.py`).
 
 | File in `js/` | What it does |
 |---|---|
+| `start.js`, `login.js` | Who is there: the login page, and the first account. Only then the rest is loaded |
 | `app.js`, `page.js` | Addresses (`#/cameras`), health, the notice when the backend is gone, and what ends with a page |
 | `api.js`, `errors.js` | Requests, and API errors in plain words |
 | `lists.js`, `store.js` | The cameras, pipelines and models that all pages share |
@@ -60,6 +61,8 @@ strict content security policy (`backend/app/api/dashboard.py`).
   once (`camera-now.js`).
 - Only a running pipeline keeps the state of its cameras up to date. For all others the page says that it
   is the state of the last check, and how long ago that was.
+- When the login ends, also from another browser, the page loads itself again and shows the login page. The
+  address stays, so after the login the same page opens.
 - After 30 s in the background, the page closes its video and events. It opens them again when shown.
 - HLS needs a browser that plays it without help. In others, only WebRTC works.
 
@@ -93,8 +96,8 @@ run with Node 24:
 node --test backend/tests/dashboard/*.test.js
 ```
 
-<http://127.0.0.1:8700/_repo/tests/dashboard/run.html> runs them in a browser, and also two files that
-need a real page: `elements.browser.js`, and `app.browser.js`, which runs the whole app with a made-up API,
+<http://127.0.0.1:8700/_repo/tests/dashboard/run.html> runs them in a browser, and also three files that
+need a real page: `elements.browser.js`, `login.browser.js`, and `app.browser.js`, which runs the whole app with a made-up API,
 events and video. Any static file server does too. In `backend`:
 
 ```

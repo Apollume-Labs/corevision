@@ -10,7 +10,7 @@ router = APIRouter(prefix="/health", tags=["health"])
 # These two are async: they answer even when every worker thread is busy.
 @router.get("")
 async def health() -> dict[str, str]:
-    return {"status": "healthy", "service": "nightglass-backend", "version": __version__}
+    return {"status": "healthy", "service": "nightglass-backend"}
 
 
 @router.get("/live")
@@ -26,7 +26,13 @@ def ready(db: DbDep, services: ServicesDep) -> dict[str, str]:
     db.rollback()
     triton = "available" if services.triton.is_live() else "unavailable"
     runtime = "available" if services.live.runtime_answers else "unavailable"
-    return {"status": "ready", "database": "available", "triton": triton, "runtime": runtime}
+    return {
+        "status": "ready",
+        "version": __version__,
+        "database": "available",
+        "triton": triton,
+        "runtime": runtime,
+    }
 
 
 @router.get("/triton")

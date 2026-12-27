@@ -8,11 +8,21 @@ Only the latest version gets fixes.
 
 ## What to know when you run Nightglass
 
-- **There is no login.** Anyone who reaches the API controls it. Compose therefore
-  publishes every port on 127.0.0.1 only. Do not change that without putting a proxy with
-  authentication in front.
-- **Other web pages are kept out.** As there is no login, a page you visit could otherwise use the
-  API through your browser. Requests are refused when their host name is not in `ALLOWED_HOSTS`, or
+- **There is one account, and it can do everything.** The dashboard, the API, the events and the live
+  video need a login or an API token ([ADR 0006](docs/adr/0006-login.md)). Only `/health`, `/health/live`,
+  the login itself and the files of the dashboard, which hold no data, are open.
+- **Every port is published on 127.0.0.1 only.** Keep it so, and use a proxy with HTTPS for other
+  computers: without HTTPS, others in the network could read the password, so the login is refused there.
+- **These have no login, or only a password in `.env`:** Triton on 8001 and 8002, PostgreSQL on 5432, and the
+  RTSP previews when `compose.rtsp.yml` is used. Programs on your computer can reach them.
+- **Whoever controls the computer controls Nightglass**, and can make a new account from there.
+- **Browsers do not keep cookies of `localhost` apart by port.** Another program on this computer that you
+  open in the same browser gets the cookie of Nightglass. Do not open ones there that you do not trust.
+- **Guessing is slowed down, never stopped.** After 5 wrong passwords each further attempt has to wait, up to a
+  minute. Somebody who keeps guessing can make you wait too. Browsers that are logged in are not affected.
+- **An API token is a password.** Give each program its own, with `read` when it only looks.
+- **Other web pages are kept out.** A page you visit could otherwise use your login through your
+  browser. Requests are refused when their host name is not in `ALLOWED_HOSTS`, or
   when they come from a web page on another address than the API's own. `ALLOWED_ORIGINS` is only for
   a proxy that changes the Host header; it does not turn on CORS. This also holds for WebSockets. It does not stop programs on your computer.
 - **The backend and the video runtime trust each other without a password**, over the network inside

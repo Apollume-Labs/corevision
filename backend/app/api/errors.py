@@ -56,7 +56,7 @@ def _field_name(part: str | int) -> str:
 def add_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(NightglassError)
     async def domain_error(_: Request, error: NightglassError) -> JSONResponse:
-        return error_response(error.status, error.code, error.message, error.details)
+        return error_response(error.status, error.code, error.message, error.details, error.headers)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, error: RequestValidationError) -> JSONResponse:

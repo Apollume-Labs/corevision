@@ -12,7 +12,7 @@ from app.core.redact import mask_credentials
 request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
 
 # Attributes passed with `extra=` that belong in the output.
-_EXTRA = ("pipeline_id", "run_id", "method", "path", "status", "duration_ms", "extension")
+_EXTRA = ("pipeline_id", "run_id", "client", "method", "path", "status", "duration_ms", "extension")
 
 
 # PostgreSQL adds the values of the failing row, shortened so that masking cannot recognise them.
@@ -21,8 +21,11 @@ _DATABASE_DETAIL = re.compile(
 )
 
 
+_TOKEN = re.compile(r"ng_[A-Za-z0-9_-]{20,}")  # an API token, see app/services/login.py
+
+
 def _clean(text: str) -> str:
-    return mask_credentials(_DATABASE_DETAIL.sub("", text))
+    return _TOKEN.sub("ng_***", mask_credentials(_DATABASE_DETAIL.sub("", text)))
 
 
 class JsonFormatter(logging.Formatter):

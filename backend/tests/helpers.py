@@ -3,18 +3,28 @@ from contextlib import contextmanager
 from threading import get_ident
 from typing import Any
 
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import event, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from app.api.origin import INTERNAL_PORT
+from app.core.config import Settings
+from app.main import create_app
 from app.models.pipeline import Pipeline, PipelineState
 from app.services.pipeline_state import begin_run, transition
+from tests.fakes import FakeLogin
 
 API = "/api/v1"
 BASE_URL = "http://localhost"
+AUTH = {"Authorization": "Bearer test"}
 REPORTS = f"http://backend:{INTERNAL_PORT}/internal/runtime/reports"
+
+
+def make_app(settings: Settings, **parts: Any) -> FastAPI:
+    """With a login that knows AUTH."""
+    return create_app(settings, **{"checks_login": FakeLogin(), **parts})
 
 
 def add_camera(client: TestClient, name: str = "Gate", **fields: Any) -> dict[str, Any]:

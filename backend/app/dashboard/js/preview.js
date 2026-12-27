@@ -60,10 +60,8 @@ export const lowestPercent = (threshold) => Math.round(threshold * 100);
 export const toScore = (value, threshold) =>
   value <= lowestPercent(threshold) ? threshold : Math.min(value / 100, 1);
 
-export function previewUrls(config, port) {
-  const url = (base, rest) => (base ? `${String(base).replace(/\/+$/, "")}/live/${port}${rest}` : null);
-  return {
-    webrtc: url(config?.webrtc_url, "/whep"),
-    hls: url(config?.hls_url, "/index.m3u8"),
-  };
+// The backend passes the video on (docs/adr/0006), so that it needs the same login as the page.
+export function previewUrls(id, base = location.origin) {
+  const url = (file) => new URL(`/preview/${id}/${file}`, base).href;
+  return { webrtc: url("whep"), hls: url("index.m3u8") };
 }

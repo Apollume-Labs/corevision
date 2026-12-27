@@ -1,11 +1,11 @@
 # 0006. A login for the dashboard and the API
 
-Status: proposed, 2026-12-27. Nothing of this is built yet. It gets a security review by somebody who did not
-write it, before and after it is built.
+Status: proposed, 2026-12-27. It is built. Still open are a security review by somebody who did not write it, and
+the list "To be tried before it is accepted".
 
 ## Context
 
-Today there is no login. Nightglass is safe only because every port is on 127.0.0.1 and requests from foreign web
+Without a login, Nightglass is safe only because every port is on 127.0.0.1 and requests from foreign web
 pages are refused. Whoever wants to look at it from another computer has to put a proxy with a login in front.
 
 The login must protect the dashboard, the API, the events and the live video, for people and for other programs.
@@ -28,14 +28,13 @@ database and the video in any case.
 
 ### Password
 
-- Argon2id with 64 MiB, 3 passes and 1 lane, through `argon2-cffi` (MIT). That is above the least that OWASP
-  recommends (19 MiB, 2 passes). The settings are stored with the hash, and an old hash is
-  replaced at the next login.
+- scrypt with N = 2^17, r = 8, p = 1, which takes 128 MiB for each hash. It is one of the settings that OWASP names, and it
+  is part of Python. The settings are stored with the hash, and an old hash is replaced at the next login.
 - At most two hashes are computed at once, so that many attempts cannot fill the memory. Others wait at most 2 s, then
   get 429.
-- 15 to 128 characters, all of them allowed and none demanded, nothing cut off. Refused are the account name,
-  the product name, one repeated character, and a list of common passwords that is part of the image. Nothing is sent to
-  another service to check it.
+- 15 to 128 characters, all of them allowed and none demanded, nothing cut off. Refused is what is little
+  more than the account name, the product name, a well-known password, a row such as 1234 or qwerty, or a repeated part.
+  Nothing is sent to another service to check it.
 
 ### Session
 
@@ -44,8 +43,8 @@ database and the video in any case.
   all the time and so stays logged in until the 7 days are over.
 - Log out, "log out everywhere" and a changed password remove sessions in the database, and so at once.
 - The cookie is `HttpOnly`, `SameSite=Strict`, `Path=/`, without `Domain`.
-  - With `PUBLIC_URL=https://...` it is `Secure` and its name begins with `__Host-`.
-  - Without it, login works only when the page is opened on a loopback address, over http. From another
+  - When the page was opened over https, which its `Origin` says, it is `Secure` and its name begins with `__Host-`.
+  - Over http, login works only when the page was opened on a loopback address. From another
     address it answers 403 `https_required`, as password and cookie would be readable on the way.
 - Cookies do not know ports. Another program on `localhost` gets the cookie when the browser opens it. The
   documentation says so and recommends a host name of its own.
@@ -101,6 +100,8 @@ Today the browser gets the video from MediaMTX on the ports 8888 and 8889, which
 - The ports 8888 and 8889 are not published any more. Of MediaMTX only the port of the WebRTC video stays (8189).
   It sends video only for a connection whose offer went through the backend.
 - The backend remembers which connection belongs to which session or token, and ends it in MediaMTX when that ends.
+- That list is in memory. So the backend ends all of them when it stops, and the dashboard connects again by itself. After a
+  crash of the backend, who was watching can go on until the page is closed or MediaMTX restarts.
 - The picture itself does not go through the backend with WebRTC, only with HLS.
 - The RTSP addresses `rtsp://127.0.0.1:8601` to `8620` have no login of their own. They are **not published any
   more by default**. Whoever needs them adds `compose.rtsp.yml`, which says what that means.
@@ -108,7 +109,7 @@ Today the browser gets the video from MediaMTX on the ports 8888 and 8889, which
 ### What is written down
 
 Setup, login, failed login, log out, changed password, and each token that is made or removed: with the time and the
-address that the connection comes from, in the log. Never passwords, codes, cookies or tokens. The log hides `ng_...` like
+address that the connection comes from (behind Docker or a proxy that is their address), in the log. Never passwords, codes, cookies or tokens. The log hides `ng_...` like
 camera passwords.
 
 ### Tables
@@ -118,6 +119,7 @@ camera passwords.
 | `accounts` | id, name, password_hash, failures, last_failure_at, created_at, changed_at |
 | `sessions` | id, account_id, token_hash, created_at, last_used_at (written at most once a minute) |
 | `api_tokens` | id, name, scope, token_hash, created_at, expires_at, last_used_at |
+| `setup_code` | id (always 1), code_hash |
 
 ## What changes for those who use it already
 
@@ -145,6 +147,7 @@ development. This is a separate change.
 | Alternative | Why not |
 |---|---|
 | MediaMTX asks the backend for each viewer (`authMethod: http`) | It gets name, password and token, but its documentation names no cookies. A player that plays HLS by itself cannot send a token as header, and one in the address ends up in logs. It also needs two more open ports |
+| Argon2id for passwords | A little stronger, and what OWASP names first. It would need another compiled package. The stored settings leave the way open |
 | Signed tokens without a table (JWT) for sessions | They cannot be ended at once without a table, and then have no advantage |
 | Basic authentication | No log out, and the browser sends the password each time |
 | Locking the account after wrong passwords | Anybody could lock out the administrator |

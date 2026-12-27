@@ -8,13 +8,12 @@ moq: false
 rtspAddress: :8554
 rtspTransports: [tcp]
 
-# Only these web pages may read a preview. Otherwise any page you visit could.
-# To change it, set PREVIEW_ORIGINS in .env.
+# Not published either: only the backend asks here, after it has checked the login (docs/adr/0006).
 hlsAddress: :8888
 hlsVariant: lowLatency
-hlsAllowOrigins: ["http://localhost:8000", "http://127.0.0.1:8000"]
+hlsAllowOrigins: []
 webrtcAddress: :8889
-webrtcAllowOrigins: ["http://localhost:8000", "http://127.0.0.1:8000"]
+webrtcAllowOrigins: []
 
 # The browser is told this port number, so it must be the same outside the container.
 webrtcLocalUDPAddress: ""

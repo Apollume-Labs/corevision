@@ -10,6 +10,7 @@ import * as kit from "./extension-kit.js";
 import { createExtensions } from "./extensions.js";
 import { store, subscribe } from "./store.js";
 import { tell } from "./tell.js";
+import account from "./views/account.js";
 import cameras from "./views/cameras.js";
 import events from "./views/events.js";
 import live from "./views/live.js";
@@ -29,6 +30,7 @@ const ROUTES = [
   ["/cameras", cameras, "Cameras"],
   ["/models", models, "Models"],
   ["/system", system, "System"],
+  ["/account", account, "Account"],
 ];
 
 const extensions = createExtensions({ list: api.extensions, load: (script) => import(new URL(script, document.baseURI)), kit });
@@ -61,6 +63,7 @@ const healthPoll = poll(
   async () => {
     try {
       health.ready = await api.ready();
+      health.version = health.ready.version;
       health.error = null;
     } catch (error) {
       health.ready = null;
@@ -70,15 +73,6 @@ const healthPoll = poll(
   },
   () => (health.reachable === false ? 3000 : 10000),
 );
-
-async function readVersion() {
-  try {
-    health.version = (await api.health()).version;
-    tellHealth();
-  } catch {
-    // Read again when the API is back.
-  }
-}
 
 // What is old on this page, and why. Nothing when all is well, or when a page shows the error itself.
 function oldness() {
@@ -106,7 +100,6 @@ onReach((ok) => {
     extensionPoll.now();
     current?.refresh();
   }
-  if (ok) readVersion();
 });
 
 // Again and again until all have started: normally once.

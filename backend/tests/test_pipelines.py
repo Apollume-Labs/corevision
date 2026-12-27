@@ -10,18 +10,19 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.infrastructure.runtime_client import RuntimeFailed
-from app.main import create_app
 from app.models.pipeline import PipelineState
 from app.services.pipeline_state import ACTIVE_STATES, TRANSITIONS, report_failure, transition
 from tests.fakes import FakeRuntime
 from tests.helpers import (
     API,
+    AUTH,
     BASE_URL,
     add_camera,
     add_model,
     add_pipeline,
     emptied_after_commit,
     error_code,
+    make_app,
     set_state,
 )
 
@@ -170,7 +171,7 @@ def test_full_port_range(client: TestClient, settings: Settings) -> None:
     small = settings.model_copy(update={"output_rtsp_port_max": settings.output_rtsp_port_min})
     first = add_pipeline(client, "a")
     body = {"name": "b", "camera_ids": first["camera_ids"], "model_id": first["model_id"]}
-    with TestClient(create_app(small), base_url=BASE_URL) as limited:
+    with TestClient(make_app(small), base_url=BASE_URL, headers=AUTH) as limited:
         assert error_code(limited.post(URL, json=body), 409) == "no_free_port"
 
 
@@ -224,7 +225,7 @@ def test_restart(client: TestClient, engine: Engine, runtime: FakeRuntime) -> No
 
 def test_without_a_runtime_start_fails_honestly(client: TestClient, settings: Settings) -> None:
     pipeline_id = add_pipeline(client)["id"]
-    with TestClient(create_app(settings), base_url=BASE_URL) as real:
+    with TestClient(make_app(settings), base_url=BASE_URL, headers=AUTH) as real:
         response = real.post(f"{URL}/{pipeline_id}/start")
     assert error_code(response, 503) == "runtime_unavailable"
     after = client.get(f"{URL}/{pipeline_id}").json()

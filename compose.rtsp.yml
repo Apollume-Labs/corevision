@@ -1,0 +1,10 @@
+# Publishes the video of the pipelines over RTSP on this computer, for players such as VLC:
+#   docker compose -f docker-compose.yml -f compose.rtsp.yml --profile gpu up -d
+# The address is rtsp://127.0.0.1:<output port>/live.
+#
+# RTSP has NO LOGIN here: every program on this computer can then watch the cameras. The dashboard does
+# not need it.
+services:
+  runtime:
+    ports:
+      - "127.0.0.1:8601-8620:8601-8620"

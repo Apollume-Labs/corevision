@@ -1,6 +1,6 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Annotated, cast
+from typing import TYPE_CHECKING, Annotated, cast
 
 from fastapi import Depends
 from sqlalchemy.engine import Engine
@@ -15,8 +15,12 @@ from app.infrastructure.triton_client import Triton
 from app.services.camera_service import CameraService
 from app.services.class_names import ClassNames
 from app.services.live import Live
+from app.services.login import Login
 from app.services.model_service import ModelService
 from app.services.pipeline_service import PipelineService
+
+if TYPE_CHECKING:
+    from app.api.preview import Previews
 
 
 @dataclass(frozen=True)
@@ -31,6 +35,8 @@ class Services:
     live: Live
     class_names: ClassNames
     extensions: Extensions
+    login: Login
+    previews: "Previews"
 
 
 async def get_services(connection: HTTPConnection) -> Services:
@@ -38,6 +44,13 @@ async def get_services(connection: HTTPConnection) -> Services:
 
 
 ServicesDep = Annotated[Services, Depends(get_services)]
+
+
+async def get_login(services: ServicesDep) -> Login:
+    return services.login
+
+
+LoginDep = Annotated[Login, Depends(get_login)]
 
 
 def get_db(services: ServicesDep) -> Iterator[Session]:

@@ -4,9 +4,8 @@ from fastapi.testclient import TestClient
 
 from app.core.config import Settings
 from app.infrastructure.runtime_client import RuntimeUnavailable
-from app.main import create_app
 from tests.fakes import FakeRuntime, FakeTriton
-from tests.helpers import BASE_URL, error_code
+from tests.helpers import AUTH, BASE_URL, error_code, make_app
 
 
 def test_health(client: TestClient) -> None:
@@ -18,6 +17,7 @@ def test_health(client: TestClient) -> None:
 def test_triton_down_is_reported_and_does_not_block(client: TestClient, triton: FakeTriton) -> None:
     ready = client.get("/health/ready").json()
     assert ready.pop("runtime") in ("available", "unavailable")
+    assert ready.pop("version")
     assert ready == {
         "status": "ready",
         "database": "available",
@@ -44,8 +44,8 @@ def test_the_runtime_is_reported_and_does_not_block(
             time.sleep(0.02)
         return False
 
-    app = create_app(settings, triton=FakeTriton(), runtime=runtime, poll_seconds=0.02)
-    with TestClient(app, base_url=BASE_URL) as other:
+    app = make_app(settings, triton=FakeTriton(), runtime=runtime, poll_seconds=0.02)
+    with TestClient(app, base_url=BASE_URL, headers=AUTH) as other:
         assert ready_until("available")
         runtime.error = RuntimeUnavailable("gone")
         assert ready_until("unavailable")

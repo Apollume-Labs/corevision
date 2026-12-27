@@ -7,16 +7,17 @@ from sqlalchemy import event, text
 from sqlalchemy.engine import Engine
 
 from app.core.config import load_settings
-from app.main import create_app
 from app.models.pipeline import PipelineState
 from tests.fakes import OFFLINE, FakeChecker
 from tests.helpers import (
     API,
+    AUTH,
     BASE_URL,
     add_camera,
     add_pipeline,
     emptied_after_commit,
     error_code,
+    make_app,
     set_state,
 )
 
@@ -236,7 +237,7 @@ def test_addresses_saved_by_older_versions(client: TestClient, engine: Engine, s
     with engine.begin() as connection:
         connection.execute(text("UPDATE cameras SET rtsp_url = :url"), {"url": stored})
     assert "cret" not in client.get(URL).text
-    with TestClient(create_app(load_settings()), base_url=BASE_URL) as real:
+    with TestClient(make_app(load_settings()), base_url=BASE_URL, headers=AUTH) as real:
         checked = real.post(f"{URL}/{camera_id}/check")
     assert checked.status_code == 200, checked.text
     assert checked.json()["status"] == "offline"

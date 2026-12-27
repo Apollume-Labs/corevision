@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 // ---- What the app talks to
 
-const world = { api: true, database: true, runtime: true, frames: true, hangs: false, quiet: false, events: true, pipelines: [], cameras: [], models: [], extensions: [], score: null, calls: [], sent: [] };
+const world = { api: true, database: true, runtime: true, frames: true, hangs: false, quiet: false, events: true, pipelines: [], cameras: [], models: [], extensions: [], tokens: [], score: null, calls: [], sent: [] };
 const sockets = [];
 const peers = [];
 const timers = new Set();
@@ -14,12 +14,18 @@ const now = () => new Date().toISOString();
 const refuse = (status, code, message) => ({ status, body: { error: { code, message, details: {} } } });
 
 function answer(method, path, body) {
-  if (path === "/health") return { body: { version: "9.8.7" } };
   if (!world.database) return refuse(503, "database_unavailable", "The database is not available.");
-  if (path === "/health/ready") return { body: { database: "available", triton: "available", runtime: world.runtime ? "available" : "unavailable" } };
+  if (path === "/health/ready") return { body: { version: "9.8.7", database: "available", triton: "available", runtime: world.runtime ? "available" : "unavailable" } };
   const [table, id, action] = path.replace("/api/v1/", "").split("/");
-  if (table === "config") return { body: { webrtc_url: "http://media.test", hls_url: null } };
-  if (!id) return { body: world[table] };
+  if (table === "session") return { body: { state: "logged_in", name: "Admin" } };
+  if (table === "account") return body.old_password === "wrong" ? refuse(401, "wrong_login", "The name or the password is not right.") : { body: null };
+  if (table === "tokens" && method === "POST") {
+    const token = { id: (ids += 1), created_at: now(), expires_at: null, last_used_at: null, ...body };
+    world.tokens.push(token);
+    return { body: { ...token, token: "ng_example" } };
+  }
+  if (table === "tokens" && method === "DELETE") world.tokens = world.tokens.filter((t) => t.id !== Number(id));
+  if (!id || table === "tokens") return { body: world[table] };
   const pipeline = world.pipelines.find((p) => p.id === Number(id));
   if (action === "metrics") {
     return { body: { fps_per_camera: { 1: 25 }, avg_inference_latency_ms: 20, frames_dropped: 3, pipeline_uptime_seconds: 60, display_min_score: world.score } };
@@ -38,10 +44,10 @@ function answer(method, path, body) {
 }
 
 window.fetch = async (url, { method = "GET", body } = {}) => {
-  const { origin, pathname } = new URL(url, location.href);
+  const { pathname } = new URL(url, location.href);
   world.calls.push(`${method} ${pathname}`);
-  if (origin === "http://media.test") {
-    return new Response(method === "POST" ? "answer" : null, { status: method === "POST" ? 201 : 200, headers: { Location: `/session/${peers.length}` } });
+  if (pathname.startsWith("/preview/")) {
+    return new Response(method === "POST" ? "answer" : null, { status: method === "POST" ? 201 : 200, headers: { Location: `/preview/1/whep/${peers.length}` } });
   }
   if (world.hangs && pathname.endsWith("/metrics")) return new Promise(() => {});
   if (!world.api) throw new TypeError("Failed to fetch");
@@ -197,7 +203,7 @@ test("one connection plays the picture, and it ends with the pipeline and with t
   assert.equal(peers.length, before + 1);
   await change({ state: "STOPPED" });
   await until(() => peers.at(-1).closed);
-  await until(() => calls(`DELETE /session/${peers.length}`) === 1);
+  await until(() => calls(`DELETE /preview/1/whep/${peers.length}`) === 1);
   assert.equal(playing(), false);
 
   await change({ state: "RUNNING", started_at: "2030-01-01T00:00:00Z" });
@@ -205,7 +211,7 @@ test("one connection plays the picture, and it ends with the pipeline and with t
   assert.equal(peers.length, before + 2);
   await go("#/system");
   await until(() => peers.at(-1).closed);
-  await until(() => calls(`DELETE /session/${peers.length}`) === 1);
+  await until(() => calls(`DELETE /preview/1/whep/${peers.length}`) === 1);
 });
 
 test("an old picture is covered, and focus stays at Full screen", async () => {
@@ -606,4 +612,32 @@ test("an extension adds a link, pages and a part of the live page", async () => 
   world.extensions = [];
   console.error = error;
   assert.equal(written.length, 3, written.join("; ")); // no script, a broken page, and one that leaves badly
+});
+
+test("the account page: tokens and the password", async () => {
+  await go("#/account");
+  await until(shows("You are logged in as Admin."));
+  await until(shows("No tokens"));
+  const dialog = () => document.querySelector("dialog[open]");
+  const fill = async (values) => {
+    for (const [name, value] of Object.entries(values)) dialog().querySelector(`[name="${name}"]`).value = value;
+    dialog().querySelector("[type=submit]").click();
+    await pause(30);
+  };
+  key("add").click();
+  await fill({ name: "Prometheus" });
+  await until(() => dialog()?.querySelector("input[readonly]")?.value === "ng_example");
+  dialog().querySelector("button").click();
+  await until(shows("Can only look"));
+  assert.equal(document.body.innerText.includes("ng_example"), false);
+  key(`t:${world.tokens[0].id}:remove`).click();
+  await fill({});
+  await until(shows("No tokens"));
+
+  key("password").click();
+  await fill({ old_password: "wrong", new_password: "four plain small words", again: "four plain small words" });
+  await until(() => dialog().innerText.includes("not right"));
+  await fill({ old_password: "right" });
+  await until(() => !dialog());
+  await go("#/");
 });

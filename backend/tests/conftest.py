@@ -8,10 +8,9 @@ from sqlalchemy.engine import Engine, make_url
 
 from app.core.config import Settings, load_settings
 from app.infrastructure.database import make_engine
-from app.main import create_app
 from app.migrate import migrate
 from tests.fakes import FakeChecker, FakeRuntime, FakeTriton
-from tests.helpers import BASE_URL
+from tests.helpers import AUTH, BASE_URL, make_app
 
 
 @pytest.fixture(scope="session")
@@ -56,6 +55,6 @@ def client(
         connection.execute(
             text("TRUNCATE cameras, models, pipelines, pipeline_cameras RESTART IDENTITY CASCADE")
         )
-    app = create_app(settings, checker=checker, triton=triton, runtime=runtime, poll_seconds=3600)
-    with TestClient(app, base_url=BASE_URL) as client:
+    app = make_app(settings, checker=checker, triton=triton, runtime=runtime, poll_seconds=3600)
+    with TestClient(app, base_url=BASE_URL, headers=AUTH) as client:
         yield client

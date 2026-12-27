@@ -19,7 +19,7 @@ from app.services.live import Live
 from app.services.pipeline_state import transition
 from app.services.runtime_sync import Reconciler
 from tests.fakes import OFFLINE, FakeChecker, FakeRuntime
-from tests.helpers import API, add_camera, add_pipeline, report, set_state, status_of
+from tests.helpers import API, add_camera, add_pipeline, make_app, report, set_state, status_of
 
 URL = f"{API}/pipelines"
 S = PipelineState
@@ -346,11 +346,9 @@ def test_after_a_backend_restart_reports_count_again(
 def test_the_comparison_runs_by_itself(
     client: TestClient, engine: Engine, runtime: FakeRuntime, settings: Any
 ) -> None:
-    from app.main import create_app
-
     pipeline_id = started(client)
     runtime.listed = [listed(pipeline_id, 1, "RUNNING")]
-    with TestClient(create_app(settings, runtime=runtime, poll_seconds=0.05)):
+    with TestClient(make_app(settings, runtime=runtime, poll_seconds=0.05)):
         deadline = time.monotonic() + 5
         while result(client, pipeline_id)[0] != "RUNNING" and time.monotonic() < deadline:
             time.sleep(0.05)

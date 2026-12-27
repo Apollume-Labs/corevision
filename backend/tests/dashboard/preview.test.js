@@ -79,12 +79,10 @@ test("the slider never asks for less than the threshold of the pipeline", () => 
 });
 
 test("preview addresses", () => {
-  const config = { webrtc_url: "http://h:8889/", hls_url: "http://h:8888" };
-  assert.deepEqual(previewUrls(config, 8601), {
-    webrtc: "http://h:8889/live/8601/whep",
-    hls: "http://h:8888/live/8601/index.m3u8",
+  assert.deepEqual(previewUrls(3, "http://h:8000/"), {
+    webrtc: "http://h:8000/preview/3/whep",
+    hls: "http://h:8000/preview/3/index.m3u8",
   });
-  assert.deepEqual(previewUrls({}, 8601), { webrtc: null, hls: null });
 });
 
 // The player, with short times and a video that only counts frames.

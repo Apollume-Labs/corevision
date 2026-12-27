@@ -1,16 +1,11 @@
-import { api } from "./api.js";
 import { createPlayer, hls, webrtc } from "./player.js";
 import { crop, inside, previewUrls } from "./preview.js";
-
-let config = null; // where previews are, the same for all pipelines
 
 // The picture of one pipeline: one connection and one video element, whatever is shown of it.
 // The large view is that video, cut to one tile. The small views are drawn from the same video.
 export function createPicture(video, onChange) {
-  let askedAt = -Infinity;
   let player = null;
   let playing = null; // the run and port of the open player
-  let current = null;
   const picture = { state: "connecting", via: null };
 
   function report(state, via = null) {
@@ -18,33 +13,19 @@ export function createPicture(video, onChange) {
     onChange();
   }
 
-  async function loadConfig() {
-    if (Date.now() - askedAt < 5000) return;
-    askedAt = Date.now();
-    try {
-      config = await api.config();
-    } catch {
-      report("failed");
-    }
-    if (config && current) follow(current);
-  }
-
   // Play this pipeline while it runs. `null` ends it.
   function follow(pipeline) {
-    current = pipeline;
-    const running = pipeline?.state === "RUNNING";
-    if (running && !config) loadConfig();
-    const wanted = running && config ? `${pipeline.id} ${pipeline.started_at} ${pipeline.output_rtsp_port}` : null;
+    const wanted = pipeline?.state === "RUNNING" ? `${pipeline.id} ${pipeline.started_at} ${pipeline.output_rtsp_port}` : null;
     if (wanted === playing) return;
     playing = wanted;
     player?.close();
     player = null;
     Object.assign(picture, { state: "connecting", via: null });
     if (!wanted) return;
-    const urls = previewUrls(config, pipeline.output_rtsp_port);
+    const urls = previewUrls(pipeline.id);
     const transports = [];
-    if (urls.webrtc && globalThis.RTCPeerConnection) transports.push(webrtc(urls.webrtc));
-    if (urls.hls) transports.push(hls(urls.hls));
+    if (globalThis.RTCPeerConnection) transports.push(webrtc(urls.webrtc));
+    transports.push(hls(urls.hls));
     player = createPlayer(video, transports, ({ state, via }) => report(state, via));
   }
 

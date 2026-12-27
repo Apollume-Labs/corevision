@@ -17,9 +17,8 @@ from starlette.websockets import WebSocketDisconnect
 
 from app.core.config import Settings
 from app.core.logging import JsonFormatter
-from app.main import create_app
 from tests.fakes import FakeChecker
-from tests.helpers import API, BASE_URL, add_camera, error_code
+from tests.helpers import API, AUTH, BASE_URL, add_camera, error_code, make_app
 
 SECRET_URL = "rtsp://user:S3cretX@192.168.1.10/s"
 
@@ -89,7 +88,7 @@ def test_unhandled_error_hides_the_cause_and_logs_it(client: TestClient) -> None
 def test_database_down_is_503_without_sql(settings: Settings) -> None:
     url = SecretStr("postgresql://user:S3cretX@127.0.0.1:1/none")
     client = TestClient(
-        create_app(settings.model_copy(update={"database_url": url})), base_url=BASE_URL
+        make_app(settings.model_copy(update={"database_url": url})), base_url=BASE_URL, headers=AUTH
     )
     response = client.get(f"{API}/cameras")
     assert error_code(response, 503) == "database_unavailable"
@@ -110,9 +109,9 @@ def test_requests_are_logged_as_json(client: TestClient) -> None:
 
 def test_passwords_never_reach_logs_or_responses(client: TestClient, settings: Settings) -> None:
     quick_noisy = {"log_level": "DEBUG", "sql_echo": True, "camera_check_timeout_seconds": 0.5}
-    app = create_app(settings.model_copy(update=quick_noisy))
+    app = make_app(settings.model_copy(update=quick_noisy))
     logs = capture_logs()
-    with TestClient(app, base_url=BASE_URL) as noisy:
+    with TestClient(app, base_url=BASE_URL, headers=AUTH) as noisy:
         body = {"name": "a", "rtsp_url": "rtsp://user:S3cretX@192.0.2.1/s"}
         texts = [noisy.post(f"{API}/cameras", json=body).text]
         body["rtsp_url"] = "rtsp://user:S3cretX@10.255.255.1:1/s"
@@ -180,7 +179,7 @@ def test_foreign_hosts_and_origins_are_refused(client: TestClient) -> None:
 
 def test_configured_origin_is_allowed(settings: Settings) -> None:
     allowed = settings.model_copy(update={"allowed_origins": ("http://localhost:5173",)})
-    client = TestClient(create_app(allowed), base_url=BASE_URL)
+    client = TestClient(make_app(allowed), base_url=BASE_URL, headers=AUTH)
     for origin, status in (("http://localhost:5173", 200), ("http://localhost:5174", 403)):
         assert client.get("/health", headers={"Origin": origin}).status_code == status
 
@@ -208,7 +207,7 @@ def test_websockets_from_foreign_origins_are_refused(client: TestClient) -> None
 
 def test_life_sign_does_not_depend_on_the_allowed_hosts(settings: Settings) -> None:
     custom = settings.model_copy(update={"allowed_hosts": ("nightglass.lan",)})
-    client = TestClient(create_app(custom), base_url="http://nightglass.lan")
+    client = TestClient(make_app(custom), base_url="http://nightglass.lan", headers=AUTH)
     assert client.get("/health").status_code == 200
     for host in ("127.0.0.1:8000", "localhost", "[::1]:8000"):
         assert client.get("/health/live", headers={"Host": host}).status_code == 200

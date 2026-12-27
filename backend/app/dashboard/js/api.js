@@ -18,6 +18,13 @@ export function onReach(listener) {
   return () => reach.listeners.delete(listener);
 }
 
+// A new login is needed: the one before has ended.
+const LOGIN = new Set(["login_required", "setup_required"]);
+let loginNeeded = () => {};
+export const onLoginNeeded = (listener) => {
+  loginNeeded = listener;
+};
+
 export const lastAnswerAt = () => reach.since;
 
 export async function request(method, path, { body, signal, timeout = 40000 } = {}) {
@@ -51,6 +58,7 @@ export async function request(method, path, { body, signal, timeout = 40000 } = 
   setReach(true);
   if (response.ok) return data;
   const error = data?.error;
+  if (response.status === 401 && LOGIN.has(error?.code)) loginNeeded();
   throw new ApiError(
     response.status,
     error?.code ?? "unknown",
@@ -71,9 +79,16 @@ async function all(path, signal, timeout) {
 const call = (method, path, body, options) => request(method, PREFIX + path, { body, ...options });
 
 export const api = {
-  health: (signal) => request("GET", "/health", { signal, timeout: 10000 }),
+  session: (signal) => call("GET", "/session", undefined, { signal, timeout: 10000 }),
+  setUp: (data) => call("POST", "/setup", data),
+  logIn: (data) => call("POST", "/session", data),
+  logOut: (everywhere) => request("DELETE", `${PREFIX}/session?everywhere=${everywhere}`),
+  changePassword: (data) => call("PUT", "/account/password", data),
+  tokens: (signal) => call("GET", "/tokens", undefined, { signal }),
+  addToken: (data) => call("POST", "/tokens", data),
+  removeToken: (id) => call("DELETE", `/tokens/${id}`),
+
   ready: (signal) => request("GET", "/health/ready", { signal, timeout: 15000 }),
-  config: (signal) => call("GET", "/config", undefined, { signal }),
   extensions: (signal) => call("GET", "/extensions", undefined, { signal }),
 
   cameras: (signal) => all("/cameras", signal, 10000),

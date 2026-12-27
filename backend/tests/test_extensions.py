@@ -28,10 +28,9 @@ from app.core.errors import Conflict, Unavailable
 from app.extensions import INTERFACE, Context, Extension, manager
 from app.extensions.manager import Extensions, State
 from app.extensions.migrations import is_current, upgrade, without_extensions
-from app.main import create_app
 from tests.example_extension import Notes
 from tests.fakes import FakeChecker, FakeRuntime, FakeTriton
-from tests.helpers import API, BASE_URL, error_code, report
+from tests.helpers import API, AUTH, BASE_URL, error_code, make_app, report
 
 
 class Plain(Extension):
@@ -86,7 +85,7 @@ def running(*kinds: type[Extension] | EntryPoint) -> Iterator[tuple[TestClient, 
     """The whole backend, with a database that does not answer."""
     settings = Settings(database_url="postgresql://nobody@127.0.0.1:1/nothing")
     extensions = Extensions(kinds)
-    app = create_app(
+    app = make_app(
         settings,
         checker=FakeChecker(),
         triton=FakeTriton(),
@@ -94,7 +93,7 @@ def running(*kinds: type[Extension] | EntryPoint) -> Iterator[tuple[TestClient, 
         installed=extensions,
         poll_seconds=3600,
     )
-    with TestClient(app, base_url=BASE_URL) as client:
+    with TestClient(app, base_url=BASE_URL, headers=AUTH) as client:
         wait_for(lambda: all(each.state is not State.STARTING for each in extensions.all))
         yield client, extensions
 
@@ -292,7 +291,8 @@ def router(path: str) -> Callable[[object], list[APIRouter]]:
     [
         "/api/v1/cameras/mine",
         "/api/v1/extensions",
-        "/api/v1/config",
+        "/api/v1/session",
+        "/api/v1/tokens",
         "/api/v1/{anything}",
         "/api/v2/mine",
         "/health/mine",

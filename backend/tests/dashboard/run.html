@@ -10,6 +10,7 @@ import { report } from "./browser.js";
 for (const name of ["status", "camera-now", "errors", "sightings", "runs", "silence", "stream", "lists", "measures", "page", "preview", "poll", "first-steps", "extensions"]) await import(`./${name}.test.js`);
 // These need a real page, so Node does not run them.
 await import("./elements.browser.js");
+await import("./login.browser.js");
 await import("./app.browser.js");
 await report();
 </script>

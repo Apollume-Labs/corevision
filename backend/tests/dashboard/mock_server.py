@@ -7,6 +7,7 @@ detected: the objects are made up. Change what it does while it runs with POST /
     {"api": false, "database": false, "triton": false, "runtime": false}   parts that are down
     {"camera": 2, "online": false, "reason": "no video received"}   ("reason" can be left out)
     {"drop_events": true}   {"frozen": true}
+    {"login": "logged_in"}   or login_required, setup_required. Any password but "wrong" is right
 For a moving preview, keep /publisher.html of the second port open in another tab. It plays
 one.mp4 or four.mp4 from the clips folder. /_repo/tests/dashboard/run.html runs the unit tests.
 """
@@ -24,7 +25,7 @@ import struct
 import threading
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -32,10 +33,26 @@ from urllib.parse import parse_qs, urlsplit
 
 from pydantic import BaseModel, ValidationError
 
-from app.api.dashboard import FILES, DashboardConfig, _policy
+from app.api.dashboard import _POLICY, FILES
+from app.api.v1.login import (
+    LogIn,
+    NewToken,
+    PasswordChange,
+    SessionResponse,
+    Setup,
+    TokenCreate,
+    TokenResponse,
+)
 from app.core.camera_url import keep_stored_password, mask_url
-from app.core.config import Settings
-from app.core.errors import Conflict, Invalid, NightglassError, NotFound, Unavailable
+from app.core.errors import (
+    Conflict,
+    Forbidden,
+    Invalid,
+    NightglassError,
+    NotFound,
+    Unauthorized,
+    Unavailable,
+)
 from app.schemas.camera import CameraCreate, CameraResponse, CameraUpdate
 from app.schemas.model import ModelCreate, ModelResponse
 from app.schemas.pipeline import (
@@ -65,6 +82,8 @@ class World:
         self.lock = threading.RLock()
         self.up = {"api": True, "database": True, "triton": True, "runtime": True}
         self.frozen = False
+        self.login = "logged_in"
+        self.tokens: dict[int, Row] = {}
         self.sockets_since = 0.0  # older event connections are cut
         self.cameras: dict[int, Row] = {}
         self.models: dict[int, Row] = {}
@@ -89,6 +108,46 @@ class World:
         self.add_model(ModelCreate(name="YOLOX-S", triton_model_name="yolox_s"))
         for name, cameras in (("All cameras", [1, 2, 3, 4]), ("Entrance only", [1])):
             self.add_pipeline(PipelineCreate(name=name, camera_ids=cameras, model_id=5))
+        self.add_token(TokenCreate(name="Prometheus", scope="read"))
+
+    # The login
+
+    def account(self, method: str, path: str, body: bytes) -> tuple[int, Any]:
+        if (method, path) == ("GET", "session"):
+            name = "Admin" if self.login == "logged_in" else None
+            return 200, SessionResponse(state=self.login, name=name).model_dump()  # type: ignore[arg-type]
+        if (method, path) == ("POST", "setup"):
+            if Setup.model_validate_json(body).code == "wrong":
+                raise Forbidden("wrong_setup_code", "This is not the setup code from the log.")
+            self.login = "logged_in"
+        elif (method, path) == ("POST", "session"):
+            self.check_password(LogIn.model_validate_json(body).password.get_secret_value())
+            self.login = "logged_in"
+        elif self.login != "logged_in":
+            raise Unauthorized(self.login, "Log in first.")
+        elif (method, path) == ("DELETE", "session"):
+            self.login = "login_required"
+        elif path == "account/password":
+            data = PasswordChange.model_validate_json(body)
+            self.check_password(data.old_password.get_secret_value())
+        elif (method, path) == ("GET", "tokens"):
+            return 200, [out(TokenResponse, token) for token in self.tokens.values()]
+        elif (method, path) == ("POST", "tokens"):
+            return 201, out(NewToken, self.add_token(TokenCreate.model_validate_json(body)))
+        else:
+            del self.tokens[int(path.split("/")[1])]
+        return 204, None
+
+    def check_password(self, password: str) -> None:
+        if password == "wrong":
+            raise Unauthorized("wrong_login", "The name or the password is not right.")
+
+    def add_token(self, data: TokenCreate) -> Row:
+        ends = now() + timedelta(days=data.days) if data.days else None
+        token = {"id": self.next_id(), "created_at": now(), "expires_at": ends}
+        token |= {"last_used_at": None, "token": "ng_example", **data.model_dump()}
+        self.tokens[token["id"]] = token
+        return token
 
     # Cameras
 
@@ -395,7 +454,6 @@ def wrong_state(pipeline: Row, verb: str) -> Conflict:
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     world: World
-    settings: Settings
     clips: Path | None
 
     def log_message(self, format: str, *args: Any) -> None:
@@ -454,21 +512,46 @@ class Api(Handler):
             self.send(502, b"Bad gateway", "text/plain")
         elif path.startswith("/ws/"):
             self.serve_events(path)
+        elif path.startswith("/preview/"):
+            self.preview(path, body)
         elif path.startswith(("/api/", "/health")):
             self.call(path, body)
         else:
             file = (FILES / (path.lstrip("/") or "index.html")).resolve()
-            policy = {
-                "Content_Security_Policy": _policy(self.settings),
-                "Cache_Control": "no-cache",
-            }
+            policy = {"Content_Security_Policy": _POLICY, "Cache_Control": "no-cache"}
             self.send_file(file, **policy) if file.is_relative_to(FILES) else self.send(404)
+
+    def preview(self, path: str, body: bytes) -> None:
+        """WHEP as the backend does it. The publisher page plays the part of the pipeline."""
+        world = self.world
+        found = re.fullmatch(r"/preview/(\d+)/whep(/\d+)?", path)
+        if found and self.command == "DELETE":
+            self.send(204)
+            return
+        pipeline = world.pipelines.get(int(found[1])) if found else None
+        if self.command != "POST" or pipeline is None or not live(pipeline):
+            self.send(404)
+            return
+        with world.lock:
+            offer_id = world.next_id()
+            clip = "one.mp4" if len(pipeline["camera_ids"]) == 1 else "four.mp4"
+            offer = {"port": pipeline["output_rtsp_port"], "sdp": body.decode(), "clip": clip}
+            world.offers[offer_id] = offer
+        for _ in range(80):
+            if "answer" in offer:
+                place = f"{path}/{offer_id}"
+                self.send(201, offer["answer"].encode(), "application/sdp", Location=place)
+                return
+            time.sleep(0.05)
+        del world.offers[offer_id]
+        self.send(404)
 
     def control(self, wanted: Row) -> None:
         world = self.world
         with world.lock:
             world.up.update({k: v for k, v in wanted.items() if k in world.up})
             world.frozen = wanted.get("frozen", world.frozen)
+            world.login = wanted.get("login", world.login)
             if wanted.get("drop_events"):
                 world.sockets_since = time.time()
             if "camera" in wanted:
@@ -510,13 +593,12 @@ class Api(Handler):
     def route(self, path: str, body: bytes) -> tuple[int, Any]:
         world, method = self.world, self.command
         if path == "/health":
-            return 200, {"status": "healthy", "service": "mock", "version": "0.1.0"}
-        if path == "/api/v1/config":
-            config = DashboardConfig(
-                webrtc_url=str(self.settings.preview_webrtc_url).rstrip("/"),
-                hls_url=str(self.settings.preview_hls_url).rstrip("/"),
-            )
-            return 200, config.model_dump()
+            return 200, {"status": "healthy", "service": "mock"}
+        account = path.removeprefix("/api/v1/")
+        if world.login != "logged_in" or account.startswith(
+            ("session", "setup", "account", "tokens")
+        ):
+            return world.account(method, account, body)
         if path == "/api/v1/extensions":
             return 200, []
         if not world.up["database"]:
@@ -527,7 +609,11 @@ class Api(Handler):
             if not world.up["triton"]:
                 time.sleep(3)
             states = {k: "available" if v else "unavailable" for k, v in world.up.items()}
-            return 200, {"status": "ready", **{k: v for k, v in states.items() if k != "api"}}
+            return 200, {
+                "status": "ready",
+                "version": "0.1.0",
+                **{k: v for k, v in states.items() if k != "api"},
+            }
 
         parts = path.removeprefix("/api/v1/").split("/")
         if path == "/api/v1/models/triton":
@@ -624,13 +710,7 @@ class Api(Handler):
 
 
 class Media(Handler):
-    """WHEP as MediaMTX does it. The publisher page plays the part of the pipeline."""
-
-    def do_OPTIONS(self) -> None:
-        self.send(204, **CORS)
-
-    def do_DELETE(self) -> None:
-        self.send(200, **CORS)
+    """For the publisher page, which sends the video of the pipelines."""
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
@@ -653,7 +733,7 @@ class Media(Handler):
         elif self.clips and path in ("/one.mp4", "/four.mp4"):
             self.send_file(self.clips / path[1:])
         else:
-            self.send(404, **CORS)
+            self.send(404)
 
     def do_POST(self) -> None:
         body, world = self.body().decode(), self.world
@@ -662,34 +742,7 @@ class Media(Handler):
             world.offers[int(path.split("/")[2])]["answer"] = body
             self.send(204)
             return
-        found = re.fullmatch(r"/live/(\d+)/whep", path)
-        port = int(found[1]) if found else 0
-        pipeline = next(
-            (p for p in world.pipelines.values() if p["output_rtsp_port"] == port and live(p)), None
-        )
-        if pipeline is None:
-            self.send(404, **CORS)
-            return
-        with world.lock:
-            offer_id = world.next_id()
-            clip = "one.mp4" if len(pipeline["camera_ids"]) == 1 else "four.mp4"
-            offer = world.offers[offer_id] = {"port": port, "sdp": body, "clip": clip}
-        for _ in range(80):
-            if "answer" in offer:
-                headers = {**CORS, "Location": f"/live/{port}/whep/{offer_id}"}
-                self.send(201, offer["answer"].encode(), "application/sdp", **headers)
-                return
-            time.sleep(0.05)
-        del world.offers[offer_id]
-        self.send(404, **CORS)
-
-
-CORS = {
-    "Access_Control_Allow_Origin": "*",
-    "Access_Control_Allow_Methods": "OPTIONS, GET, POST, PATCH, DELETE",
-    "Access_Control_Allow_Headers": "Authorization, Content-Type, If-Match",
-    "Access_Control_Expose_Headers": "Link, Location",
-}
+        self.send(404)
 
 
 def live(pipeline: Row) -> bool:
@@ -722,14 +775,8 @@ def serve(
     if not empty:
         world.fill()
     media = ThreadingHTTPServer(("127.0.0.1", port and port + 1), Media)
-    media_url = f"http://127.0.0.1:{media.server_address[1]}"
     api = ThreadingHTTPServer(("127.0.0.1", port), Api)
     Handler.world, Handler.clips = world, clips
-    Handler.settings = Settings(
-        database_url="postgresql://mock@mock/mock",
-        preview_webrtc_url=media_url,
-        preview_hls_url=media_url,
-    )
     return [api, media]
 
 

@@ -14,6 +14,8 @@ from websockets.exceptions import InvalidStatus
 from websockets.sync.client import connect
 
 from app.core.config import Settings
+from app.infrastructure.database import make_engine
+from app.services.login import Login
 
 # `python -m app`, on this computer only and on ports that are free.
 START = """
@@ -48,6 +50,10 @@ def entries(output: str) -> list[dict[str, Any]]:
 def test_everything_is_logged_as_json_without_websocket_addresses(
     settings: Settings, level: str
 ) -> None:
+    engine = make_engine(settings)
+    token = Login(engine).add_token("test", "read", None)[1]
+    engine.dispose()
+    login = {"Authorization": f"Bearer {token}"}
     ports = free_ports()
     process = start(ports, LOG_LEVEL=level)
     try:
@@ -55,7 +61,10 @@ def test_everything_is_logged_as_json_without_websocket_addresses(
         deadline = time.monotonic() + 30
         while True:
             try:
-                with connect(address) as client, pytest.raises(Exception, match="does not exist"):
+                with (
+                    connect(address, additional_headers=login) as client,
+                    pytest.raises(Exception, match="does not exist"),
+                ):
                     client.recv()
                 break
             except ConnectionRefusedError:
@@ -67,6 +76,7 @@ def test_everything_is_logged_as_json_without_websocket_addresses(
         process.terminate()
         output, _ = process.communicate(timeout=20)
     assert "S3cretX" not in output
+    assert token not in output
     messages = [entry["message"] for entry in entries(output)]
     assert "Listening on port 8000" in messages
 

@@ -60,6 +60,7 @@ class RequestContextMiddleware:
                 level,
                 "Request",
                 extra={
+                    "client": (scope.get("client") or (None,))[0],
                     "method": scope["method"],
                     "path": path,
                     "status": status,

@@ -1,6 +1,7 @@
 """Stand-ins for the three things outside the API: cameras, Triton and the video runtime."""
 
 from collections.abc import Callable
+from typing import Literal
 
 from app.core.errors import Unavailable
 from app.infrastructure.camera_checker import CheckResult
@@ -8,9 +9,17 @@ from app.infrastructure.runtime_client import PipelineSpec, RuntimeFailed
 from app.models.camera import CameraStatus
 from app.models.model import ModelStatus
 from app.schemas.runtime import RunStatus
+from app.services.login import Credential, Identity
 
 ONLINE = CheckResult(CameraStatus.ONLINE)
 OFFLINE = CheckResult(CameraStatus.OFFLINE, "The connection was refused.")
+
+
+SCOPES: dict[str, Literal["all", "read", "control"]] = {
+    "test": "all",
+    "read": "read",
+    "control": "control",
+}
 
 
 class FakeChecker:
@@ -88,3 +97,26 @@ class FakeRuntime:
         self.stopped_runs.append(run_id)
         if self.error:
             raise self.error
+
+
+class FakeLogin:
+    """Lets the secrets "test", "read" and "control" in, as a token and as a session."""
+
+    def __init__(self) -> None:
+        self.has_account = True
+        self.ended: set[Credential] = set()
+
+    def known(self, credential: Credential) -> Identity | None:
+        return None
+
+    def check(self, credential: Credential) -> Identity | None:
+        for secret, scope in SCOPES.items():
+            if (
+                credential == Credential.of(credential.kind, secret)
+                and credential not in self.ended
+            ):
+                return Identity(credential, 1, scope)
+        return None
+
+    def is_set_up(self) -> bool:
+        return self.has_account

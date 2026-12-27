@@ -49,8 +49,14 @@ Then start the API and its database:
 docker compose up --build -d
 ```
 
-The database tables are created by themselves. The API documentation is then at
-<http://localhost:8000/docs>, and the dashboard at <http://localhost:8000/>.
+The database tables are created by themselves. Open the dashboard at <http://localhost:8000/>. The first
+page asks for a setup code, to make your account. It is in the log:
+
+```
+docker compose logs backend
+```
+
+After the login, the API documentation is at <http://localhost:8000/docs>.
 To run detection on video, follow [Deployment](docs/DEPLOYMENT.md) and
 [Use a model](docs/MODEL_ONBOARDING.md).
 
@@ -67,8 +73,8 @@ Put models in `infra/triton/model_repo`, in the
 and restart Triton to load them. Use `--profile gpu` with `docker compose down`
 too, or set `COMPOSE_PROFILES=gpu` in `.env` and leave it out everywhere.
 
-All ports are published on this computer only. The API has no login: read
-[SECURITY.md](SECURITY.md) before you change that. `.env.example` lists all
+All ports are published on this computer only. Read [SECURITY.md](SECURITY.md) before you change that.
+If you forget the password, see [Deployment](docs/DEPLOYMENT.md#the-login). `.env.example` lists all
 settings.
 
 ## Documentation

@@ -1,5 +1,43 @@
 # Deployment
 
+## The login
+
+At the first start there is no account. The backend writes a setup code into its log, and the first page of
+the dashboard asks for it:
+
+```
+docker compose logs backend
+```
+
+The code changes at each start until there is an account.
+
+**Password forgotten?** On the computer that runs Nightglass, in its folder:
+
+```
+docker compose exec backend python -m app.reset_login
+```
+
+This removes the account, logs everybody out and shows a new setup code. Cameras, models, pipelines and API
+tokens stay. Add `--tokens` to remove the tokens too, for example when somebody else knew the password.
+
+**Other programs** need an API token: open Account in the dashboard, and send it as
+`Authorization: Bearer <token>`. For Prometheus, a token that can only look is enough:
+
+```
+scrape_configs:
+  - job_name: nightglass
+    authorization:
+      credentials_file: /etc/prometheus/nightglass-token
+    static_configs:
+      - targets: ["127.0.0.1:8000"]
+```
+
+**From another computer** the login needs HTTPS. Put a proxy that has a certificate in front of port 8000,
+and add its host name to `ALLOWED_HOSTS`. When the proxy changes the Host header, add the address of the page to
+`ALLOWED_ORIGINS`. The live picture then comes over HLS, in browsers that play it by themselves. For
+WebRTC, port 8189 must be reachable too, and `webrtcAdditionalHosts` in `infra/media/mediamtx.yml` must name the
+address of this computer. This has not been tried yet.
+
 ## The video runtime
 
 > All services have run together on a real GPU with recorded video, once for one hour, and with
@@ -29,18 +67,22 @@ were tested with the TensorRT version of the same model.
 
 | Service | Profile | Published on 127.0.0.1 |
 |---|---|---|
-| `runtime` | `gpu` | 8601-8620, `rtsp://127.0.0.1:<port>/live`, one port per pipeline |
-| `media` | `gpu` | 8889 WebRTC, 8189 its video, 8888 HLS |
+| `runtime` | `gpu` | nothing |
+| `media` | `gpu` | 8189, the video of WebRTC |
 | `triton` | `gpu` | 8001 gRPC, 8002 HTTP |
 | `demo-camera` | `demo` | nothing |
 
-Open `http://127.0.0.1:8889/live/8601/` in a browser to watch the pipeline with output port 8601.
+To watch a pipeline in another player, publish its RTSP address, `rtsp://127.0.0.1:<port>/live`, one port per
+pipeline. **It has no login**, so every program on this computer can then watch:
+
+```
+docker compose -f docker-compose.yml -f compose.rtsp.yml --profile gpu up -d
+```
 
 - The runtime's own API on port 8080 has no login. **Do not publish it.** The backend reaches it inside
   the Compose network.
-- Previews have no login either. Everyone who reaches the ports sees the cameras.
-- Web pages other than `http://localhost:8000` and `http://127.0.0.1:8000` cannot read previews. Set
-  `PREVIEW_ORIGINS` in `.env` to a comma-separated list to change that.
+- Ports 8888 and 8889 of `media` have no login either. **Do not publish them.** The backend passes the
+  previews on after it has checked the login.
 - Port 8189 must have the same number inside and outside the container, because the browser is told
   the inside one.
 - Logs are JSON, one object per line: `docker compose logs runtime`. What a video process prints is in

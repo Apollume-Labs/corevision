@@ -33,11 +33,19 @@ const LABELS = {
   labels_file: "Labels file",
   input_shape: "Input size",
   parser_type: "Output format",
+  code: "Setup code",
+  password: "Password",
+  old_password: "Password of now",
+  new_password: "New password",
+  scope: "What it can do",
+  days: "Days until it ends",
 };
 
 const FIELD_OF_CODE = {
   name_taken: "name",
   masked_password: "rtsp_url",
+  wrong_setup_code: "code",
+  weak_password: "password",
   port_taken: "output_rtsp_port",
   no_free_port: "output_rtsp_port",
   camera_not_found: "camera_ids",

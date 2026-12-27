@@ -1,7 +1,7 @@
 """Refuse requests that a foreign web page makes through the user's browser.
 
-There is no login, so a page on the internet could otherwise use the API of anyone who visits it:
-by sending requests to localhost, or by pointing its own name at 127.0.0.1 (DNS rebinding).
+A page on the internet could otherwise use the login of anyone who visits it: by sending requests to
+localhost, or by pointing its own name at 127.0.0.1 (DNS rebinding).
 """
 
 from urllib.parse import urlsplit
