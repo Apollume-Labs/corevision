@@ -2,7 +2,7 @@
 
 ## The video runtime
 
-> All services have run together on a real GPU with recorded video, for one hour at a time and with
+> All services have run together on a real GPU with recorded video, once for one hour, and with
 > failures caused on purpose. They have not been run for days.
 
 It needs a 64-bit x86 computer with an NVIDIA GPU, a current driver, and Docker with access to the GPU:
@@ -24,7 +24,8 @@ docker compose --profile gpu --profile demo up --build -d
 
 and use `rtsp://demo-camera:8554/cam-1`, up to `cam-8`, as camera addresses. Then open
 <http://localhost:8000/>, register the model `yolox_s` with parser type `yolox`, add the camera, create
-a pipeline and start it.
+a pipeline and start it. These exact steps with `yolox_s` have not been run as a whole; the pipelines
+were tested with the TensorRT version of the same model.
 
 | Service | Profile | Published on 127.0.0.1 |
 |---|---|---|

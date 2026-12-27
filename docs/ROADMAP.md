@@ -98,7 +98,7 @@ API paths are relative to `/api/v1` unless noted. "Active" means a pipeline in
   - `GET /pipelines/{id}/detections/latest` returns the latest event per camera, or an empty list before the first.
   - A slow or disconnected client does not delay other clients or the pipeline.
   - An unknown pipeline returns 404 over REST and closes the WebSocket with a reason.
-- **B4. Annotated preview** (works; open: Firefox; §6.1, D10, D11). Users see that detection is right.
+- **B4. Annotated preview** (works; open: Firefox, Chrome itself, and HLS in a browser; §6.1, D10, D11). Users see that detection is right.
   - `rtsp://127.0.0.1:<port>/live` plays with boxes, class names and scores.
   - The browser preview plays in current Chrome and Firefox without a plugin.
   - With 1 to 4 cameras on one GPU, every camera is visible.
@@ -150,7 +150,7 @@ API paths are relative to `/api/v1` unless noted. "Active" means a pipeline in
   - The preview of a running pipeline shows a picture with boxes within 5 s of opening.
   - An offline camera is labelled offline, not shown as a frozen live picture.
   - FPS, latency, dropped frames and uptime match the API.
-- **C5. Events** (works; open: 30 minutes with the page open; §6.2). Users see what was detected, where and when.
+- **C5. Events** (works; open: 30 minutes with the page open, and going on by itself after the backend was away; §6.2). Users see what was detected, where and when.
   - New events appear live with time, camera, class and score, and can be filtered by camera and class.
   - After a lost connection, the list says so and reconnects by itself.
   - After 30 minutes of events the page still responds, and the list length is capped.

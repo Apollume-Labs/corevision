@@ -18,11 +18,11 @@ This one is made for cameras.
 
 - Detection on live video: pick a model, start, and see boxes with names and
   scores in the browser, for one camera or several at once
-- Dashboard for computer and phone: live picture, events, cameras, models,
+- Dashboard that fits wide and narrow screens: live picture, events, cameras, models,
   pipelines and the health of every part
 - Events for other software, over a WebSocket or as the latest answer over
   REST, and metrics for Prometheus
-- Failures: a lost camera comes back by itself, and a pipeline that fails says
+- Failures: a lost camera normally comes back by itself, and a pipeline that fails says
   why and can be started again
 - Cameras: create, list, search, update and delete RTSP sources, with a real
   connection check that tells why a camera is offline
