@@ -37,6 +37,11 @@ class ClassNames:
         known = self._known
         return {f: known[f][1] if f in known and known[f][0] > now else None for f in wanted}
 
+    def known(self, file: str | None) -> Classes:
+        """Without asking."""
+        until, classes = self._known.get(file, (0, None))
+        return classes if until > time.monotonic() else None
+
     def _missing(self, files: set[str | None]) -> list[str | None]:
         now = time.monotonic()
         return [f for f in files if f not in self._known or self._known[f][0] <= now]

@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.infrastructure.runtime_client import RuntimeUnavailable
+from app.services.class_names import ClassNames
 from app.services.live import Live
 from tests.fakes import FakeRuntime
 from tests.helpers import API, own_connections
@@ -98,3 +99,17 @@ def test_a_slow_runtime_holds_up_neither_the_database_nor_others(
         first.join()
     assert classes(client) == [["person", "bicycle"]]
     assert held == [0]
+
+
+def test_what_is_known_without_asking(monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime, live = FakeRuntime(), Live()
+    live.runtime_answers = True
+    names = ClassNames(runtime, live)
+    assert names.known(None) is None
+    assert runtime.labels_asked == []
+    names.of([None])
+    assert names.known(None) == ["person", "bicycle"]
+    now = time.monotonic
+    monkeypatch.setattr("app.services.class_names.time.monotonic", lambda: now() + 40)
+    assert names.known(None) is None
+    assert runtime.labels_asked == [None]
