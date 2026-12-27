@@ -55,7 +55,7 @@ const FAILURES = [
   [/^Triton could not run/, "The detection does not work. Open System and look at Detection. Then press Try again."],
   [/^Triton stopped answering/, "The detection does not answer any more. Open System and look at Detection. Then press Try again."],
   [/^The video runtime cannot be reached/, "The video part of Nightglass does not answer. Open System. When Video says Working, press Try again."],
-  [/^The video runtime was stopped/, "The video part of Nightglass was stopped or restarted. Press Try again."],
+  [/^The video runtime was (stopped|restarted)/, "The video part of Nightglass was stopped or restarted. Press Try again."],
   [/^No video within/, "No camera sent video. Open Cameras and press Check again."],
 ];
 

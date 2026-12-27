@@ -50,10 +50,12 @@ test("a failed pipeline says what to do, and keeps the original for a report", (
     // It is also said when the detection stopped while the pipeline was running.
     assert.equal(/did not start/.test(message), false);
   }
-  assert.deepEqual(explain("The video runtime was stopped."), {
-    message: "The video part of Nightglass was stopped or restarted. Press Try again.",
-    details: "The video runtime was stopped.",
-  });
+  for (const original of ["The video runtime was stopped.", "The video runtime was restarted."]) {
+    assert.deepEqual(explain(original), {
+      message: "The video part of Nightglass was stopped or restarted. Press Try again.",
+      details: original,
+    });
+  }
   assert.deepEqual(explain("The video stream ended."), { message: "The video stream ended.", details: null });
 });
 
