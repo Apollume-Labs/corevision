@@ -13,6 +13,14 @@ export function tiles(n) {
   }));
 }
 
+// The same tile, a little smaller: its edge has a trace of the next camera or of an unused tile.
+const EDGE = 0.4; // percent of the whole picture
+export function inside(tile) {
+  if (tile.width === 100) return tile;
+  const { left, top, width, height } = tile;
+  return { left: left + EDGE, top: top + EDGE, width: width - 2 * EDGE, height: height - 2 * EDGE };
+}
+
 // CSS for a video in a box, so that one tile of the picture fills the box.
 export const crop = ({ left, top, width, height }) => ({
   width: `${10000 / width}%`,

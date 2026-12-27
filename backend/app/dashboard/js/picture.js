@@ -1,6 +1,6 @@
 import { api } from "./api.js";
 import { createPlayer, hls, webrtc } from "./player.js";
-import { crop, previewUrls } from "./preview.js";
+import { crop, inside, previewUrls } from "./preview.js";
 
 let config = null; // where previews are, the same for all pipelines
 
@@ -49,10 +49,11 @@ export function createPicture(video, onChange) {
   }
 
   function select(tile) {
-    for (const [side, value] of Object.entries(crop(tile))) video.style.setProperty(side, value);
+    for (const [side, value] of Object.entries(crop(inside(tile)))) video.style.setProperty(side, value);
   }
 
-  function draw(canvas, tile) {
+  function draw(canvas, whole) {
+    const tile = inside(whole);
     const { videoWidth, videoHeight } = video;
     if (!videoWidth || !canvas.clientWidth) return;
     const width = Math.round((tile.width / 100) * videoWidth);

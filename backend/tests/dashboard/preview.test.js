@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { createPlayer } from "../../app/dashboard/js/player.js";
-import { crop, previewUrls, previewView, tiles, toScore } from "../../app/dashboard/js/preview.js";
+import { crop, inside, previewUrls, previewView, tiles, toScore } from "../../app/dashboard/js/preview.js";
 
 test("tiles are placed as the runtime places them", () => {
   assert.deepEqual(tiles(1), [{ left: 0, top: 0, width: 100, height: 100 }]);
@@ -48,6 +48,22 @@ test("one tile of the video fills the box", () => {
   assert.deepEqual(crop(tiles(1)[0]), { width: "100%", height: "100%", left: "0%", top: "0%" });
   assert.deepEqual(second, { width: "200%", height: "200%", left: "-100%", top: "0%" });
   assert.deepEqual(third, { width: "200%", height: "200%", left: "0%", top: "-100%" });
+});
+
+test("nothing of the next camera is seen at the edge", () => {
+  assert.deepEqual(inside(tiles(1)[0]), tiles(1)[0], "one camera has no neighbour");
+  // The runtime makes tiles of whole pixels, and compression mixes the pixels next to an edge.
+  for (const [width, height] of [[1280, 720], [480, 272]]) {
+    for (const n of [2, 3, 5, 10]) {
+      for (const tile of tiles(n)) {
+        const cut = inside(tile);
+        assert.ok(((cut.left - tile.left) * width) / 100 >= 1.5 && ((cut.top - tile.top) * height) / 100 >= 1, `${n} at ${width}`);
+        assert.ok(Math.abs(cut.left + cut.width / 2 - tile.left - tile.width / 2) < 1e-9, "the middle stays");
+        assert.equal(cut.width, cut.height, "the shape stays");
+        assert.ok(cut.width > tile.width * 0.95, "hardly anything is lost");
+      }
+    }
+  }
 });
 
 test("the slider never asks for less than the threshold of the pipeline", () => {
