@@ -45,8 +45,18 @@ class Server:
         self.server = GstRtspServer.RTSPServer.new()
         self.server.set_address("127.0.0.1")
         self.server.set_service(str(self.port))
-        self.server.attach(self.context)
-        threading.Thread(target=self.loop.run, daemon=True).start()
+        self.source = self.server.attach(self.context)
+        self.thread = threading.Thread(target=self.loop.run, daemon=True)
+        self.thread.start()
+
+    def close(self) -> None:
+        """Ends its threads too: GStreamer crashes when Python shuts down while they still work."""
+        assert until(lambda: not self.server.client_filter(None)), "a camera reader still runs"
+        self.context.find_source_by_id(self.source).destroy()
+        self.loop.quit()
+        self.thread.join(5)
+        assert not self.thread.is_alive()
+        GstRtspServer.RTSPThreadPool.cleanup()
 
     def url(self, path: str) -> str:
         return f"rtsp://127.0.0.1:{self.port}/{path}"

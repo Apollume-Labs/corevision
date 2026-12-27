@@ -22,7 +22,7 @@ JPEG = VIDEO + "! videoconvert ! video/x-raw,format=I420 ! jpegenc ! rtpjpegpay 
 def server() -> Iterator[Server]:
     server = Server()
     yield server
-    server.loop.quit()
+    server.close()
 
 
 class FakeGraph:
@@ -38,6 +38,7 @@ class FakeGraph:
         self.late = False
         self.now: int | None = None
         self.data: list[bytes] = []
+        self.readers: list[camera.CameraReader] = []
 
     def running_time(self) -> int:
         return time.monotonic_ns() if self.now is None else self.now
@@ -73,15 +74,28 @@ class FakeGraph:
 
 
 @pytest.fixture
-def graph() -> Iterator[FakeGraph]:
+def graph(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeGraph]:
+    monkeypatch.setattr(camera, "RETRY_EVERY", 0.1)
     graph = FakeGraph()
     yield graph
+    # In the product they run until the process ends.
+    for one in graph.readers:
+        one._left_behind = camera.MAX_LEFT_BEHIND
+    running = [t for t in threading.enumerate() if t.name.startswith("camera-")]
+
+    def ended() -> bool:
+        for one in graph.readers:
+            one._problem = "the test is over"
+        return not any(thread.is_alive() for thread in running)
+
+    assert until(ended)
     for pipe in graph.pipes:
         pipe.set_state(Gst.State.NULL)
 
 
 def reader(graph: FakeGraph, url: str) -> camera.CameraReader:
-    return camera.CameraReader(graph, 0, url, CameraStats(1))
+    graph.readers.append(camera.CameraReader(graph, 0, url, CameraStats(1)))
+    return graph.readers[-1]
 
 
 def test_frames_arrive_with_rising_timestamps(server: Server, graph: FakeGraph) -> None:
@@ -145,10 +159,7 @@ def test_another_codec_gets_a_new_decoder(server: Server, graph: FakeGraph) -> N
     assert graph.codecs == ["h264"]
 
 
-def test_a_failed_decoder_is_replaced(
-    server: Server, graph: FakeGraph, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(camera, "RETRY_EVERY", 0.1)
+def test_a_failed_decoder_is_replaced(server: Server, graph: FakeGraph) -> None:
     server.serve("broken", H264)
     one = reader(graph, server.url("broken"))
     one.start()
@@ -164,7 +175,6 @@ def test_a_failed_decoder_is_replaced(
 def test_a_decoder_that_hangs_without_an_error_is_replaced(
     server: Server, graph: FakeGraph, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(camera, "RETRY_EVERY", 0.1)
     monkeypatch.setattr(camera, "STUCK_AFTER", 1.0, raising=False)
     server.serve("stuck", H264)
     graph.stuck = True
@@ -181,7 +191,6 @@ def test_a_decoder_that_hangs_without_an_error_is_replaced(
 def test_a_hang_is_found_when_the_session_ends_before_the_queue_is_full(
     server: Server, graph: FakeGraph, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(camera, "RETRY_EVERY", 0.1)
     monkeypatch.setattr(camera, "STUCK_AFTER", 1.0)
     server.serve("halffull", H264)
     graph.stuck = True
@@ -197,7 +206,6 @@ def test_a_hang_is_found_when_the_session_ends_before_the_queue_is_full(
 def test_a_decoder_that_waits_for_inference_is_kept(
     server: Server, graph: FakeGraph, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(camera, "RETRY_EVERY", 0.1)
     monkeypatch.setattr(camera, "STUCK_AFTER", 0.5)
     monkeypatch.setattr(camera, "OFFLINE_AFTER", 1.0)
     server.serve("late", H264)
@@ -213,7 +221,6 @@ def test_a_decoder_that_waits_for_inference_is_kept(
 def test_a_camera_that_keeps_breaking_decoders_is_given_up(
     server: Server, graph: FakeGraph, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(camera, "RETRY_EVERY", 0.1)
     monkeypatch.setattr(camera, "STUCK_AFTER", 0.5)
     server.serve("breaking", H264)
     graph.stuck, graph.gone = True, False
@@ -226,10 +233,7 @@ def test_a_camera_that_keeps_breaking_decoders_is_given_up(
     assert one.reason == "the video decoder stopped, start the pipeline again"
 
 
-def test_a_failure_between_two_sessions_is_not_forgotten(
-    server: Server, graph: FakeGraph, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(camera, "RETRY_EVERY", 0.1)
+def test_a_failure_between_two_sessions_is_not_forgotten(server: Server, graph: FakeGraph) -> None:
     server.serve("between", H264)
     one = reader(graph, server.url("between"))
     one._codec, one._appsrc = "h264", object()  # as after a session
