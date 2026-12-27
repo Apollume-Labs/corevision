@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 // ---- What the app talks to
 
-const world = { api: true, database: true, runtime: true, frames: true, hangs: false, pipelines: [], cameras: [], models: [], score: null, calls: [] };
+const world = { api: true, database: true, runtime: true, frames: true, hangs: false, quiet: false, events: true, pipelines: [], cameras: [], models: [], score: null, calls: [], sent: [] };
 const sockets = [];
 const peers = [];
 const timers = new Set();
@@ -25,11 +25,12 @@ function answer(method, path, body) {
     return { body: { fps_per_camera: { 1: 25 }, avg_inference_latency_ms: 20, frames_dropped: 3, pipeline_uptime_seconds: 60, display_min_score: world.score } };
   }
   if (action === "display") {
+    world.sent.push(body.min_score);
     if (world.runtime) world.score = body.min_score;
     return world.runtime ? { body } : refuse(503, "runtime_unavailable", "The video runtime cannot be reached.");
   }
   if (action === "start" && !world.runtime) {
-    Object.assign(pipeline, { state: "ERROR", last_error: "The video runtime cannot be reached." });
+    if (!world.quiet) Object.assign(pipeline, { state: "ERROR", last_error: "The video runtime cannot be reached." });
     return refuse(503, "runtime_unavailable", "The video runtime cannot be reached. It runs only with the Compose profile 'gpu'.");
   }
   pipeline.state = { start: "STARTING", stop: "STOPPED" }[action];
@@ -52,7 +53,7 @@ window.WebSocket = class {
   constructor(url) {
     Object.assign(this, { id: Number(/pipelines\/(\d+)/.exec(url)[1]), closed: false });
     sockets.push(this);
-    setTimeout(() => this.onopen?.(), 0);
+    setTimeout(() => world.events && this.onopen?.(), 0);
   }
   close() {
     this.closed = true;
@@ -132,7 +133,7 @@ async function go(hash) {
 // One camera, one model and a new pipeline, away from the page that is tested.
 async function begin(state, more = {}) {
   await go("#/system");
-  Object.assign(world, { api: true, database: true, runtime: true, frames: true, hangs: false, score: 0.5, calls: [] });
+  Object.assign(world, { api: true, database: true, runtime: true, frames: true, hangs: false, quiet: false, events: true, score: 0.5, calls: [], sent: [] });
   world.cameras = [{ id: 1, name: "Entrance", rtsp_url: "rtsp://a", tags: null, enabled: true, status: "online", status_reason: null, checked_at: now() }];
   world.models = [{ id: 5, name: "Model", status: "available", classes: ["person"], labels_file: null }];
   ids += 1;
@@ -393,5 +394,102 @@ test("a part that does not work is counted at System", async () => {
   await begin("STOPPED");
   world.runtime = false;
   refresh();
-  await until(() => document.getElementById("trouble").textContent === ": 1 not working", 12000);
+  await until(() => document.getElementById("trouble").textContent.includes(": 1 not working"), 12000);
+});
+
+test("a page that was left is not drawn again when a button has rested", async () => {
+  const { id, name } = await begin("STOPPED");
+  await go(`#/pipelines/${id}`);
+  await until(() => key(`p:${id}:run`));
+  key(`p:${id}:run`).click();
+  await until(() => key(`p:${id}:run`).textContent === "Stop");
+  assert.ok(document.title.startsWith(name));
+  await go("#/system");
+  const { title } = document;
+  await pause(1300);
+  assert.equal(document.title, title);
+});
+
+for (const part of ["api", "database"]) {
+  test(`a stopped pipeline is not called stopped without the ${part}`, async () => {
+    const { id, name } = await begin("STOPPED");
+    world.pipelines.push({ ...world.pipelines[0], id: id + 1000, name: "Second", state: "STARTING" });
+    refresh();
+    await go(`#/live/${id}`);
+    await until(shows(`${name} (stopped)`));
+    assert.equal($(".screen-title").textContent, "Stopped");
+    world[part] = false;
+    refresh();
+    await until(shows("Nightglass cannot read the state now."));
+    assert.equal(main.textContent.toLowerCase().includes("stopped"), false);
+    assert.deepEqual(all("#pipeline-choice option").map((o) => o.textContent), ["Second", name]);
+  });
+
+  test(`an error about the ${part} goes away when it is back, and the button rests after it`, async () => {
+    const { id } = await begin("STOPPED");
+    await go(`#/pipelines/${id}`);
+    await until(() => key(`p:${id}:run`));
+    const button = () => key(`p:${id}:run`);
+    world[part] = false;
+    button().click();
+    const words = part === "api" ? "Check that it is running, then try again." : "The database is not available.";
+    await until(shows(words));
+    assert.equal(button().getAttribute("aria-disabled"), "true");
+    button().click();
+    assert.equal(calls("/start"), 1);
+    await pause(3300);
+    assert.ok(shows(words)());
+    world[part] = true;
+    refresh();
+    await until(() => !shows(words)());
+  });
+}
+
+test("an error that says something else stays", async () => {
+  const { id } = await begin("STOPPED");
+  await go(`#/pipelines/${id}`);
+  await until(() => key(`p:${id}:run`));
+  world.runtime = false;
+  world.quiet = true; // the pipeline does not keep the reason
+  key(`p:${id}:run`).click();
+  const note = () => $(".note p")?.textContent;
+  await until(note);
+  const words = note();
+  await pause(3500);
+  refresh();
+  await pause(50);
+  assert.equal(note(), words);
+});
+
+test("a lost connection does not call the cameras silent", async () => {
+  const { id } = await begin("RUNNING");
+  await go("#/");
+  await until(playing);
+  const socket = sockets.filter((s) => s.id === id).at(-1);
+  socket.onmessage({ data: JSON.stringify({ pipeline_id: id, camera_id: 1, ts: Date.now() / 1000, frame_id: 1, detections: [] }) });
+  world.events = false;
+  socket.onclose({ code: 1006, reason: "" });
+  await until(shows("The connection is lost"));
+  await pause(5000);
+  assert.equal(shows("No signal")(), false);
+  assert.equal(playing(), true);
+});
+
+test("a slider that works again takes its complaint back", async () => {
+  await begin("RUNNING");
+  await go("#/");
+  await until(playing);
+  const slider = $("#how-sure");
+  const move = (value) => {
+    slider.value = value;
+    slider.dispatchEvent(new Event("input"));
+  };
+  world.runtime = false;
+  move("80");
+  await until(shows("Move the slider again."));
+  world.runtime = true;
+  world.hangs = true; // so that the measurements do not say it
+  move("81");
+  await until(() => world.sent.at(-1) === 0.81);
+  await until(() => !shows("Move the slider again.")(), 1000);
 });

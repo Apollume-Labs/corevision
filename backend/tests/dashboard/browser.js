@@ -1,5 +1,9 @@
 // Just enough of node:test and node:assert to run the same tests in a browser, see run.html.
 const tests = [];
+// What goes wrong outside of a test, for example in a timer, fails the run as well.
+const strays = [];
+addEventListener("error", (event) => strays.push(event.message));
+addEventListener("unhandledrejection", (event) => strays.push(String(event.reason?.stack ?? event.reason)));
 export const test = (name, run) => tests.push([name, run]);
 
 const fail = (message, a, b) => {
@@ -23,6 +27,7 @@ export async function report() {
   const lines = [];
   let failed = 0;
   for (const [name, run] of tests) {
+    const before = strays.length;
     try {
       await run();
       lines.push(`ok      ${name}`);
@@ -30,8 +35,10 @@ export async function report() {
       failed += 1;
       lines.push(`FAILED  ${name}\n        ${error.message}`);
     }
+    for (const stray of strays.slice(before)) lines.push(`FAILED  outside, during: ${name}\n        ${stray}`);
   }
-  const summary = `${tests.length - failed} passed, ${failed} failed`;
+  await new Promise((resolve) => setTimeout(resolve, 100)); // rejections are told a little later
+  const summary = `${tests.length - failed} passed, ${failed + strays.length} failed`;
   document.title = summary;
   document.getElementById("report").textContent = [summary, ...lines].join("\n");
 }
