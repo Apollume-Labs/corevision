@@ -65,7 +65,7 @@ Requests that change something are never `GET`, and bodies are only taken as JSO
 - A browser that has logged in before gets a second cookie, valid for a year. It opens nothing, but its attempts are
   counted on their own (in memory). So strangers who keep guessing do not make the administrator wait there. The
   cookie is a random name, sealed with the stored password hash, so nobody can make one up and it ends with the password.
-- Changing the password asks for the old one. After 5 wrong ones that session ends.
+- Changing the password asks for the old one. After 5 wrong ones the next attempt ends that session.
 - It counts for the account, not for the address, because behind a proxy all addresses can look the same.
 - **What remains:** while somebody keeps guessing, a browser that never logged in before may not get in at all, also with
   the right password. Sessions that are open go on, known browsers get in, and `reset_login` always works.
@@ -105,7 +105,7 @@ Today the browser gets the video from MediaMTX on the ports 8888 and 8889, which
 - The ports 8888 and 8889 are not published any more. Of MediaMTX only the port of the WebRTC video stays (8189).
   It sends video only for a connection whose offer went through the backend.
 - The backend remembers which connection belongs to which session or token, and ends it in MediaMTX when that ends.
-- One login can have at most 20 connections and 20 files of HLS at once, and a file has at most a minute. So nobody can use up
+- One login can have at most 20 connections, and 20 requests for video that are not over yet. Each has at most a minute. So nobody can use up
   what the others need, and slow readers cannot keep a connection of somebody else from being ended.
 - MediaMTX asks browsers to keep a cookie for HLS. The backend skips that and keeps none. MediaMTX then writes its session into
   the addresses in the playlist.
@@ -117,9 +117,9 @@ Today the browser gets the video from MediaMTX on the ports 8888 and 8889, which
 
 ### What is written down
 
-Setup, login, failed login, log out, changed password, and each token that is made or removed: with the time and the
-address that the connection comes from (behind Docker or a proxy that is their address), in the log. Never passwords, codes, cookies or tokens. The log hides `ng_...` like
-camera passwords. These lines and the setup code are written at every `LOG_LEVEL`.
+Setup, login, failed login, log out, changed password, and each token that is made or removed: with the time, in the log. The line of the same request
+adds the address that the connection comes from (behind Docker or a proxy that is their address). Never passwords, codes, cookies or tokens. The log hides `ng_...` like
+camera passwords. The first ones and the setup code are written at every `LOG_LEVEL`, the lines of requests from `INFO` on.
 
 ### Tables
 

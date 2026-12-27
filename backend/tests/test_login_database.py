@@ -241,6 +241,21 @@ def test_guessing_the_old_password_ends_the_session(login: Login, session: str) 
     assert not works(login, session)
 
 
+def test_a_busy_moment_is_no_wrong_attempt(
+    login: Login, session: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def busy(*_: str) -> bool:
+        raise TooMany("busy", "Try again.", retry_after=1)
+
+    who = person(login, session)
+    with monkeypatch.context() as patch:
+        patch.setattr("app.services.login.is_password", busy)
+        for _ in range(8):
+            with pytest.raises(TooMany):
+                login.change_password(who, PASSWORD, OTHER)
+    login.change_password(who, PASSWORD, OTHER)
+
+
 def test_no_session_of_the_old_password_survives_a_change(
     login: Login, session: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -267,6 +282,7 @@ def test_a_check_that_nobody_used_does_not_prolong(
     for _ in range(11):
         clock.go(hours=1)
         assert login.check(credential, used=False)
+    assert login.known(credential) is None  # so the next request is looked at, and counts
     clock.go(hours=1)
     assert login.check(credential, used=False) is None
 

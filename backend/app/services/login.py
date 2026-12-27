@@ -99,7 +99,9 @@ class Login:
         with self._lock:
             if identity is None:
                 self._checked.pop(credential, None)
-            elif before == self._forgotten:  # otherwise it can have ended since it was read
+            # Not when it can have ended since it was read. Nor when nobody used it: then the next
+            # request would not be noted as use.
+            elif used and before == self._forgotten:
                 if len(self._checked) > 1000:
                     self._checked.clear()
                 self._checked[credential] = time.monotonic(), identity
@@ -247,7 +249,13 @@ class Login:
             if account is None:
                 raise Unauthorized("setup_required", "There is no account yet.")
             account_id, name, stored = account.id, account.name, account.password_hash
-        if not is_password(old, stored):
+        try:
+            right = is_password(old, stored)
+        except TooMany:  # too busy to look, so this was no attempt
+            with self._lock:
+                self._changes[identity.id] = max(self._changes.get(identity.id, 0) - 1, 0)
+            raise
+        if not right:
             logger.warning("A change of the password failed")
             raise Unauthorized(*_WRONG)
         with self._lock:
@@ -319,6 +327,8 @@ class Login:
     def reset(self, *, tokens: bool) -> str:
         """Removes the account. Returns a new setup code."""
         with Session(self._engine) as db:
+            # In the same order as everywhere: first the account, then its sessions.
+            db.scalars(select(Account.id).with_for_update()).all()
             db.execute(delete(LoginSession))
             db.execute(delete(Account))
             if tokens:

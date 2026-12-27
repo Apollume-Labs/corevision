@@ -24,13 +24,13 @@ from app.api.login import CHECK_SECONDS, Checker, IdentityDep
 from app.core.errors import BadGateway, NotFound, TooLarge, TooMany
 from app.models.pipeline import Pipeline
 from app.schemas.common import PathId
-from app.services.login import Credential
+from app.services.login import Credential, Identity
 
 router = APIRouter(prefix="/preview/{pipeline_id}", include_in_schema=False)
 
 MAX_OFFER = 64 * 1024
 MOST_VIEWERS, MOST_OWN_VIEWERS = 200, 20  # connections, all and of one login
-MOST_ANSWERS, MOST_OWN_ANSWERS = 80, 20  # files of HLS on their way
+MOST_ANSWERS, MOST_OWN_ANSWERS = 80, 20  # requests to MediaMTX that are not over yet
 ANSWER_SECONDS = 60.0  # also for who reads slowly, or not at all
 _ID = re.compile(r"[A-Za-z0-9_-]{8,100}")
 _FILE = re.compile(r"[A-Za-z0-9_-]{1,100}\.(m3u8|mp4|m4s|ts)")
@@ -53,9 +53,9 @@ class Previews:
         self._login = login
         self._viewers: dict[str, _Viewer] = {}
         self._answers: dict[asyncio.Timeout, Credential] = {}
-        # Two of them, so that slow readers of HLS never stand in the way of ending a connection.
+        # The second only ends connections. So nothing that others do can stand in the way of that.
         # HLS holds an answer back until there is something new. So no proxy is used.
-        self.http, self.hls_http = (
+        self.http, self.ending_http = (
             httpx.AsyncClient(timeout=20, trust_env=False, cookies=_no_cookies()) for _ in range(2)
         )
 
@@ -109,7 +109,7 @@ class Previews:
         if viewer is None:
             return
         # 404: it has ended by itself. On an error it stays here and is tried again.
-        answer = await self.http.delete(viewer.address)
+        answer = await self.ending_http.delete(viewer.address)
         if answer.is_success or answer.status_code == 404:
             self._viewers.pop(name, None)
 
@@ -142,7 +142,7 @@ class Previews:
                 for name in [*self._viewers]:
                     await self.end(name)
         await self.http.aclose()
-        await self.hls_http.aclose()
+        await self.ending_http.aclose()
 
 
 def _no_cookies() -> CookieJar:
@@ -159,8 +159,9 @@ def _port(services: ServicesDep, pipeline_id: int) -> int:
 
 
 async def _send(
-    http: httpx.AsyncClient, method: str, address: str, request: Request, *, stream: bool = False
+    previews: Previews, method: str, address: str, request: Request, *, stream: bool = False
 ) -> httpx.Response:
+    """Only inside `answering`."""
     headers = {k: v for k in ("content-type", "if-match") if (v := request.headers.get(k))}
     body = b""
     async for part in request.stream():
@@ -168,9 +169,19 @@ async def _send(
         if len(body) > MAX_OFFER:
             raise TooLarge("request_too_large", "The offer is larger than 64 KiB.")
     try:
-        asked = http.build_request(method, address, content=body or None, headers=headers)
-        return await http.send(asked, stream=stream)
+        asked = previews.http.build_request(method, address, content=body or None, headers=headers)
+        return await previews.http.send(asked, stream=stream)
     except httpx.HTTPError:
+        raise BadGateway("preview_unavailable", "The media service does not answer.") from None
+
+
+async def _ask(
+    previews: Previews, method: str, address: str, request: Request, identity: Identity
+) -> httpx.Response:
+    try:
+        async with previews.answering(identity.credential):
+            return await _send(previews, method, address, request)
+    except TimeoutError:
         raise BadGateway("preview_unavailable", "The media service does not answer.") from None
 
 
@@ -179,7 +190,7 @@ async def offer(
     pipeline_id: PathId, request: Request, services: ServicesDep, identity: IdentityDep
 ) -> Response:
     address = services.previews.whep(await run_in_threadpool(_port, services, pipeline_id))
-    answer = await _send(services.previews.http, "POST", address, request)
+    answer = await _ask(services.previews, "POST", address, request, identity)
     headers = {}
     if answer.status_code == 201:
         connection = urljoin(address, answer.headers.get("location", ""))
@@ -192,10 +203,14 @@ async def offer(
 
 @router.patch("/whep/{name}")
 async def more_candidates(
-    pipeline_id: PathId, name: str, request: Request, services: ServicesDep
+    pipeline_id: PathId,
+    name: str,
+    request: Request,
+    services: ServicesDep,
+    identity: IdentityDep,
 ) -> Response:
     address = services.previews.address(pipeline_id, name)
-    return _passed_on(await _send(services.previews.http, "PATCH", address, request))
+    return _passed_on(await _ask(services.previews, "PATCH", address, request, identity))
 
 
 @router.delete("/whep/{name}", status_code=204)
@@ -241,7 +256,7 @@ class _Passing(Response):
         try:
             async with self._previews.answering(self._credential):
                 answer = await _send(
-                    self._previews.hls_http, "GET", self._address, self._request, stream=True
+                    self._previews, "GET", self._address, self._request, stream=True
                 )
                 try:
                     passed = StreamingResponse(
