@@ -7,7 +7,7 @@ import { pipelineControls } from "../pipeline-actions.js";
 import { pipelineForm } from "../pipeline-form.js";
 import { cameraHelp, cameraStatus, looksFor } from "../status.js";
 import { camerasOf, drop, isCurrent, pipelineById, put, refresh, store, subscribe } from "../store.js";
-import { announce, button, empty, errorNote, loading, objectNames, statusLabel } from "../widgets.js";
+import { copyButton, empty, errorNote, loading, objectNames, statusLabel } from "../widgets.js";
 
 // The settings and measurements of one pipeline. Its picture is on the live page.
 export default function pipelinePage(root, page) {
@@ -26,19 +26,7 @@ export default function pipelinePage(root, page) {
   const measured = h("dl", { class: "facts" });
   const cameraBox = h("div", {});
   const address = h("code", {});
-  const copy = button("Copy address", async () => {
-    try {
-      await navigator.clipboard.writeText(address.textContent);
-      announce("The address is copied");
-      copy.textContent = "Copied";
-    } catch {
-      getSelection().selectAllChildren(address);
-      copy.textContent = "Selected, press Ctrl+C";
-    }
-    setTimeout(() => {
-      copy.textContent = "Copy address";
-    }, 2500);
-  });
+  const copy = copyButton("Copy address", address, "The address is copied");
   const panel = (name, ...content) => h("section", { class: "panel" }, h("h2", {}, name), content);
   const layout = h(
     "div",

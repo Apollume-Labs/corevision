@@ -17,6 +17,24 @@ export const button = (label, onClick, { kind = "", disabled = false, ...props }
     label,
   );
 
+// Copies the text of an element. Browsers allow it only for localhost and https, else it is selected.
+export function copyButton(label, element, said) {
+  const copy = button(label, async () => {
+    try {
+      await navigator.clipboard.writeText(element.textContent);
+      announce(said);
+      copy.textContent = "Copied";
+    } catch {
+      getSelection().selectAllChildren(element);
+      copy.textContent = "Selected, press Ctrl+C";
+    }
+    setTimeout(() => {
+      copy.textContent = label;
+    }, 2500);
+  });
+  return copy;
+}
+
 export function setDisabled(control, disabled) {
   if (disabled) control.setAttribute("aria-disabled", "true");
   else control.removeAttribute("aria-disabled");
@@ -45,7 +63,7 @@ export const nextNote = ({ text, href }) => h("p", { class: "note next" }, h("a"
 
 export const loading = (text) => h("p", { class: "loading" }, text);
 
-// An API error in words, with links to the pipelines that are in the way.
+// An API error in words, with links to what is in the way.
 export function errorNote(error, { retry = null, key = "error" } = {}) {
   const { message, details, links } = describe(error);
   return h(
@@ -53,7 +71,7 @@ export function errorNote(error, { retry = null, key = "error" } = {}) {
     { class: "note bad" },
     h("p", {}, message),
     links.length > 0 &&
-      h("p", {}, "Open ", links.map((p, i) => [i > 0 && ", ", h("a", { href: `#/pipelines/${p.id}` }, p.name)])),
+      h("p", {}, "Open ", links.map((p, i) => [i > 0 && ", ", h("a", { href: p.href }, p.name)])),
     original(details, key),
     retry && button("Try again", retry, { "data-key": "retry" }),
   );
@@ -98,57 +116,71 @@ function show(dialog, returnTo, isBusy) {
   dialog.showModal();
 }
 
-// A form in a dialog. `fields` are elements made by `field`, `submit` gets no arguments and may throw
-// an ApiError, which is shown at the field it belongs to. `check` returns { field: message }.
-export function formDialog({ title, intro = null, content, submitLabel, busyLabel, submit, check = () => ({}), danger = false }) {
-  const id = `dialog-${nextId++}`;
-  const returnTo = document.activeElement;
+// A form that sends itself. `content` holds elements made by `field`, `submit` gets no arguments and may
+// throw an ApiError, which is shown at the field it belongs to. `check` returns { field: message }.
+export function form({ head = null, content, submitLabel, busyLabel, submit, check = () => ({}), done = () => {}, danger = false, cancel = null, onBusy = () => {} }) {
   const problem = h("div", { class: "problem", role: "alert" });
   const send = h("button", { type: "submit", class: `button ${danger ? "danger" : "primary"}` }, submitLabel);
-  const cancel = button("Cancel", () => dialog.close());
-  const form = h(
-    "form",
-    { novalidate: true, onSubmit },
-    h("h2", { id }, title),
-    intro && h("p", { class: "intro", id: `${id}-intro` }, intro),
-    content,
-    problem,
-    h("div", { class: "dialog-actions" }, cancel, send),
-  );
-  const dialog = h("dialog", { "aria-labelledby": id, "aria-describedby": intro ? `${id}-intro` : null }, form);
+  const element = h("form", { novalidate: true, onSubmit }, head, content, problem, h("div", { class: "dialog-actions" }, cancel, send));
   let busy = false;
-  dialog.addEventListener("cancel", (event) => busy && event.preventDefault());
-  dialog.addEventListener("keydown", (event) => busy && event.key === "Escape" && event.preventDefault());
+  const setBusy = (now) => {
+    busy = now;
+    onBusy(now);
+    send.disabled = now;
+    if (cancel) cancel.disabled = now;
+    send.textContent = now ? busyLabel : submitLabel;
+  };
 
   async function onSubmit(event) {
     event.preventDefault();
     if (busy) return;
-    clearFieldErrors(...form.querySelectorAll("[data-field]"));
+    clearFieldErrors(...element.querySelectorAll("[data-field]"));
     problem.replaceChildren();
-    if (!checkInputs(form, check())) return;
-    busy = true;
-    send.disabled = cancel.disabled = true;
-    send.textContent = busyLabel;
+    if (!checkInputs(element, check())) return;
+    setBusy(true);
     try {
       await submit();
-      busy = false;
-      dialog.close();
     } catch (error) {
-      if (!showFieldErrors(form, describe(error).fields)) problem.append(errorNote(error));
-    } finally {
-      busy = false;
-      send.disabled = cancel.disabled = false;
-      send.textContent = submitLabel;
+      setBusy(false);
+      if (!showFieldErrors(element, describe(error).fields)) problem.append(errorNote(error));
+      return;
     }
+    setBusy(false);
+    done();
   }
 
-  form.addEventListener("input", (event) => clearFieldErrors(event.target.closest("[data-field]")));
+  element.addEventListener("input", (event) => clearFieldErrors(event.target.closest("[data-field]")));
+  return element;
+}
+
+// The same in a dialog, which closes when it is done.
+export function formDialog({ title, intro = null, danger = false, done = () => {}, ...rest }) {
+  const id = `dialog-${nextId++}`;
+  const returnTo = document.activeElement;
+  const cancel = button("Cancel", () => dialog.close());
+  let busy = false;
+  const inside = form({
+    ...rest,
+    danger,
+    cancel,
+    head: [h("h2", { id }, title), intro && h("p", { class: "intro", id: `${id}-intro` }, intro)],
+    onBusy: (now) => {
+      busy = now;
+    },
+    done() {
+      dialog.close();
+      done();
+    },
+  });
+  const dialog = h("dialog", { "aria-labelledby": id, "aria-describedby": intro ? `${id}-intro` : null }, inside);
+  dialog.addEventListener("cancel", (event) => busy && event.preventDefault());
+  dialog.addEventListener("keydown", (event) => busy && event.key === "Escape" && event.preventDefault());
   dialog.addEventListener("click", (event) => {
     if (event.target.closest?.("a")) dialog.close(); // a link to a pipeline that is in the way
   });
   show(dialog, returnTo, () => busy);
   if (danger) cancel.focus();
-  else form.querySelector("input, select")?.focus();
+  else inside.querySelector("input, select")?.focus();
   return dialog;
 }
 
@@ -195,7 +227,7 @@ function setFieldError(box, message) {
   control.setAttribute("aria-describedby", `${box.dataset.hint ?? ""} ${target.id}`.trim());
 }
 
-function clearFieldErrors(...boxes) {
+export function clearFieldErrors(...boxes) {
   for (const box of boxes) {
     if (!box) continue;
     box.querySelector(".field-error").textContent = "";
@@ -217,7 +249,8 @@ function showFieldErrors(form, fields) {
     box.closest("details")?.setAttribute("open", "");
     first ??= box;
   }
-  first?.querySelector("input, select")?.focus();
+  // Not every field is an input: another element can say that it gets the focus.
+  (first?.querySelector("[data-first]") ?? first?.querySelector("input, select"))?.focus();
   return allShown;
 }
 
@@ -228,7 +261,7 @@ function checkInputs(form, others) {
     // A list that could not be loaded is disabled, and browsers do not check it then.
     const missing = control.required && control.value.trim() === "";
     if (!box || (!missing && control.checkValidity())) continue;
-    const label = box.querySelector("label").textContent;
+    const label = control.getAttribute("aria-label") ?? box.querySelector("label").textContent;
     const { validity } = control;
     wrong[box.dataset.field] ??= missing
       ? `${label} is needed.`
