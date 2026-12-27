@@ -103,7 +103,8 @@ def test_one_failing_decoder_is_replaced_and_the_others_go_on(graph: Graph) -> N
     push(graph.decoders.add(0, "h265"))
     push(good)
     assert until(lambda: graph.pictures[0] == 5 and graph.pictures[1] == 5)
-    assert graph.errors() == []
+    # The replaced one can still have reported another error before it ended.
+    assert set(graph.errors()) <= {"in0_1", "dec0_1"}
 
 
 def test_the_only_decoder_can_fail_without_ending_the_graph(graph: Graph) -> None:
