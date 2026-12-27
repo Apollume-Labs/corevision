@@ -4,8 +4,10 @@ import asyncio
 import contextlib
 import logging
 import re
+from collections import Counter
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from urllib.parse import urljoin
 
 import httpx
@@ -15,10 +17,11 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
+from starlette.types import Receive, Scope, Send
 
 from app.api.deps import ServicesDep
 from app.api.login import CHECK_SECONDS, Checker, IdentityDep
-from app.core.errors import BadGateway, NotFound, TooLarge
+from app.core.errors import BadGateway, NotFound, TooLarge, TooMany
 from app.models.pipeline import Pipeline
 from app.schemas.common import PathId
 from app.services.login import Credential
@@ -26,7 +29,9 @@ from app.services.login import Credential
 router = APIRouter(prefix="/preview/{pipeline_id}", include_in_schema=False)
 
 MAX_OFFER = 64 * 1024
-MOST_VIEWERS = 200
+MOST_VIEWERS, MOST_OWN_VIEWERS = 200, 20  # connections, all and of one login
+MOST_ANSWERS, MOST_OWN_ANSWERS = 80, 20  # files of HLS on their way
+ANSWER_SECONDS = 60.0  # also for who reads slowly, or not at all
 _ID = re.compile(r"[A-Za-z0-9_-]{8,100}")
 _FILE = re.compile(r"[A-Za-z0-9_-]{1,100}\.(m3u8|mp4|m4s|ts)")
 
@@ -47,8 +52,12 @@ class Previews:
         self._webrtc, self._hls = webrtc_url.rstrip("/"), hls_url.rstrip("/")
         self._login = login
         self._viewers: dict[str, _Viewer] = {}
+        self._answers: dict[asyncio.Timeout, Credential] = {}
+        # Two of them, so that slow readers of HLS never stand in the way of ending a connection.
         # HLS holds an answer back until there is something new. So no proxy is used.
-        self.http = httpx.AsyncClient(timeout=20, trust_env=False)
+        self.http, self.hls_http = (
+            httpx.AsyncClient(timeout=20, trust_env=False, cookies=_no_cookies()) for _ in range(2)
+        )
 
     def whep(self, port: int) -> str:
         return f"{self._webrtc}/live/{port}/whep"
@@ -56,15 +65,37 @@ class Previews:
     def hls(self, port: int, file: str) -> str:
         return f"{self._hls}/live/{port}/{file}"
 
+    @contextlib.asynccontextmanager
+    async def answering(self, credential: Credential) -> AsyncIterator[None]:
+        """Ends what is inside with a TimeoutError, after a while or with the login."""
+        own = sum(each == credential for each in self._answers.values())
+        if own >= MOST_OWN_ANSWERS or len(self._answers) >= MOST_ANSWERS:
+            raise TooMany(
+                "too_many_previews", "Too many previews are open. Close some.", retry_after=5
+            )
+        async with asyncio.timeout(ANSWER_SECONDS) as limit:
+            self._answers[limit] = credential
+            try:
+                yield
+            finally:
+                del self._answers[limit]
+
     async def add(self, pipeline_id: int, address: str, credential: Credential) -> str:
         """Returns the name of the connection."""
         name = address.rsplit("/", 1)[-1]
         if not _ID.fullmatch(name):
             raise BadGateway("preview_unavailable", "The media service gave an unknown answer.")
         self._viewers[name] = _Viewer(pipeline_id, address, credential)
-        if len(self._viewers) > MOST_VIEWERS:
+        open_ = Counter(viewer.credential for viewer in self._viewers.values())
+        whose = None
+        if open_[credential] > MOST_OWN_VIEWERS:
+            whose = credential
+        elif len(self._viewers) > MOST_VIEWERS:
+            whose = open_.most_common(1)[0][0]
+        if whose:
+            oldest = next(n for n, viewer in self._viewers.items() if viewer.credential == whose)
             with contextlib.suppress(httpx.HTTPError):  # then the next one tries it again
-                await self.end(next(iter(self._viewers)))
+                await self.end(oldest)
         return name
 
     def address(self, pipeline_id: int, name: str) -> str:
@@ -86,13 +117,23 @@ class Previews:
         """Nobody goes on watching after their login has ended."""
         while True:
             await asyncio.sleep(CHECK_SECONDS)
-            for name, viewer in [*self._viewers.items()]:
+            in_use = {viewer.credential for viewer in self._viewers.values()}
+            for credential in in_use | {*self._answers.values()}:
                 try:
-                    if await run_in_threadpool(self._login.check, viewer.credential) is None:
-                        await self.end(name)
+                    # Watching alone is no use: an entry here can be of a browser that was closed.
+                    if await run_in_threadpool(self._login.check, credential, used=False) is None:
+                        await self._end_all(credential)
                 except (SQLAlchemyError, httpx.HTTPError):
                     logger.warning("A preview could not be checked. It is tried again.")
                     break
+
+    async def _end_all(self, credential: Credential) -> None:
+        for limit, whose in [*self._answers.items()]:
+            if whose == credential and not limit.expired():
+                limit.reschedule(asyncio.get_running_loop().time())
+        for name, viewer in [*self._viewers.items()]:
+            if viewer.credential == credential:
+                await self.end(name)
 
     async def close(self) -> None:
         """After a restart nobody would know them. The dashboard connects again by itself."""
@@ -101,6 +142,12 @@ class Previews:
                 for name in [*self._viewers]:
                     await self.end(name)
         await self.http.aclose()
+        await self.hls_http.aclose()
+
+
+def _no_cookies() -> CookieJar:
+    """They would be shared by everybody who watches."""
+    return CookieJar(DefaultCookiePolicy(allowed_domains=[]))
 
 
 def _port(services: ServicesDep, pipeline_id: int) -> int:
@@ -112,9 +159,8 @@ def _port(services: ServicesDep, pipeline_id: int) -> int:
 
 
 async def _send(
-    services: ServicesDep, method: str, address: str, request: Request, *, stream: bool = False
+    http: httpx.AsyncClient, method: str, address: str, request: Request, *, stream: bool = False
 ) -> httpx.Response:
-    http = services.previews.http
     headers = {k: v for k in ("content-type", "if-match") if (v := request.headers.get(k))}
     body = b""
     async for part in request.stream():
@@ -133,7 +179,7 @@ async def offer(
     pipeline_id: PathId, request: Request, services: ServicesDep, identity: IdentityDep
 ) -> Response:
     address = services.previews.whep(await run_in_threadpool(_port, services, pipeline_id))
-    answer = await _send(services, "POST", address, request)
+    answer = await _send(services.previews.http, "POST", address, request)
     headers = {}
     if answer.status_code == 201:
         connection = urljoin(address, answer.headers.get("location", ""))
@@ -149,7 +195,7 @@ async def more_candidates(
     pipeline_id: PathId, name: str, request: Request, services: ServicesDep
 ) -> Response:
     address = services.previews.address(pipeline_id, name)
-    return _passed_on(await _send(services, "PATCH", address, request))
+    return _passed_on(await _send(services.previews.http, "PATCH", address, request))
 
 
 @router.delete("/whep/{name}", status_code=204)
@@ -163,23 +209,50 @@ async def leave(pipeline_id: PathId, name: str, services: ServicesDep) -> None:
 
 @router.get("/{file}")
 async def hls_file(
-    pipeline_id: PathId, file: str, request: Request, services: ServicesDep
+    pipeline_id: PathId,
+    file: str,
+    request: Request,
+    services: ServicesDep,
+    identity: IdentityDep,
 ) -> Response:
     if not _FILE.fullmatch(file):
         raise NotFound("not_found", "Not Found")
     port = await run_in_threadpool(_port, services, pipeline_id)
-    query = f"?{request.url.query}" if request.url.query else ""
-    address = services.previews.hls(port, file) + query
-    answer = await _send(services, "GET", address, request, stream=True)
+    query = [request.url.query] if request.url.query else []
+    if file == "index.m3u8":
+        # Otherwise MediaMTX answers with a redirect to this, to try a cookie. Without the cookie it
+        # writes its session into the addresses in the playlist, so each viewer has their own.
+        query.append("cookieCheck=1")
+    address = services.previews.hls(port, file) + ("?" + "&".join(query) if query else "")
+    return _Passing(services.previews, address, request, identity.credential)
 
-    async def content() -> AsyncIterator[bytes]:
+
+class _Passing(Response):
+    """An answer of MediaMTX, passed on while it arrives."""
+
+    def __init__(
+        self, previews: Previews, address: str, request: Request, credential: Credential
+    ) -> None:
+        super().__init__()
+        self._previews, self._address = previews, address
+        self._request, self._credential = request, credential
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         try:
-            async for part in answer.aiter_bytes():
-                yield part
-        finally:
-            await answer.aclose()
-
-    return StreamingResponse(content(), answer.status_code, _headers(answer))
+            async with self._previews.answering(self._credential):
+                answer = await _send(
+                    self._previews.hls_http, "GET", self._address, self._request, stream=True
+                )
+                try:
+                    passed = StreamingResponse(
+                        answer.aiter_bytes(), answer.status_code, _headers(answer)
+                    )
+                    await passed(scope, receive, send)
+                finally:
+                    await answer.aclose()
+        except (TimeoutError, httpx.HTTPError):
+            # The server closes a connection whose answer is not complete.
+            logger.warning("A part of a preview was not sent to its end")
 
 
 def _headers(answer: httpx.Response) -> dict[str, str]:

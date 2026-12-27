@@ -6,6 +6,8 @@ import sys
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Event
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,7 +17,7 @@ from sqlalchemy.engine import Engine
 from app.core.config import Settings
 from app.core.errors import NightglassError, TooMany
 from app.main import create_app
-from app.services.login import MOST_TOKENS, Credential, Login
+from app.services.login import MOST_TOKENS, Credential, Identity, Login
 from tests.helpers import API, BASE_URL, error_code
 
 PASSWORD = "four plain small words"
@@ -51,7 +53,13 @@ def login(engine: Engine, clock: Clock) -> Login:
 def session(login: Login) -> str:
     code = login.new_setup_code()
     assert code is not None
-    return login.set_up(code, "Admin", PASSWORD)
+    return login.set_up(code, "Admin", PASSWORD).session
+
+
+def person(login: Login, session: str) -> Identity:
+    found = login.check(Credential.of("session", session))
+    assert found
+    return found
 
 
 def works(login: Login, secret: str, kind: str = "session") -> bool:
@@ -78,7 +86,7 @@ def test_the_setup_code_is_needed_and_works_once(login: Login) -> None:
     with pytest.raises(NightglassError) as error:
         login.set_up(code, "Admin", "aaaaaaaaaaaaaaaa")
     assert code_of(error) == "weak_password"
-    secret = login.set_up(f" {code.upper()} ", "Admin", PASSWORD)
+    secret = login.set_up(f" {code.upper()} ", "Admin", PASSWORD).session
     assert login.is_set_up()
     assert works(login, secret)
     assert login.new_setup_code() is None
@@ -121,7 +129,7 @@ def test_no_secret_is_stored(login: Login, session: str, engine: Engine) -> None
 
 
 def test_log_in(login: Login, session: str) -> None:
-    second = login.log_in(" admin ", PASSWORD)
+    second = login.log_in(" admin ", PASSWORD).session
     assert second != session
     assert works(login, second)
     messages = set()
@@ -177,7 +185,109 @@ def test_many_guesses_at_once_do_not_slip_through(login: Login, session: str) ->
         assert sum(pool.map(guess, range(12))) <= 5
 
 
+def fail(login: Login, times: int, browser: str = "") -> None:
+    for _ in range(times):
+        with pytest.raises(NightglassError) as error:
+            login.log_in("Admin", "wrong", browser)
+        assert code_of(error) == "wrong_login"
+
+
+def test_strangers_who_guess_do_not_lock_out_a_known_browser(login: Login, clock: Clock) -> None:
+    code = login.new_setup_code()
+    assert code
+    first = login.set_up(code, "Admin", PASSWORD)
+    fail(login, 5)
+    for false in ("", ".", first.browser[:-1] + "x", "other." + first.browser.split(".")[1]):
+        with pytest.raises(TooMany):
+            login.log_in("Admin", PASSWORD, false)
+    second = login.log_in("Admin", PASSWORD, first.browser)
+    assert works(login, second.session)
+    with pytest.raises(TooMany):  # which did not help the strangers
+        login.log_in("Admin", PASSWORD)
+    # It has a count of its own, and so is no way to guess faster.
+    fail(login, 5, first.browser)
+    with pytest.raises(TooMany):
+        login.log_in("Admin", PASSWORD, first.browser)
+    login.log_in("Admin", PASSWORD, second.browser)
+    # It ends with the password.
+    login.change_password(person(login, second.session), PASSWORD, OTHER)
+    with pytest.raises(TooMany):
+        login.log_in("Admin", OTHER, second.browser)
+
+
+def test_a_clock_that_was_set_back_does_not_block_for_long(
+    login: Login, session: str, clock: Clock
+) -> None:
+    fail(login, 5)
+    clock.go(days=-1)
+    with pytest.raises(TooMany) as error:
+        login.log_in("Admin", PASSWORD)
+    assert error.value.details["retry_after"] <= 2
+
+
 # ---- Sessions
+
+
+def test_guessing_the_old_password_ends_the_session(login: Login, session: str) -> None:
+    fail(login, 5)  # strangers do not count here
+    who = person(login, session)
+    for _ in range(5):
+        with pytest.raises(NightglassError) as error:
+            login.change_password(who, "wrong", OTHER)
+        assert code_of(error) == "wrong_login"
+    with pytest.raises(NightglassError) as error:
+        login.change_password(who, PASSWORD, OTHER)
+    assert code_of(error) == "login_required"
+    assert not works(login, session)
+
+
+def test_no_session_of_the_old_password_survives_a_change(
+    login: Login, session: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    who, looked, go_on = person(login, session), Event(), Event()
+
+    def slow(password: str, stored: str) -> bool:
+        looked.set()
+        return go_on.wait(20)
+
+    with ThreadPoolExecutor(1) as pool:
+        with monkeypatch.context() as patch:
+            patch.setattr("app.services.login.is_password", slow)
+            late = pool.submit(login.log_in, "Admin", PASSWORD)
+            assert looked.wait(20)
+        login.change_password(who, PASSWORD, OTHER)
+        go_on.set()
+        assert isinstance(late.exception(20), NightglassError)
+
+
+def test_a_check_that_nobody_used_does_not_prolong(
+    login: Login, session: str, clock: Clock
+) -> None:
+    credential = Credential.of("session", session)
+    for _ in range(11):
+        clock.go(hours=1)
+        assert login.check(credential, used=False)
+    clock.go(hours=1)
+    assert login.check(credential, used=False) is None
+
+
+def test_a_check_during_a_log_out_is_not_remembered(
+    login: Login, session: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    credential, who, read = (
+        Credential.of("session", session),
+        person(login, session),
+        login._session,
+    )
+
+    def then_log_out(*arguments: Any) -> Identity | None:
+        found = read(*arguments)
+        login.log_out(who)
+        return found
+
+    monkeypatch.setattr(login, "_session", then_log_out)
+    login.check(credential)
+    assert login.known(credential) is None
 
 
 def test_a_session_ends_by_itself(login: Login, session: str, clock: Clock) -> None:
@@ -186,13 +296,13 @@ def test_a_session_ends_by_itself(login: Login, session: str, clock: Clock) -> N
         assert works(login, session)
     clock.go(hours=3)
     assert not works(login, session)
-    second = login.log_in("Admin", PASSWORD)
+    second = login.log_in("Admin", PASSWORD).session
     clock.go(hours=12)
     assert not works(login, second)
 
 
 def test_log_out(login: Login, session: str) -> None:
-    second, third = (login.log_in("Admin", PASSWORD) for _ in range(2))
+    second, third = (login.log_in("Admin", PASSWORD).session for _ in range(2))
     credential = Credential.of("session", second)
     identity = login.check(credential)
     assert identity
@@ -210,13 +320,13 @@ def test_log_out(login: Login, session: str) -> None:
 def test_a_new_password_ends_all_sessions(login: Login, session: str) -> None:
     token = login.add_token("Prometheus", "read", None)[1]
     with pytest.raises(NightglassError) as error:
-        login.change_password("wrong", OTHER)
+        login.change_password(person(login, session), "wrong", OTHER)
     assert code_of(error) == "wrong_login"
     with pytest.raises(NightglassError) as error:
-        login.change_password(PASSWORD, "Admin Admin Admin")
+        login.change_password(person(login, session), PASSWORD, "Admin Admin Admin")
     assert code_of(error) == "weak_password"
     assert works(login, session)
-    new = login.change_password(PASSWORD, OTHER)
+    new = login.change_password(person(login, session), PASSWORD, OTHER).session
     assert works(login, new)
     assert not works(login, session)
     assert works(login, token, "token")
@@ -278,7 +388,7 @@ def test_the_reset_program(login: Login, session: str) -> None:
     )
     code = done.stdout.strip().splitlines()[-1].strip()
     assert not works(login, session)
-    assert works(login, login.set_up(code, "New", OTHER))
+    assert works(login, login.set_up(code, "New", OTHER).session)
 
 
 # ---- All of it, as a browser does it
@@ -310,6 +420,7 @@ def test_from_setup_to_log_out(browser: TestClient, engine: Engine) -> None:
     for part in ("HttpOnly", "SameSite=strict", "Path=/", "Max-Age=604800"):
         assert part in set_cookie[0]
     assert "Domain" not in set_cookie[0]
+    assert browser.cookies.get("nightglass-browser")
     assert state(browser) == {"state": "logged_in", "name": "Admin"}
     assert browser.get(f"{API}/cameras").json() == []
 
@@ -327,6 +438,7 @@ def test_from_setup_to_log_out(browser: TestClient, engine: Engine) -> None:
     assert browser.get(f"{API}/cameras").status_code == 200
     assert browser.delete(f"{API}/session").status_code == 204
     assert state(browser) == {"state": "login_required", "name": None}
+    assert browser.cookies.get("nightglass-browser")  # stays, for the next login
     assert error_code(browser.get(f"{API}/cameras"), 401) == "login_required"
 
     wrong = browser.post(f"{API}/session", json={"name": "Admin", "password": PASSWORD})
@@ -336,7 +448,7 @@ def test_from_setup_to_log_out(browser: TestClient, engine: Engine) -> None:
     assert browser.get(f"{API}/cameras").status_code == 200
 
 
-def test_the_answer_says_how_long_to_wait(browser: TestClient, session: str) -> None:
+def test_the_answer_says_how_long_to_wait(session: str, browser: TestClient) -> None:
     for _ in range(5):
         browser.post(f"{API}/session", json={"name": "a", "password": "b"})
     answer = browser.post(f"{API}/session", json={"name": "a", "password": "b"})
@@ -351,13 +463,13 @@ def test_the_log_says_what_happened_but_no_secret(
     caplog.set_level(logging.INFO)
     code = login.new_setup_code()
     assert code
-    secret = login.set_up(code, "Admin", PASSWORD)
+    entry = login.set_up(code, "Admin", PASSWORD)
     with pytest.raises(NightglassError):
         login.log_in("Admin", "wrong guess")
     token, sent = login.add_token("Lights", "control", None)
     login.remove_token(token.id)
-    login.change_password(PASSWORD, OTHER)
+    login.change_password(person(login, entry.session), PASSWORD, OTHER)
     for text_ in ("account was made", "login failed", "token 1", "password was changed"):
         assert text_.replace("token 1", f"token {token.id}") in caplog.text
-    for hidden in (code, secret, sent, PASSWORD, OTHER, "wrong guess"):
+    for hidden in (code, entry.session, entry.browser, sent, PASSWORD, OTHER, "wrong guess"):
         assert hidden not in caplog.text

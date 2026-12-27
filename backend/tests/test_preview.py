@@ -1,5 +1,6 @@
 """The live picture through the backend, with a made-up MediaMTX."""
 
+import asyncio
 import time
 from collections.abc import Iterator
 from typing import Any
@@ -60,7 +61,10 @@ def viewer(media: Media, login: FakeLogin, monkeypatch: pytest.MonkeyPatch) -> I
     monkeypatch.setattr(preview, "_port", lambda _, pipeline_id: 8600 + pipeline_id)
     settings = Settings(database_url="postgresql://nobody@127.0.0.1:1/nothing")
     app = create_app(settings, checks_login=login)
-    previews_of(app).http = httpx.AsyncClient(transport=httpx.MockTransport(media))
+    previews, transport = previews_of(app), httpx.MockTransport(media)
+    for client_, name in ((previews.http, "http"), (previews.hls_http, "hls_http")):
+        jar = client_.cookies.jar
+        setattr(previews, name, httpx.AsyncClient(transport=transport, cookies=jar))
     with TestClient(app, base_url=BASE_URL) as client:
         yield client
 
@@ -131,10 +135,81 @@ def test_hls(viewer: TestClient, media: Media) -> None:
     assert (answer.status_code, answer.text) == (200, "#EXTM3U")
     assert answer.headers["Cache-Control"] == "no-store"
     assert "Set-Cookie" not in answer.headers
-    assert media.asked == [("GET", "http://media:8888/live/8601/index.m3u8?_HLS_msn=3")]
+    assert media.asked == [
+        ("GET", "http://media:8888/live/8601/index.m3u8?_HLS_msn=3&cookieCheck=1")
+    ]
     for name in ("..%2f8602%2findex.m3u8", "index.html", "hls.min.js", "%2e%2e"):
         assert viewer.get(f"/preview/1/{name}", headers=READ).status_code == 404, name
     assert len(media.asked) == 1
+    viewer.get("/preview/1/part.mp4?session=x", headers=READ)
+    assert media.asked[1:] == [("GET", "http://media:8888/live/8601/part.mp4?session=x")]
+    assert "Cookie" not in media.sent[1].headers  # it would be one of somebody else
+
+
+def test_the_oldest_connection_of_the_same_login_ends(viewer: TestClient, media: Media) -> None:
+    def offer(secret: str, number: int) -> None:
+        media.location = f"/live/8601/whep/{secret}-connection-{number}"
+        headers = OFFER | {"Authorization": f"Bearer {secret}"}
+        assert viewer.post("/preview/1/whep", content=b"offer", headers=headers).status_code == 201
+
+    offer("control", 0)
+    for number in range(preview.MOST_OWN_VIEWERS + 1):
+        offer("read", number)
+    ended = [address for method, address in media.asked if method == "DELETE"]
+    assert ended == [f"{INSIDE}/read-connection-0"]
+
+
+def test_a_slow_reader_is_cut_off(
+    media: Media, login: FakeLogin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(preview, "CHECK_SECONDS", 0.05)
+    monkeypatch.setattr(preview, "_port", lambda _, pipeline_id: 8600 + pipeline_id)
+    app = create_app(
+        Settings(database_url="postgresql://nobody@127.0.0.1:1/nothing"), checks_login=login
+    )
+    previews = previews_of(app)
+    previews.http = previews.hls_http = httpx.AsyncClient(transport=httpx.MockTransport(media))
+
+    async def scene() -> None:
+        scope = {
+            "type": "http",
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "http",
+            "server": ("127.0.0.1", 8000),
+            "path": "/preview/1/part.mp4",
+            "raw_path": b"/preview/1/part.mp4",
+            "query_string": b"",
+            "headers": [(b"host", b"127.0.0.1:8000"), (b"authorization", b"Bearer read")],
+            "asgi": {"version": "3.0", "spec_version": "2.4"},
+        }
+
+        async def receive() -> dict[str, Any]:
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def never(message: Any) -> None:
+            await asyncio.sleep(3600)
+
+        stalled = [
+            asyncio.create_task(app(dict(scope), receive, never))
+            for _ in range(preview.MOST_OWN_ANSWERS)
+        ]
+        watching = asyncio.create_task(previews.run())
+        await asyncio.sleep(0.5)
+        assert not any(task.done() for task in stalled)
+        status = []
+
+        async def note(message: Any) -> None:
+            status.append(message.get("status"))
+
+        await app(dict(scope), receive, note)
+        assert status[0] == 429
+        login.ended.add(Credential.of("token", "read"))
+        async with asyncio.timeout(5):
+            await asyncio.gather(*stalled)
+        watching.cancel()
+
+    asyncio.run(scene())
 
 
 def test_large_offers_and_a_service_that_is_away(viewer: TestClient, media: Media) -> None:

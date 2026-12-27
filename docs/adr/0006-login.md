@@ -1,7 +1,7 @@
 # 0006. A login for the dashboard and the API
 
-Status: proposed, 2026-12-27. It is built. Still open are a security review by somebody who did not write it, and
-the list "To be tried before it is accepted".
+Status: proposed, 2026-12-27. It is built, and was reviewed by somebody who did not write it. What they found is
+fixed. Still open is the list "To be tried before it is accepted".
 
 ## Context
 
@@ -40,7 +40,8 @@ database and the video in any case.
 
 - 256 random bits from `secrets`. The database holds only their SHA-256, so a copy of it opens no session.
 - A new session at each login. It ends after 7 days, or after 12 hours without a request. An open dashboard asks
-  all the time and so stays logged in until the 7 days are over.
+  all the time and so stays logged in until the 7 days are over. Watching alone does not count, as nobody
+  can tell whether the browser at the other end is still open.
 - Log out, "log out everywhere" and a changed password remove sessions in the database, and so at once.
 - The cookie is `HttpOnly`, `SameSite=Strict`, `Path=/`, without `Domain`.
   - When the page was opened over https, which its `Origin` says, it is `Secure` and its name begins with `__Host-`.
@@ -61,9 +62,13 @@ Requests that change something are never `GET`, and bodies are only taken as JSO
 - After 5 wrong passwords each further attempt has to wait: 1 s, then twice as long each time, at most 60 s. The answer is 429 with
   `Retry-After`. The number is in the database, so a restart does not forget it, and a correct login or
   a quiet hour resets it.
+- A browser that has logged in before gets a second cookie, valid for a year. It opens nothing, but its attempts are
+  counted on their own (in memory). So strangers who keep guessing do not make the administrator wait there. The
+  cookie is a random name, sealed with the stored password hash, so nobody can make one up and it ends with the password.
+- Changing the password asks for the old one. After 5 wrong ones that session ends.
 - It counts for the account, not for the address, because behind a proxy all addresses can look the same.
-- The account is never locked for good. Somebody who keeps guessing can still make the administrator wait. Sessions that are open
-  go on, and `reset_login` always works.
+- **What remains:** while somebody keeps guessing, a browser that never logged in before may not get in at all, also with
+  the right password. Sessions that are open go on, known browsers get in, and `reset_login` always works.
 - A wrong name and a wrong password get the same answer after the same work.
 
 ### API tokens
@@ -100,6 +105,10 @@ Today the browser gets the video from MediaMTX on the ports 8888 and 8889, which
 - The ports 8888 and 8889 are not published any more. Of MediaMTX only the port of the WebRTC video stays (8189).
   It sends video only for a connection whose offer went through the backend.
 - The backend remembers which connection belongs to which session or token, and ends it in MediaMTX when that ends.
+- One login can have at most 20 connections and 20 files of HLS at once, and a file has at most a minute. So nobody can use up
+  what the others need, and slow readers cannot keep a connection of somebody else from being ended.
+- MediaMTX asks browsers to keep a cookie for HLS. The backend skips that and keeps none. MediaMTX then writes its session into
+  the addresses in the playlist.
 - That list is in memory. So the backend ends all of them when it stops, and the dashboard connects again by itself. After a
   crash of the backend, who was watching can go on until the page is closed or MediaMTX restarts.
 - The picture itself does not go through the backend with WebRTC, only with HLS.
@@ -110,7 +119,7 @@ Today the browser gets the video from MediaMTX on the ports 8888 and 8889, which
 
 Setup, login, failed login, log out, changed password, and each token that is made or removed: with the time and the
 address that the connection comes from (behind Docker or a proxy that is their address), in the log. Never passwords, codes, cookies or tokens. The log hides `ng_...` like
-camera passwords.
+camera passwords. These lines and the setup code are written at every `LOG_LEVEL`.
 
 ### Tables
 

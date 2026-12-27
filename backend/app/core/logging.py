@@ -60,6 +60,8 @@ def configure_logging(level: str, *, sql: bool = False) -> None:
     # Our own middleware logs requests, without the query string.
     logging.getLogger("httpx").setLevel(logging.WARNING)  # each call to the runtime
     logging.getLogger("uvicorn.access").disabled = True
+    # Who came in, and the setup code: also when LOG_LEVEL is higher.
+    logging.getLogger("app.services.login").setLevel(logging.INFO)
     # These two log the full address of each WebSocket below these levels.
     logging.getLogger("uvicorn.error").setLevel(logging.WARNING)
     logging.getLogger("websockets").setLevel(logging.INFO)

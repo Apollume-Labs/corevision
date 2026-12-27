@@ -19,7 +19,9 @@ Only the latest version gets fixes.
 - **Browsers do not keep cookies of `localhost` apart by port.** Another program on this computer that you
   open in the same browser gets the cookie of Nightglass. Do not open ones there that you do not trust.
 - **Guessing is slowed down, never stopped.** After 5 wrong passwords each further attempt has to wait, up to a
-  minute. Somebody who keeps guessing can make you wait too. Browsers that are logged in are not affected.
+  minute. While somebody keeps guessing, a browser that never logged in before may not get in at all.
+  Browsers that are logged in, or were before, are not affected. Otherwise make a new account with
+  `reset_login`, see [Deployment](docs/DEPLOYMENT.md#the-login).
 - **An API token is a password.** Give each program its own, with `read` when it only looks.
 - **Other web pages are kept out.** A page you visit could otherwise use your login through your
   browser. Requests are refused when their host name is not in `ALLOWED_HOSTS`, or

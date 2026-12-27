@@ -109,7 +109,7 @@ class FakeLogin:
     def known(self, credential: Credential) -> Identity | None:
         return None
 
-    def check(self, credential: Credential) -> Identity | None:
+    def check(self, credential: Credential, *, used: bool = True) -> Identity | None:
         for secret, scope in SCOPES.items():
             if (
                 credential == Credential.of(credential.kind, secret)

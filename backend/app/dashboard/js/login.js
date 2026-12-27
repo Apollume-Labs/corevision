@@ -2,10 +2,11 @@ import { h, replace } from "./dom.js";
 import { errorNote, field, form, loading } from "./widgets.js";
 
 const LEAST = 15;
+const MOST = 128;
 const AGAIN = 3000;
 
 export const passwordInput = (autocomplete) =>
-  h("input", { type: "password", required: true, maxlength: 128, autocomplete, autocapitalize: "none", spellcheck: "false" });
+  h("input", { type: "password", required: true, autocomplete, autocapitalize: "none", spellcheck: "false" });
 
 // A new password, twice. `check` is for the form.
 export function newPassword(name, label) {
@@ -19,6 +20,7 @@ export function newPassword(name, label) {
     value: () => first.value,
     check() {
       if (first.value && [...first.value].length < LEAST) return { [name]: `Use at least ${LEAST} characters.` };
+      if ([...first.value].length > MOST) return { [name]: `Use at most ${MOST} characters.` };
       if (second.value && first.value !== second.value) return { again: "The two passwords are not the same." };
       return {};
     },

@@ -4,9 +4,11 @@ The rules are in docs/adr/0006-login.md.
 """
 
 import hashlib
+import hmac
 import logging
 import re
 import secrets
+import threading
 import time
 import unicodedata
 from collections.abc import Callable
@@ -34,6 +36,7 @@ MOST_TOKENS = 50
 TOKEN_PREFIX = "ng_"  # noqa: S105 - so that a token in a file or log can be recognised
 
 Scope = Literal["read", "control"]
+_WRONG = ("wrong_login", "The name or the password is not right.")
 
 logger = logging.getLogger(__name__)
 
@@ -57,13 +60,27 @@ class Identity:
     scope: Literal["all", "read", "control"]
 
 
+@dataclass(frozen=True)
+class Entry:
+    """What a browser gets when it logs in."""
+
+    session: str
+    # It proves an earlier login, and opens nothing. Whoever has it does not wait behind strangers
+    # who guess. It ends with the password.
+    browser: str
+
+
 class Login:
     """Safe to call from many threads."""
 
     def __init__(self, engine: Engine, now: Callable[[], datetime] | None = None) -> None:
         self._engine = engine
         self._now = now or (lambda: datetime.now(UTC))
+        self._lock = threading.Lock()  # for everything below
         self._checked: dict[Credential, tuple[float, Identity]] = {}
+        self._forgotten = 0
+        self._browsers: dict[str, tuple[int, datetime | None]] = {}  # wrong attempts of known ones
+        self._changes: dict[int, int] = {}  # wrong old passwords, by session
 
     # ---- Each request
 
@@ -72,20 +89,28 @@ class Login:
         at, identity = self._checked.get(credential, (0.0, None))
         return identity if identity and time.monotonic() - at < REMEMBER_SECONDS else None
 
-    def check(self, credential: Credential) -> Identity | None:
+    def check(self, credential: Credential, *, used: bool = True) -> Identity | None:
+        """`used`: somebody is there, so the session goes on."""
+        before = self._forgotten
         with Session(self._engine) as db:
             find = self._session if credential.kind == "session" else self._token
-            identity = find(db, credential)
+            identity = find(db, credential, used)
             db.commit()
-        if identity is None:
-            self._checked.pop(credential, None)
-        else:
-            if len(self._checked) > 1000:
-                self._checked.clear()
-            self._checked[credential] = time.monotonic(), identity
+        with self._lock:
+            if identity is None:
+                self._checked.pop(credential, None)
+            elif before == self._forgotten:  # otherwise it can have ended since it was read
+                if len(self._checked) > 1000:
+                    self._checked.clear()
+                self._checked[credential] = time.monotonic(), identity
         return identity
 
-    def _session(self, db: Session, credential: Credential) -> Identity | None:
+    def _forget(self) -> None:
+        with self._lock:
+            self._forgotten += 1
+            self._checked.clear()
+
+    def _session(self, db: Session, credential: Credential, used: bool) -> Identity | None:
         found = db.scalar(select(LoginSession).where(LoginSession.token_hash == credential.hashed))
         if found is None:
             return None
@@ -93,16 +118,17 @@ class Login:
         if now - found.created_at >= SESSION_MOST or now - found.last_used_at >= SESSION_IDLE:
             db.execute(delete(LoginSession).where(LoginSession.id == found.id))
             return None
-        if now - found.last_used_at >= timedelta(minutes=1):
+        if used and now - found.last_used_at >= timedelta(minutes=1):
             _touch(db, LoginSession, found.id, now)
         return Identity(credential, found.id, "all")
 
-    def _token(self, db: Session, credential: Credential) -> Identity | None:
+    def _token(self, db: Session, credential: Credential, used: bool) -> Identity | None:
         found = db.scalar(select(ApiToken).where(ApiToken.token_hash == credential.hashed))
         now = self._now()
         if found is None or (found.expires_at is not None and found.expires_at <= now):
             return None
-        if found.last_used_at is None or now - found.last_used_at >= timedelta(hours=1):
+        last = found.last_used_at
+        if used and (last is None or now - last >= timedelta(hours=1)):
             _touch(db, ApiToken, found.id, now)
         return Identity(credential, found.id, "read" if found.scope == "read" else "control")
 
@@ -124,8 +150,8 @@ class Login:
             db.commit()
         return code
 
-    def set_up(self, code: str, name: str, password: str) -> str:
-        """Makes the account. Returns the secret of its first session."""
+    def set_up(self, code: str, name: str, password: str) -> Entry:
+        """Makes the account, and logs in."""
         with Session(self._engine) as db:
             self._check_setup_code(db, code)
         _check_strength(password, name)
@@ -137,10 +163,10 @@ class Login:
             db.add(account)
             db.flush()
             db.execute(delete(SetupCode))
-            secret = self._add_session(db, account.id)
+            entry = Entry(self._add_session(db, account.id), _new_browser(hashed))
             db.commit()
         logger.info("The account was made")
-        return secret
+        return entry
 
     def _check_setup_code(self, db: Session, code: str) -> None:
         if _has_account(db):
@@ -152,56 +178,49 @@ class Login:
 
     # ---- The administrator
 
-    def log_in(self, name: str, password: str) -> str:
-        """Returns the secret of a new session."""
-        account_id = self._prove(password, name)
-        with Session(self._engine) as db:
-            secret = self._add_session(db, account_id)
-            db.commit()
-        logger.info("Logged in")
-        return secret
-
-    def _prove(self, password: str, name: str | None = None) -> int:
-        """There is one account, so an attempt with any name counts for it, and takes as long."""
+    def log_in(self, name: str, password: str, browser: str = "") -> Entry:
+        """`browser`: what it got at an earlier login, if there was one."""
         now = self._now()
         with Session(self._engine) as db:
             # Counted before the password is looked at, so that many at once cannot slip through.
             account = db.scalar(select(Account).order_by(Account.id).limit(1).with_for_update())
             if account is None:
                 raise Unauthorized("setup_required", "There is no account yet.")
-            last = account.last_failure_at
-            if last is None or now - last >= FORGET_FAILURES:
-                account.failures = 0
-            elif account.failures >= FREE_FAILURES:
-                wait = min(2.0 ** min(account.failures - FREE_FAILURES, 10), LONGEST_WAIT)
-                left = wait - (now - last).total_seconds()
-                if left > 0:
-                    seconds = int(left) + 1
-                    raise TooMany(
-                        "too_many_attempts",
-                        f"Too many wrong attempts. Try again in {seconds} s.",
-                        retry_after=seconds,
-                    )
-            account.failures += 1
-            account.last_failure_at = now
+            known = _is_known(browser, account.password_hash)
+            if known:
+                with self._lock:
+                    self._browsers[browser] = _next(*self._browsers.get(browser, (0, None)), now)
+            else:
+                account.failures, account.last_failure_at = _next(
+                    account.failures, account.last_failure_at, now
+                )
             account_id, stored = account.id, account.password_hash
-            right_name = name is None or compare_digest(
-                _same(name).encode(), _same(account.name).encode()
-            )
+            right_name = compare_digest(_same(name).encode(), _same(account.name).encode())
             db.commit()
         if not (is_password(password, stored) and right_name):
             logger.warning("A login failed")
-            raise Unauthorized("wrong_login", "The name or the password is not right.")
-        values: dict[str, object] = {"failures": 0, "last_failure_at": None}
-        if is_old(stored):
-            values["password_hash"] = hash_password(password)
+            raise Unauthorized(*_WRONG)
+        hashed = hash_password(password) if is_old(stored) else stored
+        values: dict[str, object] = {"password_hash": hashed}
+        if known:
+            with self._lock:
+                self._browsers.pop(browser, None)
+        else:
+            values |= {"failures": 0, "last_failure_at": None}
         with Session(self._engine) as db:
-            # Not when the password was changed meanwhile.
-            same = (Account.id == account_id) & (Account.password_hash == stored)
-            if not db.execute(update(Account).where(same).values(values)).rowcount:  # type: ignore[attr-defined]
-                raise Unauthorized("wrong_login", "The name or the password is not right.")
+            entry = self._enter(db, account_id, stored, values)
             db.commit()
-        return account_id
+        logger.info("Logged in")
+        return entry
+
+    def _enter(self, db: Session, account_id: int, stored: str, values: dict[str, object]) -> Entry:
+        """Not when the password was changed, or the account removed, since `stored` was read."""
+        same = (Account.id == account_id) & (Account.password_hash == stored)
+        changed = update(Account).where(same).values(values).returning(Account.password_hash)
+        hashed = db.scalar(changed)
+        if hashed is None:
+            raise Unauthorized(*_WRONG)
+        return Entry(self._add_session(db, account_id), _new_browser(hashed))
 
     def _add_session(self, db: Session, account_id: int) -> str:
         now = self._now()
@@ -214,22 +233,36 @@ class Login:
         )
         return secret
 
-    def change_password(self, old: str, new: str) -> str:
-        """Ends all sessions. Returns the secret of a new one."""
-        account_id = self._prove(old)
+    def change_password(self, identity: Identity, old: str, new: str) -> Entry:
+        """Ends all sessions and starts a new one."""
+        # A count of its own: strangers who guess at the login page must not get in the way here.
+        with self._lock:
+            tried = self._changes.get(identity.id, 0) + 1
+            self._changes[identity.id] = tried
+        if tried > FREE_FAILURES:
+            self.log_out(identity)
+            raise Unauthorized("login_required", "Too many wrong attempts. Log in again.")
         with Session(self._engine) as db:
-            name = db.scalar(select(Account.name).where(Account.id == account_id)) or ""
+            account = db.scalar(select(Account).order_by(Account.id).limit(1))
+            if account is None:
+                raise Unauthorized("setup_required", "There is no account yet.")
+            account_id, name, stored = account.id, account.name, account.password_hash
+        if not is_password(old, stored):
+            logger.warning("A change of the password failed")
+            raise Unauthorized(*_WRONG)
+        with self._lock:
+            self._changes.pop(identity.id, None)
         _check_strength(new, name)
-        hashed = hash_password(new)
+        values = {"password_hash": hash_password(new), "changed_at": self._now()}
         with Session(self._engine) as db:
-            values = {"password_hash": hashed, "changed_at": self._now()}
-            db.execute(update(Account).where(Account.id == account_id).values(values))
+            # The lock first: a login at the same moment is either seen here, or refused there.
+            db.scalar(select(Account.id).where(Account.id == account_id).with_for_update())
             db.execute(delete(LoginSession))
-            secret = self._add_session(db, account_id)
+            entry = self._enter(db, account_id, stored, values)
             db.commit()
-        self._checked.clear()
+        self._forget()
         logger.info("The password was changed, and all sessions ended")
-        return secret
+        return entry
 
     def log_out(self, identity: Identity, *, everywhere: bool = False) -> None:
         which = delete(LoginSession)
@@ -238,7 +271,7 @@ class Login:
         with Session(self._engine) as db:
             db.execute(which)
             db.commit()
-        self._checked.clear()
+        self._forget()
         logger.info("Logged out everywhere" if everywhere else "Logged out")
 
     def name(self) -> str:
@@ -278,7 +311,7 @@ class Login:
                 raise NotFound("token_not_found", f"API token {token_id} does not exist.")
             db.delete(found)
             db.commit()
-        self._checked.clear()
+        self._forget()
         logger.info("API token %d was removed", token_id)
 
     # ---- From the computer itself
@@ -295,6 +328,38 @@ class Login:
         if code is None:
             raise Conflict("already_set_up", "Somebody made a new account just now. Try again.")
         return code
+
+
+def _next(failures: int, last: datetime | None, now: datetime) -> tuple[int, datetime]:
+    """Counts one more attempt, or says how long to wait before it."""
+    if last is None or now - last >= FORGET_FAILURES:
+        return 1, now
+    if failures >= FREE_FAILURES:
+        wait = min(2.0 ** min(failures - FREE_FAILURES, 10), LONGEST_WAIT)
+        # Never more than that, also when the clock was set back.
+        left = min(wait - (now - last).total_seconds(), wait)
+        if left > 0:
+            seconds = int(left) + 1
+            raise TooMany(
+                "too_many_attempts",
+                f"Too many wrong attempts. Try again in {seconds} s.",
+                retry_after=seconds,
+            )
+    return failures + 1, now
+
+
+def _new_browser(password_hash: str) -> str:
+    name = secrets.token_urlsafe(16)
+    return f"{name}.{_seal(name, password_hash)}"
+
+
+def _is_known(browser: str, password_hash: str) -> bool:
+    name, _, seal = browser.partition(".")
+    return compare_digest(seal.encode(), _seal(name, password_hash).encode())
+
+
+def _seal(name: str, password_hash: str) -> str:
+    return hmac.new(password_hash.encode(), name.encode(), hashlib.sha256).hexdigest()
 
 
 def _touch(db: Session, table: type[LoginSession | ApiToken], row: int, now: datetime) -> None:

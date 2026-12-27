@@ -29,6 +29,7 @@ from app.infrastructure.triton_client import Triton, TritonClient
 from app.services.class_names import ClassNames
 from app.services.live import Live
 from app.services.login import Login
+from app.services.login import logger as login_logger
 from app.services.runtime_sync import POLL_SECONDS, Reconciler
 
 logger = logging.getLogger(__name__)
@@ -82,8 +83,7 @@ def create_app(
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        await installed.stop()
-        await previews.close()
+        await asyncio.gather(previews.close(), installed.stop())  # together: time is short here
         engine.dispose()
 
     app = FastAPI(
@@ -142,7 +142,7 @@ async def _show_setup_code(accounts: Login) -> None:
         except SQLAlchemyError:
             await asyncio.sleep(5)
     if code is not None:
-        logger.warning(
+        login_logger.warning(  # this one writes at every LOG_LEVEL
             "There is no account yet. Open the dashboard and enter this setup code: %s", code
         )
 

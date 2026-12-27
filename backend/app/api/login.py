@@ -15,12 +15,20 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.errors import error_response
 from app.api.origin import LOOPBACK
-from app.core.errors import Forbidden, NightglassError, TooLarge, Unauthorized, Unavailable
+from app.core.errors import (
+    Forbidden,
+    NightglassError,
+    NotFound,
+    TooLarge,
+    Unauthorized,
+    Unavailable,
+)
 from app.services.login import Credential, Identity
 
 # A browser only keeps the first one when it came over https, and for exactly this host.
 SECURE_COOKIE = "__Host-nightglass"
 PLAIN_COOKIE = "nightglass"
+BROWSER = "-browser"  # after either name: proves an earlier login, see Entry
 MAX_OPEN_BODY = 16 * 1024
 ENDED = 4401  # the login behind a WebSocket is over
 CHECK_SECONDS = 5.0
@@ -42,7 +50,7 @@ _WATCHING = re.compile(r"/preview/.+")  # is not a change, whatever its method
 
 class Checker(Protocol):
     def known(self, credential: Credential) -> Identity | None: ...
-    def check(self, credential: Credential) -> Identity | None: ...
+    def check(self, credential: Credential, *, used: bool = True) -> Identity | None: ...
     def is_set_up(self) -> bool: ...
 
 
@@ -70,6 +78,8 @@ class LoginMiddleware:
     async def _admit(self, connection: HTTPConnection) -> Identity | None:
         scope = connection.scope
         path, method = scope["path"], scope.get("method", "WEBSOCKET")
+        if any(ord(letter) < 32 or ord(letter) == 127 for letter in path):
+            raise NotFound("not_found", "Not Found")  # patterns and routes could disagree on them
         credential = credential_of(connection)
         by_token = credential is not None and credential.kind == "token"
         if method not in READING and not by_token:
@@ -209,3 +219,13 @@ def _identity(connection: HTTPConnection) -> Identity:
 
 
 IdentityDep = Annotated[Identity, Depends(_identity)]
+
+
+def _person(identity: IdentityDep) -> Identity:
+    if identity.scope != "all":
+        raise Forbidden("login_required", "An API token cannot do this. Log in.")
+    return identity
+
+
+# The administrator, not a token. The middleware asks the same, but only knows the address.
+PersonDep = Annotated[Identity, Depends(_person)]

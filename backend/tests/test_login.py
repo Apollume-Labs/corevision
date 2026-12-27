@@ -1,6 +1,7 @@
 """What needs a login, and what the browser is told. No database is used here."""
 
 import contextlib
+import logging
 import re
 import time
 from collections.abc import Iterator
@@ -15,10 +16,11 @@ from app.api import login as gate
 from app.api.login import PLAIN_COOKIE, SECURE_COOKIE
 from app.core.config import Settings
 from app.core.errors import TooMany
-from app.core.logging import _clean
+from app.core.logging import _clean, configure_logging
 from app.core.passwords import hash_password, is_old, is_password, weakness
 from app.main import create_app
 from app.services.login import Credential
+from app.services.login import logger as login_logger
 from tests.fakes import FakeLogin
 from tests.helpers import API, AUTH, BASE_URL, REPORTS, error_code
 
@@ -92,6 +94,28 @@ def test_unknown_addresses_are_closed_too(stranger: TestClient, path: str) -> No
     request = httpx.Request("GET", f"{BASE_URL}{path}")
     request.url = httpx.URL(BASE_URL).copy_with(raw_path=path.encode())
     assert stranger.send(request).status_code in (401, 404)
+
+
+def test_an_address_with_control_characters_does_not_exist(stranger: TestClient) -> None:
+    for path in ("/api/v1/tokens/1%0A", "/api/v1/tokens%0A", "/api/v1/session%0D", "/%7F"):
+        answer = stranger.delete(path, headers=bearer("control"))
+        assert answer.status_code == 404, path
+
+
+def test_half_a_character_is_no_password(stranger: TestClient) -> None:
+    headers = {"Origin": BASE_URL, "Content-Type": "application/json"}
+    for body in (r'{"name": "a", "password": "\ud800x"}', r'{"name": "\ud800", "password": "x"}'):
+        answer = stranger.post("/api/v1/session", content=body.encode(), headers=headers)
+        assert error_code(answer, 422) == "validation_error"
+
+
+def test_the_setup_code_is_shown_at_every_level(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging("ERROR")
+    login_logger.info("shown")
+    logging.getLogger("app.main").warning("hidden")
+    seen = capsys.readouterr().out
+    assert "shown" in seen
+    assert "hidden" not in seen
 
 
 def test_the_page_itself_is_open(stranger: TestClient) -> None:
