@@ -107,7 +107,8 @@ docker compose logs migrate
   passwords, models, pipelines, the account and the API tokens. It cannot be undone.
 
 **A port is already in use**: Docker says which one. Choose another in `.env`, for example
-`PUBLISHED_DASHBOARD_PORT=9000`, and open that one in the browser.
+`PUBLISHED_DASHBOARD_PORT=9000`, and open that one in the browser. Only 8189, for live video, cannot be
+changed there.
 
 ## Documentation
 

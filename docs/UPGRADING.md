@@ -10,7 +10,8 @@ a few minutes, and **pipelines that run now must be started again by hand**.
 | Before | Now | What to do |
 |---|---|---|
 | Everybody on this computer could open the dashboard | It asks for a name and a password | Make the account with the setup code from the log, step 5 below |
-| Other programs could use the API, `/metrics` and `/docs` as they liked | Without a login or a token they get 401 | Make an API token for each one, see [The login](DEPLOYMENT.md#the-login) |
+| Other programs could use the API and `/metrics` as they liked | Without a login or a token they get 401 | Make an API token for each one, see [The login](DEPLOYMENT.md#the-login) |
+| `/docs` and `/redoc` showed the API | `/docs` is off, `/redoc` is gone: their scripts came from a public server | Use `/openapi.json`, or set `API_DOCS=true` in `.env` |
 | `/health/ready` was open | It needs a token too. `/health` and `/health/live` stay open, and `/health` no longer shows the version | For a check whether Nightglass runs, use `/health/live` |
 | Previews on ports 8888 (HLS) and 8889 (WebRTC) | Only through the backend: `/preview/{pipeline_id}/` on port 8000, with a login or token | Change the address in your own pages and players |
 | RTSP on ports 8601 to 8620 | Not published | Add `compose.rtsp.yml`, see below |
