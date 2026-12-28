@@ -31,6 +31,7 @@ router = APIRouter(prefix="/preview/{pipeline_id}", include_in_schema=False)
 MAX_OFFER = 64 * 1024
 MOST_VIEWERS, MOST_OWN_VIEWERS = 200, 20  # connections, all and of one login
 MOST_ANSWERS, MOST_OWN_ANSWERS = 80, 20  # requests to MediaMTX that are not over yet
+STILL_THERE_SECONDS = 2.0  # MediaMTX answers this at once
 ANSWER_SECONDS = 60.0  # also for who reads slowly, or not at all
 _ID = re.compile(r"[A-Za-z0-9_-]{8,100}")
 _FILE = re.compile(r"[A-Za-z0-9_-]{1,100}\.(m3u8|mp4|m4s|ts)")
@@ -86,17 +87,38 @@ class Previews:
         if not _ID.fullmatch(name):
             raise BadGateway("preview_unavailable", "The media service gave an unknown answer.")
         self._viewers[name] = _Viewer(pipeline_id, address, credential)
-        open_ = Counter(viewer.credential for viewer in self._viewers.values())
-        whose = None
-        if open_[credential] > MOST_OWN_VIEWERS:
-            whose = credential
-        elif len(self._viewers) > MOST_VIEWERS:
-            whose = open_.most_common(1)[0][0]
+        if whose := self._has_too_many(credential):
+            await self._forget_ended(whose)
+            whose = self._has_too_many(credential)
         if whose:
             oldest = next(n for n, viewer in self._viewers.items() if viewer.credential == whose)
             with contextlib.suppress(httpx.HTTPError):  # then the next one tries it again
                 await self.end(oldest)
         return name
+
+    def _has_too_many(self, credential: Credential) -> Credential | None:
+        """The login that has to give up a connection, if there are too many."""
+        open_ = Counter(viewer.credential for viewer in self._viewers.values())
+        if open_[credential] > MOST_OWN_VIEWERS:
+            return credential
+        return open_.most_common(1)[0][0] if len(self._viewers) > MOST_VIEWERS else None
+
+    async def _forget_ended(self, credential: Credential) -> None:
+        """A page that was closed or loaded again does not say so, but MediaMTX notices."""
+        own = [name for name, viewer in self._viewers.items() if viewer.credential == credential]
+        there = await asyncio.gather(*(self._is_there(self._viewers[name].address) for name in own))
+        for name, is_there in zip(own, there, strict=True):
+            if not is_there:
+                self._viewers.pop(name, None)
+
+    async def _is_there(self, address: str) -> bool:
+        """Sends no new candidates, which changes nothing. Only 404 means that it has ended."""
+        kind = {"Content-Type": "application/trickle-ice-sdpfrag"}
+        try:
+            answer = await self.http.patch(address, headers=kind, timeout=STILL_THERE_SECONDS)
+        except httpx.HTTPError:
+            return True
+        return answer.status_code != 404
 
     def address(self, pipeline_id: int, name: str) -> str:
         viewer = self._viewers.get(name)

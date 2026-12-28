@@ -30,6 +30,7 @@ class Media:
         self.sent: list[httpx.Request] = []
         self.location = f"/live/8601/whep/{SECRET}"
         self.is_up = True
+        self.gone: set[str] = set()  # connections whose browser has left
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if not self.is_up:
@@ -42,6 +43,12 @@ class Media:
         if request.method == "GET":
             kind = {"Content-Type": "application/vnd.apple.mpegurl", "Set-Cookie": "a=b"}
             return httpx.Response(200, content=b"#EXTM3U", headers=kind)
+        if request.url.path.rpartition("/")[2] in self.gone:
+            return httpx.Response(404)
+        # Like MediaMTX, which checks this before it looks for the connection.
+        fragment = "application/trickle-ice-sdpfrag"
+        if request.method == "PATCH" and request.headers["Content-Type"] != fragment:
+            return httpx.Response(400)
         return httpx.Response(200 if request.method == "DELETE" else 204)
 
 
@@ -87,7 +94,8 @@ def test_a_connection_from_offer_to_end(viewer: TestClient, media: Media) -> Non
     sent = media.sent[0]
     assert (sent.content, sent.headers["Content-Type"]) == (b"offer", "application/sdp")
     assert "Authorization" not in sent.headers
-    more = viewer.patch(answer.headers["Location"], content=b"more", headers=OFFER)
+    fragment = READ | {"Content-Type": "application/trickle-ice-sdpfrag"}
+    more = viewer.patch(answer.headers["Location"], content=b"more", headers=fragment)
     assert more.status_code == 204
     # The same connection below another pipeline does not exist.
     assert viewer.delete(f"/preview/2/whep/{SECRET}", headers=READ).status_code == 404
@@ -146,17 +154,64 @@ def test_hls(viewer: TestClient, media: Media) -> None:
     assert "Cookie" not in media.sent[1].headers  # it would be one of somebody else
 
 
-def test_the_oldest_connection_of_the_same_login_ends(viewer: TestClient, media: Media) -> None:
-    def offer(secret: str, number: int) -> None:
-        media.location = f"/live/8601/whep/{secret}-connection-{number}"
-        headers = OFFER | {"Authorization": f"Bearer {secret}"}
-        assert viewer.post("/preview/1/whep", content=b"offer", headers=headers).status_code == 201
+def offer(viewer: TestClient, media: Media, secret: str, number: int) -> str:
+    name = f"{secret}-connection-{number}"
+    media.location = f"/live/8601/whep/{name}"
+    headers = OFFER | {"Authorization": f"Bearer {secret}"}
+    assert viewer.post("/preview/1/whep", content=b"offer", headers=headers).status_code == 201
+    return name
 
-    offer("control", 0)
+
+def ended(media: Media) -> list[str]:
+    return [address for method, address in media.asked if method == "DELETE"]
+
+
+def test_the_oldest_connection_of_the_same_login_ends(viewer: TestClient, media: Media) -> None:
+    offer(viewer, media, "control", 0)
     for number in range(preview.MOST_OWN_VIEWERS + 1):
-        offer("read", number)
-    ended = [address for method, address in media.asked if method == "DELETE"]
-    assert ended == [f"{INSIDE}/read-connection-0"]
+        offer(viewer, media, "read", number)
+    assert ended(media) == [f"{INSIDE}/read-connection-0"]
+
+
+def test_reloading_a_page_does_not_end_the_picture_in_another_tab(
+    viewer: TestClient, media: Media
+) -> None:
+    offer(viewer, media, "read", 0)  # goes on playing
+    for number in range(1, 3 * preview.MOST_OWN_VIEWERS):
+        media.gone.add(offer(viewer, media, "read", number))
+    assert ended(media) == []
+    assert len(previews_of(viewer.app)._viewers) <= preview.MOST_OWN_VIEWERS
+
+
+def test_connections_that_have_ended_make_room_for_everybody(
+    viewer: TestClient, media: Media, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(preview, "MOST_VIEWERS", 3)
+    offer(viewer, media, "read", 0)
+    media.gone.add(offer(viewer, media, "read", 1))
+    offer(viewer, media, "read", 2)
+    offer(viewer, media, "control", 0)
+    assert ended(media) == []
+    offer(viewer, media, "control", 1)
+    assert ended(media) == [f"{INSIDE}/read-connection-0"]
+
+
+@pytest.mark.parametrize("answer", [400, 500, None])
+def test_only_a_clear_answer_makes_a_connection_ended(
+    viewer: TestClient, media: Media, monkeypatch: pytest.MonkeyPatch, answer: int | None
+) -> None:
+    def unsure(request: httpx.Request) -> httpx.Response:
+        if request.method != "PATCH":
+            return media(request)
+        if answer is None:
+            raise httpx.ReadTimeout("slow")
+        return httpx.Response(answer)
+
+    transport = httpx.MockTransport(unsure)
+    monkeypatch.setattr(previews_of(viewer.app), "http", httpx.AsyncClient(transport=transport))
+    for number in range(preview.MOST_OWN_VIEWERS + 1):
+        offer(viewer, media, "read", number)
+    assert ended(media) == [f"{INSIDE}/read-connection-0"]
 
 
 def test_a_slow_reader_is_cut_off(
