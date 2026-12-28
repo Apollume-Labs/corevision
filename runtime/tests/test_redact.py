@@ -2,7 +2,7 @@ import time
 
 import pytest
 
-from nightglass_runtime.redact import mask_credentials
+from corevision_runtime.redact import mask_credentials
 
 
 @pytest.mark.parametrize(

@@ -1,4 +1,4 @@
-# Nightglass v1 roadmap
+# CoreVision v1 roadmap
 
 Ordered backlog for v1. An item marked **planned** is not finished, or has
 not been seen working on the full stack. An item marked **done** was
@@ -31,7 +31,7 @@ API paths are relative to `/api/v1` unless noted. "Active" means a pipeline in
 
 ## A. Solid base
 
-- **A1. Typed settings from the environment** (done; §10). One documented place to configure Nightglass, with clear errors.
+- **A1. Typed settings from the environment** (done; §10). One documented place to configure CoreVision, with clear errors.
   - With `DATABASE_URL` unset, the backend exits non-zero and names the variable.
   - An invalid value (for example `TRITON_GRPC_PORT=abc`) stops startup and names the variable.
   - `.env.example` lists every setting; a search for `os.getenv` in `backend/app` finds nothing outside the settings module.
@@ -84,7 +84,7 @@ API paths are relative to `/api/v1` unless noted. "Active" means a pipeline in
 
 ## B. A pipeline that really runs
 
-- **B1. Repeatable test stream** (done; §6.1). Anyone can try Nightglass without owning a camera.
+- **B1. Repeatable test stream** (done; §6.1). Anyone can try CoreVision without owning a camera.
   - One documented command serves a looping RTSP stream containing known objects.
   - The stream can be stopped and restarted alone, to test failures.
   - The video and default model have a recorded source and an MIT-compatible licence.
@@ -170,7 +170,7 @@ API paths are relative to `/api/v1` unless noted. "Active" means a pipeline in
 
 Everything in this repository is free and stays under the MIT licence. The features below are planned as a
 separate extension that Apollume offers with setup and support. It is not released yet, and its code will not
-be in this repository. Nightglass works without it. Rules work for every class the chosen model knows.
+be in this repository. CoreVision works without it. Rules work for every class the chosen model knows.
 
 - **D1. Zones and lines** (planned). Draw areas and lines on a camera's picture and choose the classes.
 - **D2. Counting** (planned). Count objects in a zone or crossing a line, with the direction for lines.

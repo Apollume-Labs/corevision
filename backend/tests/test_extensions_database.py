@@ -127,14 +127,14 @@ def test_a_failed_notice_undoes_the_change(
     assert client.get(address).json()["threshold"] == 0.5
 
 
-def test_its_metrics_are_beside_those_of_nightglass(notes: tuple[TestClient, Notes]) -> None:
+def test_its_metrics_are_beside_those_of_corevision(notes: tuple[TestClient, Notes]) -> None:
     client, _ = notes
     text_of = client.get("/metrics").text
-    assert "nightglass_notes_events 0.0" in text_of
-    assert 'nightglass_extension_active{extension="notes"} 1.0' in text_of
+    assert "corevision_notes_events 0.0" in text_of
+    assert 'corevision_extension_active{extension="notes"} 1.0' in text_of
 
 
-def test_nightglass_works_after_the_extension_was_removed(
+def test_corevision_works_after_the_extension_was_removed(
     notes: tuple[TestClient, Notes], client: TestClient
 ) -> None:
     """`client` is the backend without it, on the same database."""

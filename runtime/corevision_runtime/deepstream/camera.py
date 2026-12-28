@@ -10,8 +10,8 @@ import gi
 gi.require_version("Gst", "1.0")
 from gi.repository import Gst
 
-from nightglass_runtime.deepstream.bitstream import has_parameter_sets, parameter_sets
-from nightglass_runtime.deepstream.stats import MIN_STEP, OFFLINE_AFTER, CameraStats
+from corevision_runtime.deepstream.bitstream import has_parameter_sets, parameter_sets
+from corevision_runtime.deepstream.stats import MIN_STEP, OFFLINE_AFTER, CameraStats
 
 RETRY_EVERY = 2.0
 # Compressed frames waiting for the decoder. Above it, skip to a later key frame, so that the

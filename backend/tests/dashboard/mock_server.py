@@ -48,7 +48,7 @@ from app.core.errors import (
     Conflict,
     Forbidden,
     Invalid,
-    NightglassError,
+    CoreVisionError,
     NotFound,
     Unauthorized,
     Unavailable,
@@ -567,7 +567,7 @@ class Api(Handler):
     def call(self, path: str, body: bytes) -> None:
         try:
             status, value = self.route(path, body)
-        except NightglassError as error:
+        except CoreVisionError as error:
             self.fail(error.status, error.code, error.message, error.details)
         except ValidationError as error:
             fields = [

@@ -3,7 +3,7 @@ import threading
 
 import pytest
 
-from nightglass_runtime.deepstream.stats import (
+from corevision_runtime.deepstream.stats import (
     CameraStats,
     InferenceTimer,
     bitrate,

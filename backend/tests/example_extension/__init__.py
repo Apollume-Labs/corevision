@@ -77,4 +77,4 @@ class Notes(Extension):
         self.reloads += 1
 
     def metrics(self, db: Session) -> Iterable[Metric]:
-        yield GaugeMetricFamily("nightglass_notes_events", "Seen", value=len(self.events))
+        yield GaugeMetricFamily("corevision_notes_events", "Seen", value=len(self.events))

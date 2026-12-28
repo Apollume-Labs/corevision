@@ -291,8 +291,8 @@ def test_not_more_than_two_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
         "abcdefghijklmnopq",
         "zyxwvutsrqponmlk",
         "qwertyuiopasdfgh",
-        "nightglass nightglass",
-        "Nightglass-2026",
+        "corevision corevision",
+        "CoreVision-2026",
         "zakariae zakariae 1",
     ],
 )

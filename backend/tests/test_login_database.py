@@ -15,7 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from app.core.config import Settings
-from app.core.errors import NightglassError, TooMany
+from app.core.errors import CoreVisionError, TooMany
 from app.main import create_app
 from app.services.login import MOST_TOKENS, Credential, Identity, Login
 from tests.helpers import API, BASE_URL, error_code
@@ -67,7 +67,7 @@ def works(login: Login, secret: str, kind: str = "session") -> bool:
     return login.check(Credential.of(kind, secret)) is not None  # type: ignore[arg-type]
 
 
-def code_of(error: pytest.ExceptionInfo[NightglassError]) -> str:
+def code_of(error: pytest.ExceptionInfo[CoreVisionError]) -> str:
     return error.value.code
 
 
@@ -80,17 +80,17 @@ def test_the_setup_code_is_needed_and_works_once(login: Login) -> None:
     assert old and code
     assert len(code.replace("-", "")) == 32
     for wrong in (old, "", "0000"):
-        with pytest.raises(NightglassError) as error:
+        with pytest.raises(CoreVisionError) as error:
             login.set_up(wrong, "Admin", PASSWORD)
         assert code_of(error) == "wrong_setup_code"
-    with pytest.raises(NightglassError) as error:
+    with pytest.raises(CoreVisionError) as error:
         login.set_up(code, "Admin", "aaaaaaaaaaaaaaaa")
     assert code_of(error) == "weak_password"
     secret = login.set_up(f" {code.upper()} ", "Admin", PASSWORD).session
     assert login.is_set_up()
     assert works(login, secret)
     assert login.new_setup_code() is None
-    with pytest.raises(NightglassError) as error:
+    with pytest.raises(CoreVisionError) as error:
         login.set_up(code, "Second", PASSWORD)
     assert code_of(error) == "already_set_up"
 
@@ -102,7 +102,7 @@ def test_two_setups_at_once_make_one_account(login: Login, engine: Engine) -> No
     def try_it(name: str) -> bool:
         try:
             login.set_up(code, name, PASSWORD)
-        except NightglassError:
+        except CoreVisionError:
             return False
         return True
 
@@ -134,7 +134,7 @@ def test_log_in(login: Login, session: str) -> None:
     assert works(login, second)
     messages = set()
     for name, password in (("Admin", "wrong"), ("Nobody", PASSWORD), ("", "")):
-        with pytest.raises(NightglassError) as error:
+        with pytest.raises(CoreVisionError) as error:
             login.log_in(name, password)
         messages.add((error.value.code, error.value.message))
     assert len(messages) == 1
@@ -145,7 +145,7 @@ def test_guessing_has_to_wait_longer_each_time(
 ) -> None:
     def guess() -> int:
         """The seconds to wait. 0: the password was looked at."""
-        with pytest.raises(NightglassError) as error:
+        with pytest.raises(CoreVisionError) as error:
             login.log_in("Admin", "wrong")
         return error.value.details.get("retry_after", 0)
 
@@ -177,7 +177,7 @@ def test_many_guesses_at_once_do_not_slip_through(login: Login, session: str) ->
             login.log_in("Admin", "wrong")
         except TooMany:
             return False
-        except NightglassError:
+        except CoreVisionError:
             return True
         raise AssertionError
 
@@ -187,7 +187,7 @@ def test_many_guesses_at_once_do_not_slip_through(login: Login, session: str) ->
 
 def fail(login: Login, times: int, browser: str = "") -> None:
     for _ in range(times):
-        with pytest.raises(NightglassError) as error:
+        with pytest.raises(CoreVisionError) as error:
             login.log_in("Admin", "wrong", browser)
         assert code_of(error) == "wrong_login"
 
@@ -232,10 +232,10 @@ def test_guessing_the_old_password_ends_the_session(login: Login, session: str) 
     fail(login, 5)  # strangers do not count here
     who = person(login, session)
     for _ in range(5):
-        with pytest.raises(NightglassError) as error:
+        with pytest.raises(CoreVisionError) as error:
             login.change_password(who, "wrong", OTHER)
         assert code_of(error) == "wrong_login"
-    with pytest.raises(NightglassError) as error:
+    with pytest.raises(CoreVisionError) as error:
         login.change_password(who, PASSWORD, OTHER)
     assert code_of(error) == "login_required"
     assert not works(login, session)
@@ -272,7 +272,7 @@ def test_no_session_of_the_old_password_survives_a_change(
             assert looked.wait(20)
         login.change_password(who, PASSWORD, OTHER)
         go_on.set()
-        assert isinstance(late.exception(20), NightglassError)
+        assert isinstance(late.exception(20), CoreVisionError)
 
 
 def test_a_check_that_nobody_used_does_not_prolong(
@@ -335,10 +335,10 @@ def test_log_out(login: Login, session: str) -> None:
 
 def test_a_new_password_ends_all_sessions(login: Login, session: str) -> None:
     token = login.add_token("Prometheus", "read", None)[1]
-    with pytest.raises(NightglassError) as error:
+    with pytest.raises(CoreVisionError) as error:
         login.change_password(person(login, session), "wrong", OTHER)
     assert code_of(error) == "wrong_login"
-    with pytest.raises(NightglassError) as error:
+    with pytest.raises(CoreVisionError) as error:
         login.change_password(person(login, session), PASSWORD, "Admin Admin Admin")
     assert code_of(error) == "weak_password"
     assert works(login, session)
@@ -346,7 +346,7 @@ def test_a_new_password_ends_all_sessions(login: Login, session: str) -> None:
     assert works(login, new)
     assert not works(login, session)
     assert works(login, token, "token")
-    with pytest.raises(NightglassError):
+    with pytest.raises(CoreVisionError):
         login.log_in("Admin", PASSWORD)
     login.log_in("Admin", OTHER)
 
@@ -371,7 +371,7 @@ def test_tokens(login: Login, session: str, clock: Clock) -> None:
     assert not works(login, second, "token")
     login.remove_token(for_ever.id)
     assert not works(login, first, "token")
-    with pytest.raises(NightglassError) as error:
+    with pytest.raises(CoreVisionError) as error:
         login.remove_token(for_ever.id)
     assert code_of(error) == "token_not_found"
 
@@ -379,7 +379,7 @@ def test_tokens(login: Login, session: str, clock: Clock) -> None:
 def test_the_number_of_tokens_has_an_end(login: Login) -> None:
     for number in range(MOST_TOKENS):
         login.add_token(str(number), "read", None)
-    with pytest.raises(NightglassError) as error:
+    with pytest.raises(CoreVisionError) as error:
         login.add_token("one more", "read", None)
     assert code_of(error) == "too_many_tokens"
 
@@ -432,11 +432,11 @@ def test_from_setup_to_log_out(browser: TestClient, engine: Engine) -> None:
     assert "short" not in refused.text.replace("too short", "")
     made = browser.post(f"{API}/setup", json=data | {"password": PASSWORD})
     assert made.status_code == 204, made.text
-    set_cookie = [c for c in made.headers.get_list("Set-Cookie") if c.startswith("nightglass=")]
+    set_cookie = [c for c in made.headers.get_list("Set-Cookie") if c.startswith("corevision=")]
     for part in ("HttpOnly", "SameSite=strict", "Path=/", "Max-Age=604800"):
         assert part in set_cookie[0]
     assert "Domain" not in set_cookie[0]
-    assert browser.cookies.get("nightglass-browser")
+    assert browser.cookies.get("corevision-browser")
     assert state(browser) == {"state": "logged_in", "name": "Admin"}
     assert browser.get(f"{API}/cameras").json() == []
 
@@ -454,7 +454,7 @@ def test_from_setup_to_log_out(browser: TestClient, engine: Engine) -> None:
     assert browser.get(f"{API}/cameras").status_code == 200
     assert browser.delete(f"{API}/session").status_code == 204
     assert state(browser) == {"state": "login_required", "name": None}
-    assert browser.cookies.get("nightglass-browser")  # stays, for the next login
+    assert browser.cookies.get("corevision-browser")  # stays, for the next login
     assert error_code(browser.get(f"{API}/cameras"), 401) == "login_required"
 
     wrong = browser.post(f"{API}/session", json={"name": "Admin", "password": PASSWORD})
@@ -480,7 +480,7 @@ def test_the_log_says_what_happened_but_no_secret(
     code = login.new_setup_code()
     assert code
     entry = login.set_up(code, "Admin", PASSWORD)
-    with pytest.raises(NightglassError):
+    with pytest.raises(CoreVisionError):
         login.log_in("Admin", "wrong guess")
     token, sent = login.add_token("Lights", "control", None)
     login.remove_token(token.id)

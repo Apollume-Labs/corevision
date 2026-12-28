@@ -13,8 +13,8 @@ import pytest
 
 from tests.gst import Gst, until
 
-from nightglass_runtime.deepstream import decoders  # isort: skip
-from nightglass_runtime.deepstream.decoders import Decoders  # isort: skip
+from corevision_runtime.deepstream import decoders  # isort: skip
+from corevision_runtime.deepstream.decoders import Decoders  # isort: skip
 
 
 class Graph:

@@ -23,15 +23,15 @@ RUN g++ -std=c++17 -O2 -Wall native/model_limit.cpp -o /app/ng_model_limit \
 # From infra/deepstream/templates, see docker-compose.yml.
 COPY --from=templates nvinferserver.pbtxt.tmpl templates/
 COPY labels labels
-COPY nightglass_runtime nightglass_runtime
+COPY corevision_runtime corevision_runtime
 COPY smoke.py .
 # Compose has to set NVIDIA_DRIVER_CAPABILITIES as well: decoding and encoding need "video".
 ENV NVIDIA_DRIVER_CAPABILITIES=all PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 # GStreamer keeps the list of its plugins in the home folder.
-RUN useradd --system --uid 10001 --create-home --shell /usr/sbin/nologin nightglass
-USER nightglass
+RUN useradd --system --uid 10001 --create-home --shell /usr/sbin/nologin corevision
+USER corevision
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3 \
     CMD ["python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=4)"]
 ENTRYPOINT []
-CMD ["python3", "-m", "uvicorn", "--factory", "nightglass_runtime.api:create_deepstream_app", "--host", "0.0.0.0", "--port", "8080", "--no-access-log"]
+CMD ["python3", "-m", "uvicorn", "--factory", "corevision_runtime.api:create_deepstream_app", "--host", "0.0.0.0", "--port", "8080", "--no-access-log"]

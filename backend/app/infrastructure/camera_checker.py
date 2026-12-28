@@ -78,7 +78,7 @@ class RtspCameraChecker:
             address = self._choose_address(parts, deadline)
             _Conversation(parts, address, deadline).describe()
         except TooEarly:
-            reason = "Not checked yet, because Nightglass has just started. Check it again."
+            reason = "Not checked yet, because CoreVision has just started. Check it again."
             return CheckResult(CameraStatus.UNKNOWN, reason)
         except _Offline as error:
             return CheckResult(CameraStatus.OFFLINE, str(error))
@@ -116,7 +116,7 @@ class RtspCameraChecker:
             if not is_this_machine(address) and not self._own_services.has(address, deadline)
         ]
         if not allowed:
-            raise Invalid("camera_address_not_allowed", "This is a service of Nightglass itself.")
+            raise Invalid("camera_address_not_allowed", "This is a service of CoreVision itself.")
         for address in allowed:
             if any(address in network for network in self._allowed):
                 return str(address), parts.port or DEFAULT_PORTS[parts.scheme]
@@ -186,7 +186,7 @@ class _Conversation:
             f"DESCRIBE {self._url} RTSP/1.0",
             f"CSeq: {self._sequence}",
             "Accept: application/sdp",
-            "User-Agent: Nightglass",
+            "User-Agent: CoreVision",
         ]
         if login:
             lines.append(f"Authorization: {login}")

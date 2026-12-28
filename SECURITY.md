@@ -6,7 +6,7 @@ Please do not open a public issue. Use **Security > Report a vulnerability** on 
 GitHub page of this repository, which opens a private conversation with the maintainers.
 Only the latest version gets fixes.
 
-## What to know when you run Nightglass
+## What to know when you run CoreVision
 
 - **There is one account, and it can do everything.** The dashboard, the API, the events and the live
   video need a login or an API token ([ADR 0006](docs/adr/0006-login.md)). Only `/health`, `/health/live`,
@@ -15,9 +15,9 @@ Only the latest version gets fixes.
   computers: without HTTPS, others in the network could read the password, so the login is refused there.
 - **These have no login, or only a password in `.env`:** Triton on 8001 and 8002, PostgreSQL on 5432, and the
   RTSP previews when `compose.rtsp.yml` is used. Programs on your computer can reach them.
-- **Whoever controls the computer controls Nightglass**, and can make a new account from there.
+- **Whoever controls the computer controls CoreVision**, and can make a new account from there.
 - **Browsers do not keep cookies of `localhost` apart by port.** Another program on this computer that you
-  open in the same browser gets the cookie of Nightglass. Do not open ones there that you do not trust.
+  open in the same browser gets the cookie of CoreVision. Do not open ones there that you do not trust.
 - **Guessing is slowed down, never stopped.** After 5 wrong passwords each further attempt has to wait, up to a
   minute. While somebody keeps guessing, a browser that never logged in before may not get in at all.
   Browsers that are logged in, or were before, are not affected. Otherwise make a new account with

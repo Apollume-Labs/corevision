@@ -1,7 +1,7 @@
 [project]
-name = "nightglass-runtime"
+name = "corevision-runtime"
 version = "0.1.0"
-description = "Video runtime for Nightglass, real-time AI on live video"
+description = "Video runtime for CoreVision, real-time AI on live video"
 requires-python = "==3.12.*"
 license = "MIT"
 # The first two are part of the DeepStream image, in these versions.
@@ -40,13 +40,13 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "S", "T20"]
 "tests/**" = ["S", "T20"]
 "smoke.py" = ["S", "T20"]
 # gi.require_version must come before the import.
-"nightglass_runtime/deepstream/{worker,camera,decoders}.py" = ["E402"]
+"corevision_runtime/deepstream/{worker,camera,decoders}.py" = ["E402"]
 
 [tool.mypy]
 python_version = "3.12"
 platform = "linux"
 strict = true
-files = ["nightglass_runtime", "tests", "smoke.py"]
+files = ["corevision_runtime", "tests", "smoke.py"]
 plugins = ["pydantic.mypy"]
 
 # PyGObject has no types, so what comes out of GStreamer is untyped.

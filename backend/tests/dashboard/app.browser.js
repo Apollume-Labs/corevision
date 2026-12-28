@@ -161,7 +161,7 @@ const playing = () => $("video") && !$("video").classList.contains("covered");
 // ---- Tests
 
 test("the version is shown when the page is opened at System", async () => {
-  await until(shows("Nightglass 9.8.7 by Apollume"));
+  await until(shows("CoreVision 9.8.7 by Apollume"));
 });
 
 test("a double click starts a pipeline and does not stop it again, and the reverse", async () => {
@@ -318,7 +318,7 @@ test("a failed start is said and shown in the same words, with the original in D
   await until(() => key(`p:${id}:run`).textContent === "Try again", 500); // at once
   const words = all(".note p").map((p) => p.textContent);
   assert.deepEqual(words, [
-    "The video part of Nightglass does not answer. Open System. When Video says Working, press Try again.",
+    "The video part of CoreVision does not answer. Open System. When Video says Working, press Try again.",
     "The video runtime cannot be reached.",
   ]);
   await until(() => document.getElementById("announce").textContent === words[0]);
@@ -496,7 +496,7 @@ for (const part of ["api", "database"]) {
     assert.equal($(".screen-title").textContent, "Stopped");
     world[part] = false;
     refresh();
-    await until(shows("Nightglass cannot read the state now."));
+    await until(shows("CoreVision cannot read the state now."));
     assert.equal(main.textContent.toLowerCase().includes("stopped"), false);
     assert.deepEqual(all("#pipeline-choice option").map((o) => o.textContent), ["Second", name]);
   });

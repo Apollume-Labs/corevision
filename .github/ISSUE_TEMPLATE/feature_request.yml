@@ -1,5 +1,5 @@
 name: Feature request
-description: Something Nightglass should do
+description: Something CoreVision should do
 labels: [enhancement]
 body:
   - type: textarea
@@ -11,4 +11,4 @@ body:
   - type: textarea
     id: idea
     attributes:
-      label: How could Nightglass help?
+      label: How could CoreVision help?

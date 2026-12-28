@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 
-from nightglass_runtime import supervisor as supervisor_module
-from nightglass_runtime.contract import Refused, Start
-from nightglass_runtime.run import MAX_LOG_LINES, MAX_STRANGE, MAX_TEXT, Limits, Run
+from corevision_runtime import supervisor as supervisor_module
+from corevision_runtime.contract import Refused, Start
+from corevision_runtime.run import MAX_LOG_LINES, MAX_STRANGE, MAX_TEXT, Limits, Run
 from tests.conftest import (
     PASSWORD,
     Bench,
@@ -406,7 +406,7 @@ def test_folders_are_removed(play: RunScenario, monkeypatch: pytest.MonkeyPatch)
 def test_noise_is_limited_and_masked(
     play: RunScenario, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from nightglass_runtime.logs import JsonFormatter
+    from corevision_runtime.logs import JsonFormatter
 
     caplog.set_level(logging.INFO)
 

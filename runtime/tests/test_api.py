@@ -6,10 +6,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from nightglass_runtime.api import MAX_BODY, create_app
-from nightglass_runtime.contract import Start
-from nightglass_runtime.reports import Outbox
-from nightglass_runtime.supervisor import Supervisor
+from corevision_runtime.api import MAX_BODY, create_app
+from corevision_runtime.contract import Start
+from corevision_runtime.reports import Outbox
+from corevision_runtime.supervisor import Supervisor
 from tests.conftest import PASSWORD, FakeEngine, request
 
 

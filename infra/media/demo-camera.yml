@@ -1,4 +1,4 @@
-# A camera to try Nightglass with: plays infra/media/clips/street.mp4 in a loop.
+# A camera to try CoreVision with: plays infra/media/clips/street.mp4 in a loop.
 # Use rtsp://demo-camera:8554/cam-1, up to cam-8, as camera addresses.
 logLevel: info
 rtmp: false

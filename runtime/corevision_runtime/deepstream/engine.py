@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from string import Template
 
-from nightglass_runtime.contract import Refused, Start
-from nightglass_runtime.labels import read_labels
+from corevision_runtime.contract import Refused, Start
+from corevision_runtime.labels import read_labels
 
 
 @dataclass(frozen=True)
@@ -55,7 +55,7 @@ class DeepStreamEngine:
         return [
             sys.executable,
             "-m",
-            "nightglass_runtime.deepstream.worker",
+            "corevision_runtime.deepstream.worker",
             str(config),
             self.triton_url,
         ]

@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from nightglass_runtime.reports import MAX_REQUEST_BYTES, Outbox, send_reports
+from corevision_runtime.reports import MAX_REQUEST_BYTES, Outbox, send_reports
 from tests.conftest import waiting
 
 

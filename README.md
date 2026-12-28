@@ -1,8 +1,8 @@
-# Nightglass
+# CoreVision
 
 **Detection on your own cameras, on your own computer.**
 
-Nightglass is an open-source platform for real-time AI on live video, built by
+CoreVision is an open-source platform for real-time AI on live video, built by
 [Apollume](https://apollume.com) and created by Zakariae Mrabet. Register your
 cameras, choose a model, and manage the pipelines that connect them.
 

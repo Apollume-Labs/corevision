@@ -1,4 +1,4 @@
-"""Who may use Nightglass: one administrator, their sessions, and tokens for other programs.
+"""Who may use CoreVision: one administrator, their sessions, and tokens for other programs.
 
 The rules are in docs/adr/0006-login.md.
 """

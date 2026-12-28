@@ -1,6 +1,6 @@
 # Runs every check on a throwaway Postgres:
 #   docker compose -f compose.test.yml up --build --abort-on-container-exit --exit-code-from checks
-name: nightglass-test
+name: corevision-test
 
 services:
   checks:

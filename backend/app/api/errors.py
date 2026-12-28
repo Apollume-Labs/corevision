@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy.exc import OperationalError, TimeoutError
 from starlette.exceptions import HTTPException
 
-from app.core.errors import NightglassError
+from app.core.errors import CoreVisionError
 from app.core.logging import request_id_var
 
 logger = logging.getLogger(__name__)
@@ -54,8 +54,8 @@ def _field_name(part: str | int) -> str:
 
 
 def add_error_handlers(app: FastAPI) -> None:
-    @app.exception_handler(NightglassError)
-    async def domain_error(_: Request, error: NightglassError) -> JSONResponse:
+    @app.exception_handler(CoreVisionError)
+    async def domain_error(_: Request, error: CoreVisionError) -> JSONResponse:
         return error_response(error.status, error.code, error.message, error.details, error.headers)
 
     @app.exception_handler(RequestValidationError)

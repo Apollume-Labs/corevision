@@ -1,6 +1,6 @@
 import base64
 
-from nightglass_runtime.deepstream.bitstream import START, has_parameter_sets, parameter_sets
+from corevision_runtime.deepstream.bitstream import START, has_parameter_sets, parameter_sets
 
 SPS, PPS, KEY = b"\x67\x42\x00\x1f", b"\x68\xce", b"\x65\x88\x80"
 

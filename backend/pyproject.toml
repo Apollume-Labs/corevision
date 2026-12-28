@@ -1,7 +1,7 @@
 [project]
-name = "nightglass-backend"
+name = "corevision-backend"
 version = "0.1.0"
-description = "Control API for Nightglass, real-time AI on live video"
+description = "Control API for CoreVision, real-time AI on live video"
 requires-python = "==3.12.*"
 license = "MIT"
 dependencies = [

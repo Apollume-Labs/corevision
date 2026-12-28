@@ -64,7 +64,7 @@ const CAMERA_HELP = [
   [/model does not answer/i, "The camera works, but the detection does not answer.", "Look at Detection (Triton) on the System page."],
   [/decoder stopped/i, "Its video cannot be read any more.", "Stop the pipeline, then start it again.", false],
   [/cannot be decoded/i, "Its video cannot be read.", "Check the network connection of the camera, and that it sends H.264 or H.265."],
-  [/ended the stream/i, "It stopped sending video.", "Nightglass keeps trying. If it stays like this, restart the camera."],
+  [/ended the stream/i, "It stopped sending video.", "CoreVision keeps trying. If it stays like this, restart the camera."],
   [/host name could not be found/i, "Its name is not known in your network.", CHECK_ADDRESS],
   [/connection was refused|not RTSP/i, "Something answers there, but not a camera stream.", "Check the address and its port. Cameras often use 554."],
 ];
@@ -104,7 +104,7 @@ export function modelStatus(status, current = true) {
   };
 }
 
-const RESTART = "Restart Nightglass if this stays for more than 2 minutes.";
+const RESTART = "Restart CoreVision if this stays for more than 2 minutes.";
 const NO_DATABASE = `Cameras, models and pipelines cannot be read now. ${RESTART}`;
 
 // `ready` is the answer of /health/ready, `error` what it failed with, `reachable` whether the API
@@ -114,14 +114,14 @@ export function systemHealth({ ready = null, error = null, reachable = null }) {
   const unknown = (name) => item(name, "idle", reachable === null ? "Checking" : "Unknown");
   if (reachable === false) {
     return [
-      item("Nightglass", "bad", "Not answering", `Check that it is running. This page connects again by itself. ${RESTART}`),
+      item("CoreVision", "bad", "Not answering", `Check that it is running. This page connects again by itself. ${RESTART}`),
       unknown("Database"),
       unknown("Detection (Triton)"),
       unknown("Video"),
     ];
   }
-  if (!ready && !error) return ["Nightglass", "Database", "Detection (Triton)", "Video"].map(unknown);
-  const apiItem = item("Nightglass", "ok", "Working");
+  if (!ready && !error) return ["CoreVision", "Database", "Detection (Triton)", "Video"].map(unknown);
+  const apiItem = item("CoreVision", "ok", "Working");
   if (!ready) {
     const database =
       error.code === "database_unavailable"

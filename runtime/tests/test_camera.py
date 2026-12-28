@@ -8,10 +8,10 @@ from typing import Any
 
 import pytest
 
-from nightglass_runtime.deepstream.stats import CameraStats
+from corevision_runtime.deepstream.stats import CameraStats
 from tests.gst import Gst, Server, until
 
-from nightglass_runtime.deepstream import camera  # isort: skip
+from corevision_runtime.deepstream import camera  # isort: skip
 
 VIDEO = "videotestsrc is-live=true ! video/x-raw,width=320,height=240,framerate=25/1 "
 H264 = VIDEO + "! openh264enc gop-size=5 ! h264parse ! rtph264pay name=pay0 pt=96 "

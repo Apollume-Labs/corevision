@@ -50,11 +50,11 @@ results without NVIDIA's written permission (`LicenseAgreementContainer.pdf` in 
 
 ## Consequences
 
-- **DeepStream is not open source.** It is under the NVIDIA DeepStream licence. Nightglass ships only
+- **DeepStream is not open source.** It is under the NVIDIA DeepStream licence. CoreVision ships only
   its own MIT files and a Dockerfile; users pull the base image from NVIDIA and build locally. Do not
   push the built image to a registry.
 - The licence allows use on NVIDIA GPUs only, and excludes uses where a failure could cause injury or
-  death. Nightglass must not be presented as a safety system.
+  death. CoreVision must not be presented as a safety system.
 - In the first seconds of a pipeline some frames are dropped while inference warms up.
 - With four cameras the delay of the preview differs from run to run. Finding the cause is open work.
 - NVIDIA describes DeepStream on WSL2 with limits; native Linux was not tested.

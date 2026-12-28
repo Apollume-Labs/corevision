@@ -5,12 +5,12 @@ fixed. Still open is the list "To be tried before it is accepted".
 
 ## Context
 
-Without a login, Nightglass is safe only because every port is on 127.0.0.1 and requests from foreign web
+Without a login, CoreVision is safe only because every port is on 127.0.0.1 and requests from foreign web
 pages are refused. Whoever wants to look at it from another computer has to put a proxy with a login in front.
 
 The login must protect the dashboard, the API, the events and the live video, for people and for other programs.
 
-What it does not protect against: somebody who controls the computer that Nightglass runs on. They can read the
+What it does not protect against: somebody who controls the computer that CoreVision runs on. They can read the
 database and the video in any case.
 
 ## Decision

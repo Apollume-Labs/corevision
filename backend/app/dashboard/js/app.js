@@ -79,8 +79,8 @@ function oldness() {
   if (store.reachable === false) {
     const at = lastAnswerAt();
     return at
-      ? `Nightglass does not answer. Everything except the live picture is from ${clock(at)}. Connecting again by itself.`
-      : "Nightglass does not answer. Connecting again by itself.";
+      ? `CoreVision does not answer. Everything except the live picture is from ${clock(at)}. Connecting again by itself.`
+      : "CoreVision does not answer. Connecting again by itself.";
   }
   if (!store.error || !store.pipelines) return "";
   const why = store.error.code === "database_unavailable" ? "The database does not answer." : "The lists cannot be read.";
@@ -136,7 +136,7 @@ function open() {
     extensions,
     params: route ? route.match.slice(1).filter(Boolean).map(Number) : [],
     title(text) {
-      document.title = text === "Live" ? "Nightglass" : `${text} · Nightglass`;
+      document.title = text === "Live" ? "CoreVision" : `${text} · CoreVision`;
     },
     navigate(address) {
       location.hash = address;

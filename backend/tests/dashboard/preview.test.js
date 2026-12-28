@@ -41,7 +41,7 @@ test("a camera that has not sent anything yet is connecting", () => {
 test("no old state is shown as the state of now", () => {
   for (const state of ["CREATED", "STARTING", "STOPPING", "STOPPED", "ERROR"]) {
     const view = previewView({ state, player: "connecting", current: false });
-    assert.deepEqual(view, { picture: false, title: "Unknown", text: "Nightglass cannot read the state now." });
+    assert.deepEqual(view, { picture: false, title: "Unknown", text: "CoreVision cannot read the state now." });
   }
   assert.match(previewView({ state: "RUNNING", player: "failed" }).text, /^The pipeline runs/);
   assert.equal(previewView({ state: "RUNNING", player: "failed", current: false }).text, "The video does not reach this browser. Trying again.");

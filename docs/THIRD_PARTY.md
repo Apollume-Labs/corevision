@@ -1,6 +1,6 @@
 # Third-party licences
 
-Nightglass itself is [MIT](../LICENSE). It uses the software below. Only the dashboard's font
+CoreVision itself is [MIT](../LICENSE). It uses the software below. Only the dashboard's font
 is copied into this repository. Versions of the Python packages are in `backend/uv.lock`.
 
 ## In this repository
@@ -44,7 +44,7 @@ PostgreSQL is always used. `demo-camera` comes with `--profile demo`, the others
 | MediaMTX, service `media` | MIT |
 | MediaMTX with FFmpeg, service `demo-camera` and the clip script | MIT, and **GPL for its FFmpeg**. Only for the demo, not needed by the product |
 
-Nightglass does not redistribute these images. The `runtime` image is built on your computer and
+CoreVision does not redistribute these images. The `runtime` image is built on your computer and
 contains NVIDIA software: do not push it to a registry. The API works without the `gpu` profile, but
 models can only be registered and pipelines only started with it.
 

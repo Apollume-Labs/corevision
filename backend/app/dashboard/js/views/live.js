@@ -226,7 +226,7 @@ export default function live(root, page) {
       const help = out && isCurrent() && pipeline.state === "RUNNING" ? cameraHelp(camera.status === "offline" ? camera.status_reason : "no video received") : null;
       return [
         h("p", { class: "screen-title" }, view.title),
-        help && [h("p", {}, help.wrong), h("p", {}, help.check), help.keepsTrying && h("p", {}, "Nightglass keeps trying.")],
+        help && [h("p", {}, help.wrong), h("p", {}, help.check), help.keepsTrying && h("p", {}, "CoreVision keeps trying.")],
         view.text && h("p", {}, view.text),
         pipeline.state !== "RUNNING" && controls.main(pipeline, "primary"),
       ];

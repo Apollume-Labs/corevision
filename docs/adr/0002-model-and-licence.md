@@ -4,7 +4,7 @@ Status: accepted, 2026-12-26
 
 ## Context
 
-Nightglass is MIT. The default model must not add obligations that MIT users do not expect, which
+CoreVision is MIT. The default model must not add obligations that MIT users do not expect, which
 excludes AGPL-3.0 detectors. Triton must serve it, with one batch holding several cameras.
 
 ## Decision

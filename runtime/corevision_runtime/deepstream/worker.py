@@ -1,6 +1,6 @@
-"""Runs one pipeline: python -m nightglass_runtime.deepstream.worker CONFIG TRITON_HOST:PORT
+"""Runs one pipeline: python -m corevision_runtime.deepstream.worker CONFIG TRITON_HOST:PORT
 
-How it talks to the supervisor is described in nightglass_runtime/engine.py.
+How it talks to the supervisor is described in corevision_runtime/engine.py.
 """
 
 import contextlib
@@ -24,11 +24,11 @@ gi.require_version("GstApp", "1.0")
 gi.require_version("GstRtspServer", "1.0")
 from gi.repository import GLib, Gst, GstRtspServer
 
-from nightglass_runtime.contract import Start
-from nightglass_runtime.deepstream import batch
-from nightglass_runtime.deepstream.camera import CameraReader
-from nightglass_runtime.deepstream.decoders import Decoders
-from nightglass_runtime.deepstream.stats import (
+from corevision_runtime.contract import Start
+from corevision_runtime.deepstream import batch
+from corevision_runtime.deepstream.camera import CameraReader
+from corevision_runtime.deepstream.decoders import Decoders
+from corevision_runtime.deepstream.stats import (
     CameraStats,
     InferenceTimer,
     bitrate,

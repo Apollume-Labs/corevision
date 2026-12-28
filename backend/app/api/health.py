@@ -10,7 +10,7 @@ router = APIRouter(prefix="/health", tags=["health"])
 # These two are async: they answer even when every worker thread is busy.
 @router.get("")
 async def health() -> dict[str, str]:
-    return {"status": "healthy", "service": "nightglass-backend"}
+    return {"status": "healthy", "service": "corevision-backend"}
 
 
 @router.get("/live")

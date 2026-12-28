@@ -25,7 +25,7 @@ export default function models(root, page) {
       refresh,
       button("Add a detection model", register, { kind: "primary", "data-key": "add" }),
     ),
-    h("p", { class: "lead" }, "A model decides what Nightglass can recognise. Triton, the detection server, runs it."),
+    h("p", { class: "lead" }, "A model decides what CoreVision can recognise. Triton, the detection server, runs it."),
     next,
     body,
   );
@@ -135,7 +135,7 @@ export default function models(root, page) {
       content: [
         field("triton_model_name", "Model in Triton", offer),
         state,
-        field("name", "Name", name, "How it is called in Nightglass."),
+        field("name", "Name", name, "How it is called in CoreVision."),
         h(
           "details",
           {},
@@ -143,7 +143,7 @@ export default function models(root, page) {
           field("triton_model_version", "Version", version),
           field("labels_file", "Labels file", labels, "A file in infra/labels. Empty: the 80 COCO classes."),
           field("input_shape", "Input size", shape, "Height x width. Empty: 640x640."),
-          field("parser_type", "Output format", parser, "Nightglass reads the output of YOLOX models."),
+          field("parser_type", "Output format", parser, "CoreVision reads the output of YOLOX models."),
         ),
       ],
       submitLabel: "Add model",

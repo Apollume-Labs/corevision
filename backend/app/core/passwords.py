@@ -18,7 +18,7 @@ _WAIT_SECONDS = 2.0
 
 # Parts of long passwords that everybody tries, the longest first.
 _KNOWN = (
-    "nightglass",
+    "corevision",
     "qwertyuiopasdfghjklzxcvbnm",
     "qwertyuiopasdfghjkl",
     "qwertyuiopasdf",
