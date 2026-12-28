@@ -77,9 +77,14 @@ test("a taken name or port is shown at its field", () => {
   assert.deepEqual(Object.keys(describe(new ApiError(409, "port_taken", "Taken.")).fields), ["output_rtsp_port"]);
 });
 
+test("a labels file of another model is said at the names file", () => {
+  const error = new ApiError(422, "classes_do_not_match", "The model tells 3 classes apart, but the labels file has 80 names.");
+  assert.deepEqual(Object.keys(describe(error).fields), ["labels_file"]);
+});
+
 test("a state conflict says what the pipeline does now", () => {
   const error = new ApiError(409, "invalid_state", "Pipeline 'a' is RUNNING.", { state: "RUNNING" });
-  assert.equal(describe(error).message, "This pipeline is running already.");
+  assert.equal(describe(error).message, "This scenario is running already.");
 });
 
 test("odd details and unexpected errors do not break the message", () => {

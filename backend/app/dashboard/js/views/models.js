@@ -1,14 +1,21 @@
 import { api } from "../api.js";
-import { h, memo, replace } from "../dom.js";
+import { h, memo } from "../dom.js";
 import { nextStep } from "../first-steps.js";
-import { looksFor, modelStatus } from "../status.js";
-import { drop, isCurrent, put, readModels, store, subscribe } from "../store.js";
-import { announce, button, confirmDialog, empty, errorNote, field, formDialog, loading, nextNote, objectNames, setDisabled, statusLabel } from "../widgets.js";
+import { count } from "../format.js";
+import { icon } from "../icons.js";
+import { copyOf, pictureOfKind } from "../pictures.js";
+import { looksFor, modelStatus, pipelineStatus } from "../status.js";
+import { drop, isCurrent, readModels, store, subscribe } from "../store.js";
+import { announce, bar, button, confirmDialog, empty, errorNote, loading, nextNote, objectNames, setDisabled, statusLabel } from "../widgets.js";
 
 export default function models(root, page) {
-  const body = h("div", {}, loading("Asking Triton for the state of the models"));
+  const body = h("div", { class: "split-main" }, loading("Asking Triton for the state of the models"));
+  const detail = h("aside", { class: "detail", "aria-label": "The chosen model", hidden: true });
+  const split = h("div", { class: "split" }, body, detail);
+  let chosen = null; // id
   const next = h("div", {});
   const rebuild = memo(body);
+  const rebuildDetail = memo(detail);
   const rebuildNext = memo(next);
   const refresh = button("Check again", async () => {
     setDisabled(refresh, true);
@@ -18,16 +25,14 @@ export default function models(root, page) {
     refresh.textContent = "Check again";
   });
   root.append(
-    h(
-      "div",
-      { class: "page-head" },
+    bar(
       h("h1", { tabindex: "-1" }, "Models"),
+      h("p", { class: "quiet" }, "A model decides what CoreVision can see. Triton, the detection server, runs it."),
       refresh,
-      button("Add a detection model", register, { kind: "primary", "data-key": "add" }),
+      h("a", { class: "button primary", href: "#/models/add", "data-key": "add" }, icon("plus", 16, 2.2), "Add a model"),
     ),
-    h("p", { class: "lead" }, "A model decides what CoreVision can recognise. Triton, the detection server, runs it."),
-    next,
-    body,
+    h("div", { class: "simple above" }, next),
+    split,
   );
 
   // Slowly: each time Triton is asked, and without it that takes seconds.
@@ -46,44 +51,74 @@ export default function models(root, page) {
     if (!list) return;
     const step = list.length > 0 ? nextStep(store) : null;
     rebuildNext(step, () => step && nextNote(step));
-    rebuild([list, isCurrent()], () =>
+    const model = list.find((m) => m.id === chosen) ?? list[0] ?? null;
+    split.classList.toggle("with-detail", model !== null);
+    detail.hidden = model === null;
+    rebuild([list, model?.id, isCurrent(), usedBy()], () =>
       list.length === 0
-        ? empty("No models yet", "Add a model that Triton offers. Pipelines use it to detect objects.")
-        : h("ul", { class: "rows" }, list.map(row)),
+        ? empty("No models yet", "Add a model that Triton offers. Scenarios use it to see objects.", h("a", { class: "button primary", href: "#/models/add" }, "Add a model"))
+        : h(
+            "table",
+            { class: "models" },
+            h("caption", { class: "visually-hidden" }, "Models"),
+            h("thead", {}, h("tr", {}, ["Model", "Can see", "Used by", "State"].map((t) => h("th", { scope: "col" }, t)))),
+            h("tbody", {}, list.map((m) => row(m, m === model))),
+          ),
+    );
+    if (model) rebuildDetail([model, isCurrent(), usedBy()], () => about(model));
+  }
+
+  // The scenarios of each model.
+  const usedBy = () => (store.pipelines ?? []).map((p) => [p.model_id, p.id, p.name]);
+  const usersOf = (model) => (store.pipelines ?? []).filter((p) => p.model_id === model.id);
+
+  function row(model, isChosen) {
+    const picture = (model.classes ?? []).map(pictureOfKind).find(Boolean);
+    const choose = () => {
+      chosen = model.id;
+      draw();
+    };
+    return h(
+      "tr",
+      { class: isChosen ? "chosen" : null, onClick: choose },
+      h("td", {}, h("button", { type: "button", class: "event-name", "aria-pressed": String(isChosen), "data-key": `m:${model.id}` }, h("span", { class: "event-cut" }, picture ? copyOf(picture) : icon("model", 18)), model.name)),
+      h("td", {}, model.classes ? count(model.classes.length, "kind") : "Not known now"),
+      h("td", {}, count(usersOf(model).length, "scenario")),
+      h("td", {}, statusLabel(modelStatus(model.status, isCurrent()))),
     );
   }
 
-  page.onLeave(subscribe(draw));
-
-  function row(model) {
+  function about(model) {
     const status = modelStatus(model.status, isCurrent());
-    return h(
-      "li",
-      { class: "row" },
+    const pictures = (model.classes ?? []).filter(pictureOfKind).slice(0, 4);
+    const users = usersOf(model);
+    return [
+      h("div", { class: "object-name" }, h("h2", {}, model.name), statusLabel(status)),
+      status.reason && h("p", { class: "reason" }, status.reason),
+      pictures.length > 0 && h("div", { class: "kind-pictures" }, pictures.map((name) => h("figure", {}, copyOf(pictureOfKind(name)), h("figcaption", {}, name)))),
+      objectNames(looksFor(model), `looks:${model.id}`, "Looks for: "),
+      h("h3", {}, "How it is loaded"),
       h(
-        "div",
-        { class: "row-main" },
-        h("h2", {}, model.name),
-        objectNames(looksFor(model), `m:${model.id}`, "Looks for: "),
-        h("p", { class: "quiet" }, `${model.triton_model_name}, version ${model.triton_model_version}, input ${model.input_shape ?? "640x640"}`),
-        status.reason && h("p", { class: "reason" }, status.reason),
+        "dl",
+        { class: "facts" },
+        [
+          ["Folder", model.triton_model_name],
+          ["Version", model.triton_model_version],
+          ["Picture size", model.input_shape ?? "640x640"],
+          ["Names", model.labels_file ?? "80 of COCO"],
+          ["Output format", model.parser_type ?? "yolox"],
+        ].map(([term, value]) => h("div", {}, h("dt", {}, term), h("dd", { class: "code" }, value))),
       ),
-      statusLabel(status),
-      h(
-        "div",
-        { class: "actions" },
-        button("Delete", () => remove(model), {
-          "data-key": `m:${model.id}:delete`,
-          "aria-label": `Delete ${model.name}`,
-        }),
-      ),
-    );
+      h("h3", {}, "Where it works"),
+      users.length === 0 ? h("p", { class: "quiet" }, "No scenario uses it.") : h("ul", { class: "plain" }, users.map((p) => h("li", {}, h("a", { href: `#/live/${p.id}`, "data-key": `m:${model.id}:p${p.id}` }, p.name), statusLabel(pipelineStatus(p.state, isCurrent()))))),
+      h("div", { class: "actions" }, button("Delete", () => remove(model), { "data-key": `m:${model.id}:delete`, "aria-label": `Delete ${model.name}` })),
+    ];
   }
 
   function remove(model) {
     confirmDialog({
       title: `Delete ${model.name}?`,
-      text: "The files in Triton stay. Pipelines that use the model cannot start until you choose another one.",
+      text: "The files in Triton stay. Scenarios that use the model cannot start until you choose another one.",
       label: "Delete model",
       busyLabel: "Deleting",
       async action() {
@@ -94,73 +129,5 @@ export default function models(root, page) {
     });
   }
 
-  function register() {
-    const offer = h("select", { required: true, disabled: true }, h("option", { value: "" }, "Asking Triton"));
-    const state = h("div", {});
-    const name = h("input", { type: "text", required: true, maxlength: 100, autocomplete: "off" });
-    const version = h("input", { type: "text", inputmode: "numeric", required: true, pattern: "[1-9][0-9]{0,17}", title: "Version must be a whole number from 1.", value: "1" });
-    const labels = h("input", { type: "text", maxlength: 255, autocomplete: "off", spellcheck: "false" });
-    const shape = h("input", { type: "text", pattern: "[1-9][0-9]{0,4}x[1-9][0-9]{0,4}", title: "Input size must look like 640x640.", placeholder: "640x640", autocomplete: "off" });
-    const parser = h("input", { type: "text", pattern: "[a-z0-9_\\-]{1,50}", title: "Output format must be small letters and numbers.", value: "yolox", autocomplete: "off", spellcheck: "false" });
-    let suggested = "";
-    offer.addEventListener("change", () => {
-      if (name.value === suggested) name.value = suggested = offer.value;
-    });
-
-    async function ask() {
-      replace(state);
-      offer.disabled = true;
-      replace(offer, h("option", { value: "" }, "Asking Triton"));
-      try {
-        const names = await api.tritonModels(page.signal);
-        const known = new Set((store.models ?? []).map((m) => m.triton_model_name));
-        replace(
-          offer,
-          h("option", { value: "" }, names.length > 0 ? "Choose a model" : "Triton has no models"),
-          names.map((n) => h("option", { value: n }, known.has(n) ? `${n} (added already)` : n)),
-        );
-        offer.disabled = names.length === 0;
-        if (names.length === 0) {
-          replace(state, h("p", { class: "note" }, "Put a model in infra/triton/model_repo and restart Triton. docs/MODEL_ONBOARDING.md shows how."));
-        } else offer.focus();
-      } catch (error) {
-        if (page.signal.aborted) return;
-        replace(offer, h("option", { value: "" }, "Not known"));
-        replace(state, errorNote(error, { retry: ask }));
-      }
-    }
-
-    formDialog({
-      title: "Add a detection model",
-      content: [
-        field("triton_model_name", "Model in Triton", offer),
-        state,
-        field("name", "Name", name, "How it is called in CoreVision."),
-        h(
-          "details",
-          {},
-          h("summary", {}, "More settings"),
-          field("triton_model_version", "Version", version),
-          field("labels_file", "Labels file", labels, "A file in infra/labels. Empty: the 80 COCO classes."),
-          field("input_shape", "Input size", shape, "Height x width. Empty: 640x640."),
-          field("parser_type", "Output format", parser, "CoreVision reads the output of YOLOX models."),
-        ),
-      ],
-      submitLabel: "Add model",
-      busyLabel: "Adding",
-      async submit() {
-        const saved = await api.createModel({
-          name: name.value.trim(),
-          triton_model_name: offer.value,
-          triton_model_version: version.value.trim(),
-          labels_file: labels.value.trim() || null,
-          input_shape: shape.value.trim() || null,
-          parser_type: parser.value.trim() || null,
-        });
-        put("models", saved);
-        announce(`${saved.name} is added`);
-      },
-    });
-    ask();
-  }
+  page.onLeave(subscribe(draw)); // draws at once
 }

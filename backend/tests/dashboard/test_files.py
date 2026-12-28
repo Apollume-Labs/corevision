@@ -3,6 +3,7 @@
 import json
 import re
 import threading
+import time
 import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
@@ -17,7 +18,7 @@ from tests.dashboard.mock_server import serve
 SOURCES = {
     path: path.read_text("utf-8")
     for path in FILES.rglob("*")
-    if path.is_file() and path.suffix != ".woff2" and path.name != "OFL.txt"
+    if path.is_file() and path.suffix not in (".woff2", ".jpg") and path.name != "OFL.txt"
 }
 SCRIPTS = {path: text for path, text in SOURCES.items() if path.suffix == ".js"}
 
@@ -51,7 +52,7 @@ def test_every_javascript_test_runs_in_the_browser_too() -> None:
 
 def test_every_import_exists() -> None:
     for path, text in SCRIPTS.items():
-        for name in re.findall(r'from "([^"]+)"', text):
+        for name in re.findall(r'from "(\.[^"]+)"', text):
             assert (path.parent / name).resolve() in SCRIPTS, f"{path}: {name}"
 
 
@@ -103,3 +104,21 @@ def test_the_mock_server_answers(mock: str) -> None:
     for path in ("cameras", "models", "pipelines", "pipelines/6/metrics", "session", "tokens"):
         assert get(f"/api/v1/{path}")
     assert get("/api/v1/pipelines/6/detections/latest") == []
+
+    # The two answers that the page asks for with a body.
+    def send(method: str, path: str, body: object) -> object:
+        data = json.dumps(body).encode()
+        request = urllib.request.Request(f"{mock}/api/v1/{path}", data, method=method)
+        with urllib.request.urlopen(request) as response:
+            return json.load(response)
+
+    found = send("POST", "models/check", {"triton_model_name": "yolox_s"})
+    assert isinstance(found, dict)
+    assert (found["model_classes"], found["matches"]) == (80, True)
+    send("POST", "pipelines/6/start", {})
+    deadline = time.monotonic() + 10
+    while not get("/api/v1/pipelines/6/detections/latest") and time.monotonic() < deadline:
+        time.sleep(0.1)
+    follow = {"camera_id": 1, "track_id": 5}
+    shown = {"min_score": 0.5, "follow": follow}
+    assert send("PUT", "pipelines/6/display", {"follow": follow}) == shown

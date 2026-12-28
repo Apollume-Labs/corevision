@@ -31,7 +31,7 @@ export function newPassword(name, label) {
 export async function showLogin(main, enter, api, { wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   const show = (title, ...content) => {
     document.title = `${title} · CoreVision`;
-    replace(main, h("div", { class: "page login" }, h("h1", { tabindex: "-1" }, title), ...content));
+    replace(main, h("div", { class: "login" }, h("h1", { tabindex: "-1" }, title), ...content));
     main.querySelector("input")?.focus();
   };
   show("CoreVision", loading("Loading"));
@@ -53,6 +53,7 @@ export async function showLogin(main, enter, api, { wait = (ms) => new Promise((
     const password = passwordInput("current-password");
     show(
       "Log in",
+      h("p", { class: "lead" }, "Your cameras and models stay on this computer."),
       form({
         content: [field("name", "Name", name), field("password", "Password", password)],
         submitLabel: "Log in",
@@ -66,7 +67,7 @@ export async function showLogin(main, enter, api, { wait = (ms) => new Promise((
         h("summary", {}, "Password forgotten?"),
         h("p", {}, "On the computer that runs CoreVision, open a terminal in its folder and enter:"),
         h("p", { class: "code" }, "docker compose exec backend python -m app.reset_login"),
-        h("p", {}, "It shows a code to make a new account. Cameras and pipelines stay as they are."),
+        h("p", {}, "It shows a code to make a new account. Cameras and scenarios stay as they are."),
       ),
     );
   }

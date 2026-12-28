@@ -94,6 +94,11 @@ export class Sightings {
     return this.skipsFrames && entry.last === ts && before !== null && age < (ts - before) * 1500;
   }
 
+  // The entry of a followed object of the current run, or null.
+  entryOf(camera, track) {
+    return this.#entries.get(`${this.#run}|${camera}|#${track}`) ?? null;
+  }
+
   // Map has no rename that keeps the order, so build it again. This is rare.
   #rekey(from, to) {
     this.#entries = new Map([...this.#entries].map(([key, entry]) => [key === from ? to : key, entry]));

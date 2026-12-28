@@ -1,7 +1,8 @@
 import { h, focusKey } from "./dom.js";
 import { describe } from "./errors.js";
+import { mark } from "./icons.js";
 
-export const statusLabel = ({ tone, label }) => h("span", { class: `status ${tone}` }, label);
+export const statusLabel = ({ tone, label }) => h("span", { class: `status ${tone}` }, mark(tone, 15), h("span", {}, label));
 
 // A button that cannot be used now stays where the keyboard focus is, it only does nothing.
 export const button = (label, onClick, { kind = "", disabled = false, ...props } = {}) =>
@@ -25,6 +26,9 @@ export function copyButton(label, element, said) {
       announce(said);
       copy.textContent = "Copied";
     } catch {
+      // Hidden text cannot be selected.
+      element.hidden = false;
+      element.closest("details")?.setAttribute("open", "");
       getSelection().selectAllChildren(element);
       copy.textContent = "Selected, press Ctrl+C";
     }
@@ -39,6 +43,19 @@ export function setDisabled(control, disabled) {
   if (disabled) control.setAttribute("aria-disabled", "true");
   else control.removeAttribute("aria-disabled");
 }
+
+// Buttons of which one is pressed. `choices` are [value, label], `choose` gets the value.
+export const segments = (label, choices, chosen, choose, prefix) =>
+  h(
+    "div",
+    { class: "seg", role: "group", "aria-label": label },
+    choices.map(([value, text]) =>
+      h("button", { type: "button", "aria-pressed": String(value === chosen), "data-key": prefix && `${prefix}:${value ?? ""}`, onClick: () => choose(value) }, text),
+    ),
+  );
+
+// The top of a page: its title, a line below it, and what can be done.
+export const bar = (title, line, ...actions) => h("div", { class: "bar" }, h("div", { class: "bar-title" }, title, line), h("div", { class: "actions" }, actions));
 
 // The original words of a failure, one click away, so that it can be reported. `key` as below.
 export const original = (details, key) =>
@@ -57,7 +74,7 @@ export const objectNames = ({ text, all }, key, before = "") =>
     : h("p", { class: "quiet" }, before, text);
 
 export const empty = (title, text, action = null) =>
-  h("div", { class: "empty" }, h("p", { class: "empty-title" }, title), h("p", {}, text), action);
+  h("div", { class: "empty" }, mark("idle", 56), h("p", { class: "empty-title" }, title), h("p", {}, text), action);
 
 export const nextNote = ({ text, href }) => h("p", { class: "note next" }, h("a", { href, "data-key": "next" }, `Next: ${text}`));
 
@@ -118,10 +135,11 @@ function show(dialog, returnTo, isBusy) {
 
 // A form that sends itself. `content` holds elements made by `field`, `submit` gets no arguments and may
 // throw an ApiError, which is shown at the field it belongs to. `check` returns { field: message }.
-export function form({ head = null, content, submitLabel, busyLabel, submit, check = () => ({}), done = () => {}, danger = false, cancel = null, onBusy = () => {} }) {
+// `layout({ send, problem })` places the button and the problem somewhere else than at the end.
+export function form({ head = null, content, submitLabel, busyLabel, submit, check = () => ({}), done = () => {}, danger = false, cancel = null, onBusy = () => {}, layout = null }) {
   const problem = h("div", { class: "problem", role: "alert" });
   const send = h("button", { type: "submit", class: `button ${danger ? "danger" : "primary"}` }, submitLabel);
-  const element = h("form", { novalidate: true, onSubmit }, head, content, problem, h("div", { class: "dialog-actions" }, cancel, send));
+  const element = h("form", { novalidate: true, onSubmit }, head, layout ? layout({ send, problem }) : [content, problem, h("div", { class: "dialog-actions" }, cancel, send)]);
   let busy = false;
   const setBusy = (now) => {
     busy = now;

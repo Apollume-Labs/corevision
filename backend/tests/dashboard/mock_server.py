@@ -54,7 +54,7 @@ from app.core.errors import (
     Unavailable,
 )
 from app.schemas.camera import CameraCreate, CameraResponse, CameraUpdate
-from app.schemas.model import ModelCreate, ModelResponse
+from app.schemas.model import ModelCheck, ModelCheckResult, ModelCreate, ModelResponse
 from app.schemas.pipeline import (
     PipelineCreate,
     PipelineDisplay,
@@ -207,6 +207,17 @@ class World:
         self.models[model["id"]] = model
         return self.with_status(model)
 
+    def check_model(self, data: ModelCheck) -> ModelCheckResult:
+        """Every model here has the 80 classes of COCO, and no other labels file is there."""
+        found = data.triton_model_name in TRITON_MODELS and data.triton_model_version == "1"
+        names = self.with_status({"labels_file": data.labels_file})["classes"]
+        return ModelCheckResult(
+            status="available" if found else "missing",
+            model_classes=80 if found else None,
+            classes=names,
+            matches=len(names) == 80 if found and names else None,
+        )
+
     def with_status(self, model: Row) -> Row:
         names = None
         if self.up["runtime"] and model["labels_file"] is None:
@@ -323,7 +334,9 @@ class World:
                 reasons = ", ".join(f"camera {c['id']}: cannot connect" for c in cameras)
                 self.fail(pipeline, f"No video within 30 s ({reasons}).")
             else:
-                pipeline.update(state="RUNNING", started_at=now(), shown_from=pipeline["threshold"])
+                pipeline.update(
+                    state="RUNNING", started_at=now(), shown_from=pipeline["threshold"], follow=None
+                )
 
     def fail(self, pipeline: Row, message: str) -> None:
         pipeline.update(state="ERROR", last_error=message, stopped_at=now())
@@ -355,16 +368,20 @@ class World:
             frames_dropped=3,
             pipeline_uptime_seconds=(now() - pipeline["started_at"]).total_seconds(),
             display_min_score=pipeline["shown_from"],
+            display_follow=pipeline["follow"],
             last_error=None,
         )
 
-    def set_display(self, pipeline: Row, min_score: float) -> None:
-        """The clips are recordings, so their boxes stay as they are."""
+    def set_display(self, pipeline: Row, wanted: PipelineDisplay) -> PipelineDisplay:
+        """The clips are recordings, so their marks stay as they are."""
         if pipeline["state"] != "RUNNING":
             raise wrong_state(pipeline, "displayed differently")
-        if min_score < pipeline["threshold"]:
+        changes = wanted.model_dump(exclude_unset=True)
+        if changes.get("min_score", 1) < pipeline["threshold"]:
             raise Invalid("below_threshold", "min_score is below the threshold of the pipeline.")
-        pipeline["shown_from"] = min_score
+        pipeline["shown_from"] = changes.get("min_score", pipeline["shown_from"])
+        pipeline["follow"] = changes.get("follow", pipeline["follow"])
+        return PipelineDisplay(min_score=pipeline["shown_from"], follow=pipeline["follow"])
 
     def events(self, pipeline: Row) -> list[DetectionEvent]:
         """One made-up frame of each camera that is online."""
@@ -619,6 +636,9 @@ class Api(Handler):
         if path == "/api/v1/models/triton":
             world.need_triton()
             return 200, TRITON_MODELS
+        if path == "/api/v1/models/check":
+            world.need_triton()
+            return 200, world.check_model(ModelCheck.model_validate_json(body)).model_dump()
         table, shape, create, change = {
             "cameras": (world.cameras, camera_out, world.add_camera, world.change_camera),
             "models": (world.models, model_out, world.add_model, None),
@@ -642,8 +662,7 @@ class Api(Handler):
         row = world.find(table, int(parts[1]), kind)
         if parts[2:] == ["display"]:
             data = PipelineDisplay.model_validate_json(body)
-            world.set_display(row, data.min_score)
-            return 200, data.model_dump()
+            return 200, world.set_display(row, data).model_dump()
         if len(parts) > 2:
             return 200, self.action(parts[0], "/".join(parts[2:]), row)
         if method == "DELETE":

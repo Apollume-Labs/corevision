@@ -1,35 +1,48 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-look="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#070a24">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0b0d0c">
 <title>CoreVision</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="preload" href="fonts/hanken-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="fonts/unbounded-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/app.css">
 <script type="module" src="js/start.js"></script>
 </head>
 <body class="closed">
 <button class="skip" id="skip" type="button">Skip to content</button>
-<header class="top">
+<header class="side">
   <a class="wordmark" href="#/">CoreVision</a>
+  <button class="jump" id="search" type="button" data-icon="search">Search<kbd>Ctrl K</kbd></button>
   <nav class="main-nav" aria-label="Main">
-    <a href="#/">Live</a>
-    <a href="#/pipelines">Pipelines</a>
-    <a href="#/events">Events</a>
+    <a href="#/" data-icon="home">Overview</a>
+    <a href="#/events" data-icon="events">Events</a>
   </nav>
-  <nav class="side-nav" aria-label="Setup">
-    <a href="#/cameras">Cameras</a>
-    <a href="#/models">Models</a>
-    <a href="#/system">System<span id="trouble"></span></a>
-    <a href="#/account">Account</a>
+  <div class="side-title"><span>Scenarios</span><a href="#/new" aria-label="New scenario" data-icon="plus"></a></div>
+  <nav id="scenarios" aria-label="Scenarios"></nav>
+  <div class="side-title"><span>Setup</span></div>
+  <nav aria-label="Setup">
+    <a href="#/models" data-icon="model">Models</a>
+    <a href="#/cameras" data-icon="camera">Cameras</a>
+    <a href="#/connect" data-icon="plug">Connect</a>
+  </nav>
+  <nav class="side-nav" aria-label="This installation">
+    <a href="#/system" data-icon="pulse">System<span id="trouble"></span></a>
+    <a href="#/account" data-icon="user">Account</a>
   </nav>
 </header>
+<div class="content">
 <div id="lost" class="lost" role="status"></div>
 <main id="main"><noscript><p>CoreVision needs JavaScript.</p></noscript></main>
+</div>
+<nav class="tabs" aria-label="Main, small screen">
+  <a href="#/" data-icon="home">Overview</a>
+  <a href="#/events" data-icon="events">Events</a>
+  <a href="#/new" data-icon="plus">New</a>
+  <a href="#/more" data-icon="more">More</a>
+</nav>
 <div id="announce" class="visually-hidden" role="status"></div>
 </body>
 </html>

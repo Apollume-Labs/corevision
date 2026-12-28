@@ -99,6 +99,7 @@ export const api = {
 
   models: (signal) => all("/models", signal),
   tritonModels: (signal) => call("GET", "/models/triton", undefined, { signal }),
+  checkModel: (data, signal) => call("POST", "/models/check", data, { signal }),
   createModel: (data) => call("POST", "/models", data),
   deleteModel: (id) => call("DELETE", `/models/${id}`),
 
@@ -110,6 +111,7 @@ export const api = {
   startPipeline: (id) => call("POST", `/pipelines/${id}/start`),
   stopPipeline: (id) => call("POST", `/pipelines/${id}/stop`),
   restartPipeline: (id) => call("POST", `/pipelines/${id}/restart`),
-  setDisplay: (id, minScore) => call("PUT", `/pipelines/${id}/display`, { min_score: minScore }),
+  // { min_score }, { follow: { camera_id, track_id } } or { follow: null }: what is left out stays as it is.
+  setDisplay: (id, display) => call("PUT", `/pipelines/${id}/display`, display),
   metrics: (id, signal) => call("GET", `/pipelines/${id}/metrics`, undefined, { signal, timeout: 10000 }),
 };

@@ -43,7 +43,7 @@ test("no old state is shown as the state of now", () => {
     const view = previewView({ state, player: "connecting", current: false });
     assert.deepEqual(view, { picture: false, title: "Unknown", text: "CoreVision cannot read the state now." });
   }
-  assert.match(previewView({ state: "RUNNING", player: "failed" }).text, /^The pipeline runs/);
+  assert.match(previewView({ state: "RUNNING", player: "failed" }).text, /^The scenario runs/);
   assert.equal(previewView({ state: "RUNNING", player: "failed", current: false }).text, "The video does not reach this browser. Trying again.");
   assert.equal(previewView({ state: "RUNNING", player: "live", current: false }).picture, true);
 });

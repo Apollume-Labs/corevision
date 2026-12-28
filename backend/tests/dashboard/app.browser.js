@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 // ---- What the app talks to
 
-const world = { api: true, database: true, runtime: true, frames: true, hangs: false, quiet: false, events: true, pipelines: [], cameras: [], models: [], extensions: [], tokens: [], score: null, calls: [], sent: [] };
+const world = { api: true, database: true, runtime: true, frames: true, hangs: false, quiet: false, events: true, pipelines: [], cameras: [], models: [], extensions: [], tokens: [], score: null, follow: null, check: null, calm: false, calls: [], sent: [] };
 const sockets = [];
 const peers = [];
 const timers = new Set();
@@ -25,15 +25,23 @@ function answer(method, path, body) {
     return { body: { ...token, token: "cv_example" } };
   }
   if (table === "tokens" && method === "DELETE") world.tokens = world.tokens.filter((t) => t.id !== Number(id));
+  if (path.endsWith("/models/triton")) return { body: ["parts"] };
+  if (path.endsWith("/models/check")) return { body: { status: "available", model_classes: null, classes: null, matches: null, ...world.check } };
+  if (method === "POST" && !id && table !== "tokens") {
+    if (table === "models" && world.check?.matches === false) return refuse(422, "classes_do_not_match", "The model tells 3 classes apart, but the labels file has 80 names.");
+    const made = { id: (ids += 1), created_at: now(), missing: [], last_error: null, started_at: null, output_rtsp_port: 8602, state: "CREATED", status: "available", ...body };
+    world[table].push(made);
+    return { body: { ...made } };
+  }
   if (!id || table === "tokens") return { body: world[table] };
   const pipeline = world.pipelines.find((p) => p.id === Number(id));
   if (action === "metrics") {
-    return { body: { fps_per_camera: { 1: 25 }, avg_inference_latency_ms: 20, frames_dropped: 3, pipeline_uptime_seconds: 60, display_min_score: world.score } };
+    return { body: { fps_per_camera: { 1: 25 }, avg_inference_latency_ms: 20, frames_dropped: 3, pipeline_uptime_seconds: 60, display_min_score: world.score, display_follow: world.follow } };
   }
   if (action === "display") {
-    world.sent.push(body.min_score);
-    if (world.runtime) world.score = body.min_score;
-    return world.runtime ? { body } : refuse(503, "runtime_unavailable", "The video runtime cannot be reached.");
+    world.sent.push(body);
+    if (world.runtime) Object.assign(world, { score: body.min_score ?? world.score, follow: "follow" in body ? body.follow : world.follow });
+    return world.runtime ? { body: { min_score: world.score, follow: world.follow } } : refuse(503, "runtime_unavailable", "The video runtime cannot be reached.");
   }
   if (action === "start" && !world.runtime) {
     if (!world.quiet) Object.assign(pipeline, { state: "ERROR", last_error: "The video runtime cannot be reached." });
@@ -43,6 +51,7 @@ function answer(method, path, body) {
   return { body: { ...pipeline } };
 }
 
+const shell = await (await fetch("../../app/dashboard/index.html")).text();
 window.fetch = async (url, { method = "GET", body } = {}) => {
   const { pathname } = new URL(url, location.href);
   world.calls.push(`${method} ${pathname}`);
@@ -92,6 +101,9 @@ HTMLVideoElement.prototype.getVideoPlaybackQuality = () => {
   if (world.frames) lastFrame += 1;
   return { totalVideoFrames: lastFrame };
 };
+// Whether this computer asks for less motion must not decide what is tested.
+const { matchMedia } = window;
+window.matchMedia = (query) => (query.includes("reduced-motion") ? { matches: world.calm } : matchMedia.call(window, query));
 Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
 const { setInterval, clearInterval } = window;
 window.setInterval = (...args) => {
@@ -106,11 +118,10 @@ window.clearInterval = (timer) => {
 
 // ---- The app
 
+// The real page around it, without its script and without the place that run.html has already.
+const page = new DOMParser().parseFromString(shell, "text/html");
 const frame = document.createElement("div");
-const element = (tag, props) => Object.assign(document.createElement(tag), props);
-const nav = element("nav", { className: "main-nav" });
-nav.append(element("a", { href: "#/" }), element("span", { id: "trouble" }));
-frame.append(element("button", { id: "skip" }), nav, element("div", { id: "lost" }), element("main", { id: "main" }));
+frame.append(...[...page.body.children].filter((part) => part.id !== "announce"));
 document.body.prepend(frame);
 const main = document.getElementById("main");
 location.hash = "#/system";
@@ -140,7 +151,7 @@ async function go(hash) {
 // One camera, one model and a new pipeline, away from the page that is tested.
 async function begin(state, more = {}) {
   await go("#/system");
-  Object.assign(world, { api: true, database: true, runtime: true, frames: true, hangs: false, quiet: false, events: true, score: 0.5, calls: [], sent: [] });
+  Object.assign(world, { api: true, database: true, runtime: true, frames: true, hangs: false, quiet: false, events: true, score: 0.5, follow: null, check: null, calm: false, calls: [], sent: [] });
   world.cameras = [{ id: 1, name: "Entrance", rtsp_url: "rtsp://a", tags: null, enabled: true, status: "online", status_reason: null, checked_at: now() }];
   world.models = [{ id: 5, name: "Model", status: "available", classes: ["person"], labels_file: null }];
   ids += 1;
@@ -151,6 +162,7 @@ async function begin(state, more = {}) {
   await until(() => store.pipelines?.[0]?.id === ids && store.error === null && store.reachable);
   return pipeline;
 }
+const live = () => `#/live/${world.pipelines[0].id}`;
 const change = async (what) => {
   Object.assign(world.pipelines[0], what);
   refresh();
@@ -187,19 +199,19 @@ test("a double click starts a pipeline and does not stop it again, and the rever
 
 test("a start by keyboard from the live page moves the focus to the title of the picture", async () => {
   const { id } = await begin("STOPPED");
-  await go("#/");
+  await go(live());
   await until(() => key(`p:${id}:run`));
   key(`p:${id}:run`).focus();
   key(`p:${id}:run`).click();
-  await until(() => !$(".live").hidden);
-  assert.equal(document.activeElement, $(".live h1"));
-  assert.equal(document.activeElement.textContent, "Entrance");
+  await until(shows("Starting"));
+  await until(() => document.activeElement === $(".live h1"));
+  assert.equal(document.activeElement.textContent, `Pipeline ${id}`);
 });
 
 test("one connection plays the picture, and it ends with the pipeline and with the page", async () => {
   await begin("RUNNING");
   const before = peers.length;
-  await go("#/");
+  await go(live());
   await until(playing);
   assert.equal(peers.length, before + 1);
   await change({ state: "STOPPED" });
@@ -217,9 +229,9 @@ test("one connection plays the picture, and it ends with the pipeline and with t
 
 test("an old picture is covered, and focus stays at Full screen", async () => {
   await begin("RUNNING");
-  await go("#/");
+  await go(live());
   await until(playing);
-  const full = all("button").find((b) => b.textContent === "Full screen");
+  const full = $("[aria-label='Full screen']");
   assert.equal(full.hidden, !document.fullscreenEnabled);
   full.hidden = false;
   full.focus();
@@ -231,21 +243,35 @@ test("an old picture is covered, and focus stays at Full screen", async () => {
   assert.equal(document.activeElement, full);
 });
 
-test("the focus stays at the link to the pipeline when the state changes", async () => {
-  const { id } = await begin("RUNNING");
-  await go("#/");
+test("the focus stays at the link to the settings when the state changes", async () => {
+  await begin("RUNNING");
+  await go(live());
   await until(playing);
-  key(`line:${id}`).focus();
+  const settings = () => $("[aria-label='Settings of this scenario']");
+  settings().focus();
   world.cameras[0].status = "offline";
   refresh();
-  await until(shows("No signal"));
-  assert.equal(document.activeElement, key(`line:${id}`));
+  await until(shows("no signal"));
+  assert.equal(document.activeElement, settings());
+});
+
+test("with less motion the picture waits for Play", async () => {
+  await begin("RUNNING");
+  world.calm = true;
+  const before = peers.length;
+  await go(live());
+  await until(shows("Paused"));
+  await pause(300);
+  assert.equal(peers.length, before);
+  key("pause").click();
+  await until(playing);
+  assert.equal(key("pause").textContent, "Pause");
 });
 
 test("a page that was left has no timers any more", async () => {
   await begin("RUNNING");
   const before = timers.size;
-  await go("#/");
+  await go(live());
   await until(playing);
   assert.equal(timers.size, before + 2);
   await go("#/system");
@@ -254,7 +280,7 @@ test("a page that was left has no timers any more", async () => {
 
 test("an answer that comes after the live page was left opens no video", async () => {
   const { id } = await begin("STOPPED");
-  await go("#/");
+  await go(live());
   await until(() => key(`p:${id}:run`));
   const open = peers.length;
   key(`p:${id}:run`).click();
@@ -297,7 +323,7 @@ for (const part of ["api", "database"]) {
 
 test("a slider that failed says so, until the picture is known again", async () => {
   await begin("RUNNING");
-  await go("#/");
+  await go(live());
   await until(playing);
   world.runtime = false;
   const slider = $("#how-sure");
@@ -305,7 +331,7 @@ test("a slider that failed says so, until the picture is known again", async () 
   slider.value = "80";
   slider.dispatchEvent(new Event("input"));
   await until(shows("The picture could not be changed. Move the slider again."));
-  await until(shows("50% is the lowest for this pipeline."), 9000);
+  await until(shows("50% is the lowest for this scenario."), 9000);
   assert.equal(slider.value, "50");
 });
 
@@ -328,22 +354,24 @@ test("a failed start is said and shown in the same words, with the original in D
 test("an address of a pipeline that does not exist shows no other one", async () => {
   await begin("RUNNING");
   await go("#/live/99");
-  await until(shows("This pipeline does not exist."));
+  await until(shows("This scenario does not exist."));
   assert.equal($(".live").hidden, true);
 });
 
-test("a deleted pipeline that was not asked for makes room for the next", async () => {
+test("a scenario that was deleted elsewhere leaves the menu, and its page says so", async () => {
   await begin("RUNNING");
-  await go("#/");
+  await go(live());
   await until(playing);
   world.pipelines = [{ ...world.pipelines[0], id: (ids += 1), name: "Other" }];
   refresh();
-  await until(() => $(".live-line a")?.textContent === "Other");
+  await until(shows("This scenario does not exist."));
+  assert.deepEqual([...document.querySelectorAll("#scenarios .side-name")].map((n) => n.textContent), ["Other"]);
+  assert.equal(peers.at(-1).closed, true);
 });
 
 test("objects of two runs are kept apart", async () => {
   const { id } = await begin("RUNNING");
-  await go("#/");
+  await go("#/events");
   const socket = () => sockets.filter((s) => s.id === id).at(-1);
   await until(() => socket());
   await pause(20);
@@ -354,8 +382,8 @@ test("objects of two runs are kept apart", async () => {
     socket().onmessage({ data: JSON.stringify({ pipeline_id: id, camera_id: 1, ts: time, frame_id: 1, detections }) });
   };
   const rows = async () => {
-    await pause(600); // the list is drawn twice a second
-    return all(".seen li").length;
+    await pause(1200); // the list is drawn once a second
+    return all("table.events tbody tr").length;
   };
   see();
   see();
@@ -394,7 +422,7 @@ test("a list of events that is cut says so, and the kinds reach the rest", async
   see(ids, "car", 120, 1000);
   await until(shows("The newest 200 of 270 are shown. Choose a kind or a camera to see others."));
   assert.equal(rows(), 200);
-  assert.ok(shows("up to the newest 200 of each pipeline")());
+  assert.ok(shows("up to the newest 200 of each scenario")());
   all(".pills button").find((b) => b.textContent.startsWith("Person")).click();
   assert.equal(rows(), 150);
   assert.equal(shows("are shown")(), false);
@@ -402,7 +430,7 @@ test("a list of events that is cut says so, and the kinds reach the rest", async
 
 test("a camera whose events stop has no signal, and a new run begins without that", async () => {
   const { id } = await begin("RUNNING");
-  await go("#/");
+  await go(live());
   await until(playing);
   const socket = sockets.filter((s) => s.id === id).at(-1);
   assert.equal(aspectOf(id, 1), null);
@@ -418,7 +446,7 @@ test("a camera whose events stop has no signal, and a new run begins without tha
 
 test("a run that begins is connecting, then live, without a false alarm", async () => {
   const { id } = await begin("STARTING", { started_at: null });
-  await go("#/");
+  await go(live());
   const camera = (what) => Object.assign(world.cameras[0], what);
   camera({ status: "offline", status_reason: "no video received" });
   await change({ state: "RUNNING", started_at: now() });
@@ -433,7 +461,7 @@ test("a run that begins is connecting, then live, without a false alarm", async 
 
 test("a camera that sends nothing after a run began has no signal, and a wrong password is said at once", async () => {
   await begin("STARTING", { started_at: null });
-  await go("#/");
+  await go(live());
   Object.assign(world.cameras[0], { status: "offline", status_reason: "no video received" });
   await change({ state: "RUNNING", started_at: now() });
   await until(shows("Connecting"));
@@ -457,13 +485,13 @@ test("a camera that no running pipeline uses is only as it was when last checked
   assert.ok(key("c:1:check"));
 });
 
-test("after the first camera the page leads to a model and to a pipeline", async () => {
+test("after the first camera the page leads to a model and to a scenario", async () => {
   await begin("STOPPED");
   world.pipelines = [];
   await go("#/cameras");
   refresh();
-  await until(() => key("next")?.textContent === "Next: create a pipeline");
-  assert.equal(key("next").getAttribute("href"), "#/pipelines");
+  await until(() => key("next")?.textContent === "Next: create a scenario");
+  assert.equal(key("next").getAttribute("href"), "#/new");
 });
 
 test("a part that does not work is counted at System", async () => {
@@ -492,13 +520,14 @@ for (const part of ["api", "database"]) {
     world.pipelines.push({ ...world.pipelines[0], id: id + 1000, name: "Second", state: "STARTING" });
     refresh();
     await go(`#/live/${id}`);
-    await until(shows(`${name} (stopped)`));
-    assert.equal($(".screen-title").textContent, "Stopped");
+    await until(() => $(".screen-title")?.textContent === "Stopped");
     world[part] = false;
     refresh();
     await until(shows("CoreVision cannot read the state now."));
     assert.equal(main.textContent.toLowerCase().includes("stopped"), false);
-    assert.deepEqual(all("#pipeline-choice option").map((o) => o.textContent), ["Second", name]);
+    const menu = document.getElementById("scenarios");
+    await until(() => !menu.textContent.toLowerCase().includes("stopped"));
+    assert.deepEqual([...menu.querySelectorAll(".side-name")].map((n) => n.textContent), [name, "Second"]);
   });
 
   test(`an error about the ${part} goes away when it is back, and the button rests after it`, async () => {
@@ -539,7 +568,7 @@ test("an error that says something else stays", async () => {
 
 test("a lost connection does not call the cameras silent", async () => {
   const { id } = await begin("RUNNING");
-  await go("#/");
+  await go(live());
   await until(playing);
   const socket = sockets.filter((s) => s.id === id).at(-1);
   socket.onmessage({ data: JSON.stringify({ pipeline_id: id, camera_id: 1, ts: Date.now() / 1000, frame_id: 1, detections: [] }) });
@@ -559,7 +588,7 @@ test("a lost connection does not call the cameras silent", async () => {
 
 test("a slider that works again takes its complaint back", async () => {
   await begin("RUNNING");
-  await go("#/");
+  await go(live());
   await until(playing);
   const slider = $("#how-sure");
   const move = (value) => {
@@ -572,16 +601,162 @@ test("a slider that works again takes its complaint back", async () => {
   world.runtime = true;
   world.hangs = true; // so that the measurements do not say it
   move("81");
-  await until(() => world.sent.at(-1) === 0.81);
+  await until(() => world.sent.at(-1)?.min_score === 0.81);
   await until(() => !shows("Move the slider again.")(), 1000);
 });
+
+// ---- What the pages of the design do
+
+// An event of the pipeline that `begin` made. Objects are [class, score, number, box].
+const see = (...objects) => {
+  const { id } = world.pipelines[0];
+  const detections = objects.map(([name, score, track_id, xyxy = [0, 0, 100, 100]]) => ({ class: name, score, track_id, xyxy }));
+  const event = { pipeline_id: id, camera_id: 1, ts: Date.now() / 1000, frame_id: 1, frame_width: 1000, frame_height: 500, detections };
+  sockets.filter((s) => s.id === id).at(-1).onmessage({ data: JSON.stringify(event) });
+};
+// Cameras that stop sending are called silent, so keep on.
+async function whileSeeing(objects, condition) {
+  await until(() => {
+    see(...objects);
+    return condition();
+  });
+}
+
+test("the overview counts what is in view and says what needs somebody", async () => {
+  const { id, name } = await begin("RUNNING");
+  await go("#/");
+  await until(shows(`${name} is running`));
+  await whileSeeing([["box", 0.9, 1], ["box", 0.6, 2], ["bin", 0.4, 3]], () => $(".tile-count b")?.textContent === "2");
+  assert.equal($(".tile-link").getAttribute("href"), `#/live/${id}`);
+  Object.assign(world.cameras[0], { status: "offline", status_reason: "cannot connect" });
+  refresh();
+  await until(shows(`${name} needs you`));
+  assert.ok(shows("No picture")());
+  assert.equal(key("problem").getAttribute("href"), `#/live/${id}`);
+  assert.equal(key(`p:${id}:run`), null, "a camera is missing, not the run");
+});
+
+test("an object is followed for everyone, by its button and by a click in the picture", async () => {
+  await begin("RUNNING");
+  await go(live());
+  await until(playing);
+  const objects = [["box", 0.9, 7, [0, 0, 200, 200]], ["bin", 0.8, 8, [600, 100, 900, 400]]];
+  await whileSeeing(objects, shows("Most sure now"));
+  await whileSeeing(objects, () => key("follow")?.getAttribute("aria-disabled") !== "true");
+  key("follow").click();
+  await until(() => world.sent.length === 1);
+  assert.deepEqual(world.sent[0], { follow: { camera_id: 1, track_id: 7 } });
+  await whileSeeing(objects, shows("Followed, for everyone"));
+
+  Object.assign($(".frame").style, { width: "1000px", height: "500px" }); // there is no style sheet here
+  const click = () => {
+    const box = $(".frame").getBoundingClientRect();
+    $(".frame").dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: box.left + box.width * 0.75, clientY: box.top + box.height / 2 }));
+  };
+  // The picture is a little behind the events, so what is clicked is what was seen before.
+  await whileSeeing(objects, () => {
+    click();
+    return world.sent.length >= 2;
+  });
+  assert.deepEqual(world.sent[1], { follow: { camera_id: 1, track_id: 8 } });
+  key("unfollow").click();
+  await until(() => world.sent.at(-1).follow === null);
+  assert.equal(key("unfollow").hidden, true);
+});
+
+test("an object that somebody else follows is shown here too", async () => {
+  await begin("RUNNING");
+  await go(live());
+  await until(playing);
+  world.follow = { camera_id: 1, track_id: 8 };
+  await whileSeeing([["box", 0.9, 7], ["bin", 0.8, 8]], shows("Followed, for everyone"));
+  assert.ok($(".object").textContent.includes("bin"));
+  assert.equal(world.sent.length, 0);
+});
+
+test("the live page shows the event that a program gets", async () => {
+  await begin("RUNNING");
+  await go(live());
+  await until(playing);
+  await whileSeeing([["box", 0.91, 7, [10, 20, 110, 220]]], () => $("pre.code").textContent.includes("0.91"));
+  const text = $("pre.code").textContent;
+  for (const part of ['"class": "box"', '"track_id": 7', '"xyxy": [10, 20, 110, 220]', '"camera_id": 1']) assert.ok(text.includes(part), text);
+});
+
+test("a scenario is made from a camera and a model, and starts", async () => {
+  await begin("STOPPED");
+  await go("#/new");
+  await until(() => $("form"));
+  $("form [type=submit]").click();
+  await pause(50);
+  assert.equal(calls("POST /api/v1/pipelines"), 0, "it has no name and no camera");
+  const name = $("[data-field=name] input") ?? $("form input[type=text]");
+  name.value = "Goods entrance";
+  $("form input[type=checkbox]").click();
+  $("form [type=submit]").click();
+  await until(() => location.hash.startsWith("#/live/"));
+  const made = world.pipelines.at(-1);
+  assert.deepEqual([made.name, made.camera_ids, made.model_id, made.state], ["Goods entrance", [1], 5, "STARTING"]);
+});
+
+test("a model whose names do not fit is not added, and the page says why", async () => {
+  await begin("STOPPED");
+  const names = Array.from({ length: 80 }, (_, i) => `kind ${i}`);
+  world.check = { model_classes: 3, classes: names, matches: false };
+  await go("#/models/add");
+  const folder = () => $("form select");
+  await until(() => folder()?.options.length > 1);
+  folder().value = "parts";
+  folder().dispatchEvent(new Event("change", { bubbles: true }));
+  await until(() => /\b3\b/.test(main.innerText) && /\b80\b/.test(main.innerText));
+  $("form [type=submit]").click();
+  await pause(200);
+  assert.equal(world.models.length, 1);
+  assert.equal(location.hash, "#/models/add");
+  world.check = { model_classes: 80, classes: names, matches: true };
+  folder().dispatchEvent(new Event("change", { bubbles: true }));
+  await until(() => main.innerText.includes("80 names"));
+  $("form [type=submit]").click();
+  await until(() => world.models.length === 2);
+  await until(() => location.hash === "#/models");
+});
+
+test("Ctrl K finds a page by its words and opens it with Enter", async () => {
+  await begin("STOPPED");
+  const press = (target, name, more = {}) => target.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...more }));
+  press(document.body, "k", { ctrlKey: true });
+  const dialog = document.querySelector("dialog.command[open]");
+  assert.ok(dialog);
+  const input = dialog.querySelector("input");
+  input.value = "prometheus";
+  input.dispatchEvent(new Event("input"));
+  assert.deepEqual([...dialog.querySelectorAll("[role=option]")].map((o) => o.textContent), ["Connect"]);
+  press(input, "Enter");
+  await until(() => location.hash === "#/connect");
+  await until(() => document.querySelector("dialog.command") === null);
+  await until(shows("Connect"));
+});
+
+test("the look is changed and kept", async () => {
+  const { chooseLook } = await import("../../app/dashboard/js/look.js");
+  const root = document.documentElement;
+  await go("#/account");
+  chooseLook("light");
+  assert.equal(root.dataset.look, "light");
+  assert.equal(localStorage.getItem("corevision-look"), "light");
+  chooseLook("dark");
+  assert.equal(root.dataset.look, "dark");
+  localStorage.removeItem("corevision-look");
+});
+
+// ---- Extensions and the account
 
 test("an extension adds a link, pages and a part of the live page", async () => {
   const { error } = console;
   const written = [];
   console.error = (...what) => written.push(what.map(String).join(" "));
   await begin("RUNNING");
-  await go("#/");
+  await go(live());
   await until(playing);
   const link = () => document.querySelector('nav a[href="#/notes"]');
   assert.equal(link(), null);
@@ -595,8 +770,9 @@ test("an extension adds a link, pages and a part of the live page", async () => 
   await until(() => $(".frame .example-over")?.textContent === "Entrance");
   assert.ok(shows("Entrance, seen by the example")());
   assert.equal(document.querySelectorAll(".example-over").length, 1);
-  assert.deepEqual([...document.querySelectorAll(".live-head button")].map((b) => b.textContent), ["Example", "Full screen"]);
-  document.querySelector(".live-head button").click();
+  const buttons = all(".live-head button").filter((b) => b.offsetParent);
+  assert.deepEqual(buttons.slice(0, 3).map((b) => b.textContent), ["Example", "Pause", "Stop"]);
+  buttons[0].click();
   assert.ok($(".example-below.used"));
 
   await go("#/notes");
@@ -612,7 +788,7 @@ test("an extension adds a link, pages and a part of the live page", async () => 
   await until(shows("Extension: other"));
   assert.ok(shows("It could not be loaded.")());
   assert.ok(shows("Its pages could not be loaded.")());
-  await go("#/");
+  await go(live());
   await until(playing);
   await until(() => $(".example-below"));
   world.extensions = [];

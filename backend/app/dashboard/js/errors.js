@@ -28,10 +28,10 @@ const LABELS = {
   output_rtsp_port: "Preview port",
   width: "Picture width",
   height: "Picture height",
-  triton_model_name: "Model in Triton",
+  triton_model_name: "Folder",
   triton_model_version: "Version",
-  labels_file: "Labels file",
-  input_shape: "Input size",
+  labels_file: "Names file",
+  input_shape: "Picture size",
   parser_type: "Output format",
   code: "Setup code",
   password: "Password",
@@ -51,6 +51,7 @@ const FIELD_OF_CODE = {
   camera_not_found: "camera_ids",
   triton_model_not_found: "triton_model_name",
   triton_model_error: "triton_model_name",
+  classes_do_not_match: "labels_file",
 };
 
 const IN_WORDS = {
@@ -67,11 +68,14 @@ const FAILURES = [
   [/^No video within/, "No camera sent video. Open Cameras and press Check again."],
 ];
 
+// The API calls it a pipeline, the pages call it a scenario.
+const inPageWords = (text) => text.replace(/\b([Pp])ipeline(s?)\b/g, (_, p, many) => `${p === "P" ? "S" : "s"}cenario${many}`);
+
 // { message, details }: `details` is the original for a report, with the names of the cameras, or null
 // when the message is the original.
 export function explain(original, cameras = []) {
   const known = FAILURES.find(([pattern]) => pattern.test(original));
-  if (!known) return { message: original, details: null };
+  if (!known) return { message: inPageWords(original), details: null };
   const details = original.replace(/\bcamera (\d+)(?=:)/g, (text, id) => {
     const camera = cameras.find((c) => c.id === Number(id));
     return camera ? `${camera.name} (${text})` : text;
@@ -80,12 +84,12 @@ export function explain(original, cameras = []) {
 }
 
 const STATE_CONFLICT = {
-  CREATED: "This pipeline has not been started yet.",
-  STARTING: "This pipeline is starting already.",
-  RUNNING: "This pipeline is running already.",
-  STOPPING: "This pipeline is still stopping. Try again in a moment.",
-  STOPPED: "This pipeline has stopped already.",
-  ERROR: "This pipeline has already ended with an error.",
+  CREATED: "This scenario has not been started yet.",
+  STARTING: "This scenario is starting already.",
+  RUNNING: "This scenario is running already.",
+  STOPPING: "This scenario is still stopping. Try again in a moment.",
+  STOPPED: "This scenario has stopped already.",
+  ERROR: "This scenario has already ended with an error.",
 };
 
 export const CHOOSE_CAMERA = "Choose at least one camera.";
@@ -127,7 +131,7 @@ export function describe(error) {
       fields[name] ??= fieldMessage(name, message);
     }
   }
-  const explained = explain(error.message);
+  const explained = explain(String(error.message));
   let message = IN_WORDS[code] ?? explained.message;
   if (code === "invalid_state" && STATE_CONFLICT[details.state]) message = STATE_CONFLICT[details.state];
   if (FIELD_OF_CODE[code]) fields[FIELD_OF_CODE[code]] = message;

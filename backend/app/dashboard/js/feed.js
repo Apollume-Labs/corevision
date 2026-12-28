@@ -1,5 +1,6 @@
 import { onReach } from "./api.js";
 import { Beginnings, cameraNow as judge } from "./camera-now.js";
+import { History } from "./history.js";
 import { Runs } from "./runs.js";
 import { silentAfter } from "./silence.js";
 import { Sightings } from "./sightings.js";
@@ -24,6 +25,17 @@ function notSilentYet({ heard }) {
   for (const camera of heard.keys()) heard.set(camera, Date.now());
 }
 
+// The last events of each camera, for a picture that comes later than they do.
+const RECENT = 2000;
+function keepEvent(events, event) {
+  if (!Array.isArray(event.detections)) return;
+  const now = Date.now();
+  const list = events.get(event.camera_id) ?? [];
+  list.push({ event, at: now });
+  while (list.length > 1 && now - list[1].at > RECENT) list.shift();
+  events.set(event.camera_id, list);
+}
+
 function follow() {
   if (!store.pipelines) return;
   beginnings.update(store.pipelines);
@@ -36,7 +48,7 @@ function follow() {
   for (const pipeline of store.pipelines) {
     const { id } = pipeline;
     if (!feeds.has(id)) {
-      feeds.set(id, { stream: null, state: { state: "closed" }, sightings: new Sightings(200), heard: new Map(), runs: new Runs(), frames: new Map(), gap: false, interval: 0, rates: null, ratesAt: 0 });
+      feeds.set(id, { stream: null, state: { state: "closed" }, sightings: new Sightings(200), heard: new Map(), history: new History(), events: new Map(), runs: new Runs(), frames: new Map(), gap: false, interval: 0, rates: null, ratesAt: 0, measured: null });
     }
     const feed = feeds.get(id);
     feed.interval = pipeline.infer_interval;
@@ -44,7 +56,9 @@ function follow() {
     const newRun = () => {
       feed.sightings.newRun();
       feed.heard.clear();
+      feed.events.clear();
       feed.rates = null;
+      feed.measured = null;
     };
     if (feed.runs.update(pipeline)) newRun();
     const wanted = (pipeline.state === "STARTING" || pipeline.state === "RUNNING") && !inBackground();
@@ -55,6 +69,8 @@ function follow() {
           feed.heard.set(event.camera_id, Date.now());
           if (event.frame_width > 0 && event.frame_height > 0) feed.frames.set(event.camera_id, event.frame_width / event.frame_height);
           feed.sightings.add(event);
+          feed.history.add(event);
+          keepEvent(feed.events, event);
         },
         onNewRun() {
           feed.runs.begin();
@@ -98,10 +114,16 @@ export const aspectOf = (id, cameraId) => feeds.get(id)?.frames.get(cameraId) ??
 // Whether the run of this pipeline has only just begun.
 export const isBeginning = (id) => beginnings.has(id);
 
-// The measured frame rates of the cameras, for isSilent.
-export function setRates(id, rates) {
+// What the API measured last: the frame rates are for isSilent, the rest is for `measured`.
+export function setMeasured(id, metrics) {
   const feed = feeds.get(id);
-  if (feed) Object.assign(feed, { rates, ratesAt: Date.now() });
+  if (feed) Object.assign(feed, { rates: metrics.fps_per_camera, ratesAt: Date.now(), measured: metrics });
+}
+
+// Null when nothing current is known.
+export function measured(id) {
+  const feed = feeds.get(id);
+  return feed?.measured && Date.now() - feed.ratesAt < RATES ? feed.measured : null;
 }
 
 // The camera as it is now, see camera-now.js.
@@ -119,6 +141,36 @@ export function isSilent(id, cameraId) {
   const fps = now - feed.ratesAt < RATES ? feed.rates?.[cameraId] : null;
   return now - last > silentAfter(feed.interval, fps);
 }
+
+// The newest event of a camera that is at least `late` ms old, or null when the camera is silent.
+export function recent(id, cameraId, late = 0) {
+  const feed = feeds.get(id);
+  const list = feed?.events.get(cameraId);
+  if (!list || feed.state.state !== "open" || isSilent(id, cameraId)) return null;
+  const now = Date.now();
+  return list.findLast(({ at }) => now - at >= late)?.event ?? null;
+}
+
+// The objects in view now, from the score on that the picture shows.
+export function inView(pipeline) {
+  const min = feeds.get(pipeline.id)?.measured?.display_min_score ?? pipeline.threshold;
+  return pipeline.camera_ids.flatMap((camera) => recent(pipeline.id, camera)?.detections ?? []).filter((d) => d.score >= min);
+}
+
+// Whether any event of this run has come, so that "0 in view" is known and not only a guess.
+export const hasEvents = (id) => (feeds.get(id)?.events.size ?? 0) > 0;
+
+export const lanes = (id, cameraId, options) => feeds.get(id)?.history.lanes(cameraId, options) ?? [];
+
+// A followed object of the current run with its first and last time, or null. The key is that of `seen`.
+export const sightingOf = (id, cameraId, track) => feeds.get(id)?.sightings.entryOf(cameraId, track) ?? null;
+export function keyOf(id, cameraId, track) {
+  const entry = sightingOf(id, cameraId, track);
+  return entry && `${id}-${entry.id}`;
+}
+
+// When the last event of a camera came, or null.
+export const lastHeard = (id, cameraId) => feeds.get(id)?.events.get(cameraId)?.at(-1).at ?? null;
 
 // Seen objects of these pipelines, newest first.
 export function seen(pipelines, filter = {}) {

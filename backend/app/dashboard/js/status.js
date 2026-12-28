@@ -62,7 +62,7 @@ const CAMERA_HELP = [
   [/stream not found|no stream at this path/i, "It answers, but not at this address.", "Check the last part of the address, after the host name."],
   [/no video received/i, "It answers, but sends no video.", "Restart the camera, then check again."],
   [/model does not answer/i, "The camera works, but the detection does not answer.", "Look at Detection (Triton) on the System page."],
-  [/decoder stopped/i, "Its video cannot be read any more.", "Stop the pipeline, then start it again.", false],
+  [/decoder stopped/i, "Its video cannot be read any more.", "Stop the scenario, then start it again.", false],
   [/cannot be decoded/i, "Its video cannot be read.", "Check the network connection of the camera, and that it sends H.264 or H.265."],
   [/ended the stream/i, "It stopped sending video.", "CoreVision keeps trying. If it stays like this, restart the camera."],
   [/host name could not be found/i, "Its name is not known in your network.", CHECK_ADDRESS],
@@ -106,7 +106,7 @@ export function modelStatus(status, current = true) {
 
 const RESTART = "Restart CoreVision if this stays for more than 2 minutes.";
 const NEEDS_GPU = "Detection needs an NVIDIA graphics card and the start with --profile gpu.";
-const NO_DATABASE = `Cameras, models and pipelines cannot be read now. ${RESTART}`;
+const NO_DATABASE = `Cameras, models and scenarios cannot be read now. ${RESTART}`;
 
 // `ready` is the answer of /health/ready, `error` what it failed with, `reachable` whether the API
 // answers at all. Before the first answer both are empty.
@@ -139,6 +139,6 @@ export function systemHealth({ ready = null, error = null, reachable = null }) {
     apiItem,
     part("Database", ready.database, NO_DATABASE),
     part("Detection (Triton)", ready.triton, `Nothing can be detected without it. ${NEEDS_GPU} ${RESTART}`),
-    part("Video", ready.runtime, `Pipelines cannot run without it. ${NEEDS_GPU} ${RESTART}`),
+    part("Video", ready.runtime, `Scenarios cannot run without it. ${NEEDS_GPU} ${RESTART}`),
   ];
 }

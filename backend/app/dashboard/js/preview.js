@@ -49,7 +49,7 @@ export function previewView({ state, player, offline = false, waiting = false, c
   if (player === "live") return { picture: true, title: null, text: null };
   if (player === "stalled") return none("The picture stopped", "Connecting again.");
   if (player === "failed") {
-    return none("No picture", current ? "The pipeline runs, but its video does not reach this browser. Trying again." : "The video does not reach this browser. Trying again.");
+    return none("No picture", current ? "The scenario runs, but its video does not reach this browser. Trying again." : "The video does not reach this browser. Trying again.");
   }
   return none("Connecting");
 }

@@ -1,26 +1,25 @@
 import { api } from "../api.js";
 import { h, memo, replace, setText } from "../dom.js";
-import { cameraNow } from "../feed.js";
+import { cameraNow, setMeasured } from "../feed.js";
 import { number, percent } from "../format.js";
 import { measures } from "../measures.js";
 import { pipelineControls } from "../pipeline-actions.js";
-import { pipelineForm } from "../pipeline-form.js";
 import { cameraHelp, cameraStatus, looksFor } from "../status.js";
 import { camerasOf, drop, isCurrent, pipelineById, put, refresh, store, subscribe } from "../store.js";
 import { copyButton, empty, errorNote, loading, objectNames, statusLabel } from "../widgets.js";
 
-// The settings and measurements of one pipeline. Its picture is on the live page.
+// The settings and measurements of one scenario. Its picture is on the live page.
 export default function pipelinePage(root, page) {
   const [id] = page.params;
   let pipeline = null;
   let metrics = null;
 
-  const title = h("h1", { tabindex: "-1" }, "Pipeline");
+  const title = h("h1", { tabindex: "-1" }, "Scenario");
   const state = h("div", { class: "live-line" });
   const actions = h("div", { class: "actions" });
   const problem = h("div", {});
-  const body = h("div", {}, loading("Loading the pipeline"));
-  root.append(h("p", { class: "back" }, h("a", { href: "#/pipelines" }, "All pipelines")), h("div", { class: "page-head" }, h("div", {}, title, state), actions), problem, body);
+  const body = h("div", {}, loading("Loading the scenario"));
+  root.append(h("div", { class: "bar" }, h("div", { class: "bar-title" }, title, state), actions), h("div", { class: "simple" }, problem, body));
 
   const settings = h("dl", { class: "facts" });
   const measured = h("dl", { class: "facts figures" });
@@ -41,10 +40,10 @@ export default function pipelinePage(root, page) {
     changed: (p) => put("pipelines", p),
     removed: (p) => {
       drop("pipelines", p.id);
-      page.go("#/pipelines");
+      page.go("#/");
     },
     redraw: draw,
-    edit: () => pipelineForm({ pipeline, signal: page.signal, saved: (p) => put("pipelines", p) }),
+    edit: () => page.go(`#/pipelines/${id}/change`),
   });
   const rebuildActions = memo(actions);
   const rebuildState = memo(state);
@@ -64,7 +63,7 @@ export default function pipelinePage(root, page) {
     pipeline = pipelineById(id);
     if (!pipeline) {
       for (const box of [state, actions, problem]) replace(box);
-      rebuildBody("gone", () => empty("This pipeline does not exist", "It may have been deleted."));
+      rebuildBody("gone", () => empty("This scenario does not exist", "It may have been deleted."));
       return;
     }
     rebuildBody("page", () => layout);
@@ -72,7 +71,7 @@ export default function pipelinePage(root, page) {
     page.title(pipeline.name);
     const running = pipeline.state === "RUNNING";
     const now = running && isCurrent() ? metrics : null;
-    rebuildState([controls.status(pipeline)], () => [statusLabel(controls.status(pipeline)), h("a", { href: `#/live/${id}`, "data-key": `live:${id}` }, "Watch live")]);
+    rebuildState([controls.status(pipeline)], () => [statusLabel(controls.status(pipeline)), h("a", { href: `#/live/${id}`, "data-key": `live:${id}` }, "See its picture")]);
     rebuildActions([pipeline, controls.signature()], () => [controls.main(pipeline, "primary"), controls.others(pipeline)]);
     rebuildProblem([pipeline.state, pipeline.last_error, pipeline.missing, store.cameras?.map((c) => c.name), controls.signature()], () => controls.note(pipeline));
 
@@ -97,7 +96,7 @@ export default function pipelinePage(root, page) {
     }));
     rebuildCameras(cameras, () =>
       cameras.length === 0
-        ? h("p", { class: "quiet" }, "None. Edit the pipeline to choose some.")
+        ? h("p", { class: "quiet" }, "None. Change the scenario to choose some.")
         : h(
             "ul",
             { class: "plain" },
@@ -112,6 +111,7 @@ export default function pipelinePage(root, page) {
   page.onLeave(subscribe(draw));
   page.poll(async () => {
     metrics = pipeline?.state === "RUNNING" ? await api.metrics(id, page.signal).catch(() => null) : null;
+    if (metrics) setMeasured(id, metrics);
     if (!page.signal.aborted) draw();
   }, 2000);
 }

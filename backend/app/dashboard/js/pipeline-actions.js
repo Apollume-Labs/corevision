@@ -55,7 +55,7 @@ export function pipelineControls({ changed, removed, redraw, edit }) {
     confirmDialog({
       title: `Delete ${pipeline.name}?`,
       text: "Its settings are removed. Cameras and model stay.",
-      label: "Delete pipeline",
+      label: "Delete scenario",
       busyLabel: "Deleting",
       async action() {
         await api.deletePipeline(pipeline.id);
@@ -86,7 +86,7 @@ export function pipelineControls({ changed, removed, redraw, edit }) {
     const can = pipelineActions(pipeline);
     return [
       make(pipeline, "restart", "Restart", can.restart, () => run(pipeline, "restart")),
-      make(pipeline, "edit", "Edit", can.edit, () => edit(pipeline)),
+      make(pipeline, "edit", "Change", can.edit, () => edit(pipeline)),
       make(pipeline, "delete", "Delete", can.remove, () => remove(pipeline)),
     ];
   }
@@ -104,7 +104,7 @@ export function pipelineControls({ changed, removed, redraw, edit }) {
     const failed = failure(pipeline);
     return [
       failed && [h("p", props, failed.message), original(failed.details, `p:${pipeline.id}:why`)],
-      pipeline.missing.length > 0 && h("p", props, `Deleted: ${pipeline.missing.join(", ")}. Edit the pipeline to choose others.`),
+      pipeline.missing.length > 0 && h("p", props, `Deleted: ${pipeline.missing.join(", ")}. Change the scenario to choose others.`),
     ].filter(Boolean);
   }
 

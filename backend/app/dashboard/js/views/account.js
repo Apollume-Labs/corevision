@@ -1,34 +1,45 @@
 import { api } from "../api.js";
 import { h, memo } from "../dom.js";
 import { moment } from "../format.js";
+import { icon } from "../icons.js";
+import { chooseLook, chosenLook, LOOKS, onLook } from "../look.js";
 import { newPassword, passwordInput } from "../login.js";
-import { announce, button, confirmDialog, empty, errorNote, field, formDialog, loading, noteDialog } from "../widgets.js";
+import { announce, bar, button, confirmDialog, empty, errorNote, field, formDialog, loading, noteDialog, segments } from "../widgets.js";
 
 const SCOPES = { read: "Can only look", control: "Can also change, start and stop" };
 
 export default function account(root, page) {
-  const who = h("p", { class: "lead" });
+  const who = h("p", { class: "quiet" });
   const list = h("div", {}, loading("Loading tokens"));
   const draw = memo(list);
+  const look = h("div", {});
+  const drawLook = memo(look);
   root.append(
-    h("h1", { tabindex: "-1" }, "Account"),
-    who,
+    bar(h("h1", { tabindex: "-1" }, "Account"), who, button("Log out", () => leave(false), { "data-key": "out" })),
     h(
       "div",
-      { class: "actions" },
-      button("Change password", changePassword, { "data-key": "password" }),
-      button("Log out", () => leave(false), { "data-key": "out" }),
-      button("Log out everywhere", () => leave(true), { "data-key": "everywhere" }),
+      { class: "account" },
+      h(
+        "section",
+        {},
+        h("div", { class: "section-head" }, h("h2", { tabindex: "-1" }, "Tokens for your programs"), button([icon("plus", 16, 2.2), "Add token"], add, { kind: "primary", "data-key": "add" })),
+        h("p", { class: "quiet" }, "Each program gets its own, so that you can take it away again. Prometheus needs one too."),
+        list,
+      ),
+      h(
+        "section",
+        {},
+        h("h2", {}, "Your login"),
+        h("p", { class: "quiet" }, "There is one account. Everybody with its password can see and change everything."),
+        h("div", { class: "actions" }, button("Change password", changePassword, { "data-key": "password" }), button("Log out everywhere", () => leave(true), { "data-key": "everywhere" })),
+        h("h2", {}, "Look"),
+        look,
+      ),
     ),
-    h(
-      "div",
-      { class: "page-head tokens" },
-      h("h2", { tabindex: "-1" }, "API tokens"),
-      button("Add token", add, { "data-key": "add" }),
-    ),
-    h("p", { class: "lead" }, "For other programs that use CoreVision, such as Prometheus. Each one gets its own, so that you can take it away again."),
-    list,
   );
+  const looks = () => drawLook(chosenLook(), () => segments("Look", LOOKS, chosenLook(), (name) => chooseLook(name), "look"));
+  looks();
+  page.onLeave(onLook(looks));
   api.session(page.signal).then(({ name }) => {
     who.textContent = name ? `You are logged in as ${name}.` : "";
   }, () => {});
@@ -127,7 +138,7 @@ export default function account(root, page) {
   function leave(everywhere) {
     confirmDialog({
       title: everywhere ? "Log out everywhere?" : "Log out?",
-      text: everywhere ? "All browsers have to log in again. API tokens go on working." : "Pipelines go on without you.",
+      text: everywhere ? "All browsers have to log in again. API tokens go on working." : "Scenarios go on without you.",
       label: "Log out",
       busyLabel: "Logging out",
       async action() {
