@@ -159,7 +159,7 @@ class CameraReader:
     def _on_request(self, source: Any, request: Any, location: str) -> bool:
         """GStreamer follows a camera to any address. The backend has checked only this one.
 
-        It starts again there, with OPTIONS or DESCRIBE. In later requests `location` can be what the
+        It starts again there, with OPTIONS or DESCRIBE. Later, `location` can also be what the
         camera calls itself in its description, such as its address behind NAT: that is no other
         connection. Requests that only keep the connection open do not come through here.
         """
