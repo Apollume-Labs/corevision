@@ -1,9 +1,9 @@
 import { h, memo, setText } from "../dom.js";
 import { capital, clock, duration, percent } from "../format.js";
-import { feedState, hadGap, openedAt, seen } from "../feed.js";
+import { cameraNow, feedState, hadGap, inBackground, isSilent, keyOf, openedAt, seen } from "../feed.js";
 import { drawBars } from "../graphs.js";
 import { mark } from "../icons.js";
-import { copyOf, cutOf } from "../pictures.js";
+import { copyOf, createPictures, cutOf } from "../pictures.js";
 import { refresh, store, subscribe } from "../store.js";
 import { bar, button, copyButton, empty, errorNote, loading } from "../widgets.js";
 
@@ -25,6 +25,7 @@ export default function events(root, page) {
   const split = h("div", { class: "split" }, h("div", { class: "split-main" }, tools, cut, body), detail);
   let chosenKey = null;
   root.append(bar(h("h1", { tabindex: "-1" }, "Events"), note), kindsOverTime, split);
+  const pictures = createPictures(root, () => {}); // for the cut-out of each object
   const rebuildLanes = memo(laneNames);
   const rebuildDetail = memo(detail);
   const rebuildKinds = memo(kinds);
@@ -171,5 +172,14 @@ export default function events(root, page) {
 
   page.onLeave(subscribe(draw));
   const ticker = setInterval(() => !document.hidden && draw(), 1000);
-  page.onLeave(() => clearInterval(ticker));
+  const keeper = setInterval(() => {
+    const running = inBackground() ? [] : (store.pipelines ?? []).filter((p) => p.state === "RUNNING");
+    pictures.follow(running);
+    if (!document.hidden) pictures.keep(running, (p, c) => cameraNow(c).status === "online" && !isSilent(p.id, c.id), (p, c, track) => keyOf(p.id, c, track));
+  }, 400);
+  page.onLeave(() => {
+    clearInterval(ticker);
+    clearInterval(keeper);
+    pictures.stop();
+  });
 }

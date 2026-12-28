@@ -408,7 +408,9 @@ export default function live(root, page) {
     const size = h("dd", {});
     const another = button("Follow", () => {
       const event = recent(pipeline.id, cameraId);
-      const found = event && next(event.detections, followed?.track_id ?? null, slider.score());
+      // The first press takes the object that is shown here, every other one goes on from there.
+      const shown = event?.detections.find((d) => d.track_id === track && Number.isInteger(track));
+      const found = (here() === null && shown) || (event && next(event.detections, here(), slider.score()));
       if (found) choose(found);
     }, { kind: "small", "data-key": "follow" });
     const stop = button("Stop following", () => choose(null), { kind: "small", "data-key": "unfollow" });

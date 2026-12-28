@@ -72,10 +72,11 @@ struct Line {
 };
 
 // In pixels of a preview that is `height` high and has `columns` tiles in a row, so that lines are as thin
-// in each tile of a grid as in a single picture. The followed object has thicker ones.
+// in each tile of a grid as in a single picture. The followed object has thicker ones. nvdsosd draws a line
+// about one pixel thinner than it is told, so one is added.
 inline unsigned line_width(float height, int columns, bool followed) {
   const float thin = std::max(2.f, height / 360) * columns;
-  return static_cast<unsigned>(std::lround(followed ? thin * 1.5f : thin));
+  return static_cast<unsigned>(std::lround(followed ? thin * 1.5f : thin)) + 1;
 }
 
 // The four corners of a box, two lines each, inside a picture of `width` x `height`. They cover the object

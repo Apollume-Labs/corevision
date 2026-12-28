@@ -636,18 +636,35 @@ test("the overview counts what is in view and says what needs somebody", async (
   assert.equal(key(`p:${id}:run`), null, "a camera is missing, not the run");
 });
 
-test("with less motion the pictures of the overview stand still until Play", async () => {
+// The made-up video has no size, so nothing would be drawn from it.
+async function withVideoSize(run) {
+  const sizes = ["videoWidth", "videoHeight"].map((name) => [name, Object.getOwnPropertyDescriptor(HTMLVideoElement.prototype, name)]);
+  for (const [name] of sizes) Object.defineProperty(HTMLVideoElement.prototype, name, { configurable: true, get: () => 64 });
+  try {
+    await run();
+  } finally {
+    for (const [name, before] of sizes) Object.defineProperty(HTMLVideoElement.prototype, name, before);
+  }
+}
+
+test("an object seen while Events is open gets its picture there", () =>
+  withVideoSize(async () => {
+    await begin("RUNNING");
+    await go("#/events");
+    await whileSeeing([["box", 0.9, 1]], () => $("table.events tbody canvas"));
+    await go("#/account");
+    assert.equal(peers.at(-1).closed, true);
+  }));
+
+test("with less motion the pictures of the overview stand still until Play", () => withVideoSize(async () => {
   await begin("RUNNING");
   await go("#/");
   await until(() => $(".tile.live canvas"));
   assert.equal(key("play").hidden, true);
-  // The made-up video has no size, so nothing would be drawn from it.
-  const sizes = ["videoWidth", "videoHeight"].map((name) => [name, Object.getOwnPropertyDescriptor(HTMLVideoElement.prototype, name)]);
   const { prototype } = CanvasRenderingContext2D;
   const { drawImage } = prototype;
   const drawn = new Map(); // canvas -> how often
   try {
-    for (const [name] of sizes) Object.defineProperty(HTMLVideoElement.prototype, name, { configurable: true, get: () => 64 });
     prototype.drawImage = function () {
       drawn.set(this.canvas, (drawn.get(this.canvas) ?? 0) + 1);
     };
@@ -664,15 +681,15 @@ test("with less motion the pictures of the overview stand still until Play", asy
     assert.equal(key("play").textContent, "Pause");
   } finally {
     prototype.drawImage = drawImage;
-    for (const [name, before] of sizes) Object.defineProperty(HTMLVideoElement.prototype, name, before);
   }
-});
+}));
 
 test("an object is followed for everyone, by its button and by a click in the picture", async () => {
   await begin("RUNNING");
   await go(live());
   await until(playing);
-  const objects = [["box", 0.9, 7, [0, 0, 200, 200]], ["bin", 0.8, 8, [600, 100, 900, 400]]];
+  // The surest one is not the first from the left.
+  const objects = [["bag", 0.6, 6, [0, 0, 100, 100]], ["box", 0.9, 7, [200, 0, 400, 200]], ["bin", 0.8, 8, [600, 100, 900, 400]]];
   await whileSeeing(objects, shows("Most sure now"));
   await whileSeeing(objects, () => key("follow")?.getAttribute("aria-disabled") !== "true");
   key("follow").click();

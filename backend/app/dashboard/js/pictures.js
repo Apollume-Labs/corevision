@@ -70,10 +70,13 @@ export const shownEvent = (pipeline, camera) => recent(pipeline, camera, LATE);
 export function keepCuts(video, tile, pipeline, camera, keyOf) {
   const event = shownEvent(pipeline.id, camera);
   if (!event || !video.videoWidth) return;
-  let left = 4; // for each call, so that the page stays quick
-  for (const d of event.detections) {
+  let left = 8; // for each call, so that the page stays quick
+  const all = event.detections.map((d) => {
     const key = Number.isInteger(d.track_id) ? keyOf(camera, d.track_id) : null;
-    const known = key && cuts.get(key);
+    return { d, key, known: key && cuts.get(key) };
+  });
+  // Those without a picture first: some are only in view for a moment.
+  for (const { d, key, known } of all.sort((a, b) => Boolean(a.known) - Boolean(b.known))) {
     const best = scores.get(d.class) ?? 0;
     if ((!key || (known && d.score < known.score + 0.05)) && d.score < best + 0.02) continue;
     if (left-- === 0) return;

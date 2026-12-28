@@ -110,7 +110,7 @@ export default function overview(root, page) {
     return h(
       "section",
       { class: `tile onpic ${large ? "large" : ""} ${state.needsYou ? "bad" : playing ? "live" : "still"}`, "aria-label": name },
-      canvas ?? old ?? h("div", { class: "no-picture" }),
+      canvas ?? old ?? h("div", { class: "no-picture" }, (large || !state.needsYou) && mark(state.tone, 92)),
       state.needsYou && !large && h("div", { class: "tile-problem" }, openMark()),
       h("div", { class: "tile-shade" }),
       h("a", { class: "tile-link", href: `#/live/${id}`, "aria-label": `Open ${name}`, "data-key": `p:${id}` }),

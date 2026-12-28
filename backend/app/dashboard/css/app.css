@@ -285,6 +285,8 @@ dialog h2 { font-size: 20px; font-weight: 620; letter-spacing: -0.028em; margin-
 
 /* ---- Pictures */
 
+.tile .no-picture { padding-bottom: 70px; }
+.tile .no-picture .mark { color: #3d4841; }
 .no-picture { position: absolute; inset: 0; display: grid; place-items: center; place-content: center; gap: 10px; padding: 20px; text-align: center; color: #b6beb8; background: radial-gradient(120% 120% at 50% 0, #232a26, #121614 70%); }
 .corners { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: #c9f26c; stroke-width: 4; }
 .corners rect { fill: rgba(201, 242, 108, 0.14); stroke: none; }

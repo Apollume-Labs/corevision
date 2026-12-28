@@ -127,8 +127,8 @@ def test_lines_are_as_thin_in_a_grid(library: ctypes.CDLL) -> None:
     def width(height: float, columns: int, followed: bool = False) -> int:
         return int(library.test_line_width(ctypes.c_float(height), columns, followed))
 
-    assert (width(720, 1), width(720, 2), width(1080, 1), width(360, 1)) == (2, 4, 3, 2)
-    assert (width(720, 1, True), width(720, 2, True)) == (3, 6)
+    assert (width(720, 1), width(720, 2), width(1080, 1), width(360, 1)) == (3, 5, 4, 3)
+    assert (width(720, 1, True), width(720, 2, True)) == (4, 7)
 
 
 def label(
