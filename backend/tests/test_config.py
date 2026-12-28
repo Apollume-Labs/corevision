@@ -9,6 +9,7 @@ def test_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATABASE_URL", URL)
     settings = load_settings()
     assert settings.sql_echo is False
+    assert settings.api_docs is False
     assert settings.triton_url == "triton:8001"
     assert "S3cretX" not in repr(settings)
 

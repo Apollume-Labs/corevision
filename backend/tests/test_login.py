@@ -24,6 +24,7 @@ from app.services.login import logger as login_logger
 from tests.fakes import FakeLogin
 from tests.helpers import API, AUTH, BASE_URL, REPORTS, error_code
 
+NO_DATABASE = "postgresql://nobody@127.0.0.1:1/nothing"
 OWN_PAGE = {"Origin": BASE_URL}
 OPEN = {
     ("GET", "/health"),
@@ -41,8 +42,7 @@ def login() -> FakeLogin:
 
 @pytest.fixture
 def app(login: FakeLogin) -> FastAPI:
-    settings = Settings(database_url="postgresql://nobody@127.0.0.1:1/nothing")
-    return create_app(settings, checks_login=login)
+    return create_app(Settings(database_url=NO_DATABASE, api_docs=True), checks_login=login)
 
 
 @pytest.fixture
@@ -85,6 +85,17 @@ def test_every_route_needs_a_login(app: FastAPI, stranger: TestClient) -> None:
         for sent in ({}, bearer("wrong"), cookie("wrong"), {"Authorization": "Basic dGVzdA=="}):
             answer = stranger.request(method, address, headers={**OWN_PAGE, **sent})
             assert error_code(answer, 401) == "login_required", (method, path, sent)
+
+
+@pytest.mark.parametrize(("chosen", "status"), [({}, 404), ({"api_docs": True}, 200)])
+def test_the_page_with_a_foreign_script_is_off_unless_chosen(
+    login: FakeLogin, chosen: dict[str, bool], status: int
+) -> None:
+    app = create_app(Settings(database_url=NO_DATABASE, **chosen), checks_login=login)
+    client = TestClient(app, base_url=BASE_URL, headers=AUTH)
+    assert client.get("/docs").status_code == status
+    assert client.get("/redoc").status_code == 404
+    assert client.get("/openapi.json").status_code == 200
 
 
 @pytest.mark.parametrize(

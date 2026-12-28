@@ -13,8 +13,11 @@ Only the latest version gets fixes.
   the login itself and the files of the dashboard, which hold no data, are open.
 - **Every port is published on 127.0.0.1 only.** Keep it so, and use a proxy with HTTPS for other
   computers: without HTTPS, others in the network could read the password, so the login is refused there.
-- **These have no login, or only a password in `.env`:** Triton on 8001 and 8002, PostgreSQL on 5432, and the
-  RTSP previews when `compose.rtsp.yml` is used. Programs on your computer can reach them.
+- **These have no login, or only a password in `.env`:** Triton on 8001 and 8002, PostgreSQL on 5432
+  (`.env` can change these numbers), and the RTSP previews when `compose.rtsp.yml` is used. Programs on your computer can reach them.
+- **The page `/docs` is off.** `API_DOCS=true` turns it on. It then loads its script from a public server,
+  cdn.jsdelivr.net, without a check of what arrives, and that script can do everything you can do while you are
+  logged in. Turn it on only while you need it. `/openapi.json` has the same content and loads nothing.
 - **Whoever controls the computer controls Nightglass**, and can make a new account from there.
 - **Browsers do not keep cookies of `localhost` apart by port.** Another program on this computer that you
   open in the same browser gets the cookie of Nightglass. Do not open ones there that you do not trust.

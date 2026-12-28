@@ -58,7 +58,8 @@ docker compose logs backend
 
 **You already run a version without a login?** Read [Upgrading](docs/UPGRADING.md) first. It also says how to go back.
 
-After the login, the API documentation is at <http://localhost:8000/docs>.
+After the login, <http://localhost:8000/openapi.json> describes the API. `API_DOCS=true` in `.env` adds a page
+to read and try it, `/docs`, which [loads its script from a public server](SECURITY.md).
 To run detection on video, follow [Deployment](docs/DEPLOYMENT.md) and
 [Use a model](docs/MODEL_ONBOARDING.md).
 

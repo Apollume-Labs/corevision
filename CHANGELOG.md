@@ -53,6 +53,7 @@ and RTSP is not published any more.
   volume keeps the password it was created with.
 - Triton starts only with `docker compose --profile gpu up`.
 - Every port is published on 127.0.0.1 only.
+- The page `/docs` is off unless `API_DOCS=true`, and `/redoc` is gone. `/openapi.json` stays.
 - An `@` in the database password is refused at startup. Before, a part of the password could get into the log.
 
 ### Security

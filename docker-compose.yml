@@ -8,6 +8,7 @@ x-backend: &backend
     DATABASE_URL: "postgresql://nightglass:${POSTGRES_PASSWORD:?is not set. Copy .env.example to .env and choose a password}@postgres:5432/nightglass"
     LOG_LEVEL: ${LOG_LEVEL:-INFO}
     SQL_ECHO: ${SQL_ECHO:-false}
+    API_DOCS: ${API_DOCS:-false}
     ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1,::1,backend}
     ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
     TRITON_HOST: ${TRITON_HOST:-triton}

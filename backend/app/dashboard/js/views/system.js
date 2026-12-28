@@ -9,7 +9,7 @@ export default function system(root, page) {
     h("h1", { tabindex: "-1" }, "System"),
     h("p", { class: "lead" }, "Whether each part of Nightglass works."),
     body,
-    h("p", { class: "about" }, product, " by Apollume, created by Zakariae Mrabet. ", h("a", { href: "docs" }, "API reference")),
+    h("p", { class: "about" }, product, " by Apollume, created by Zakariae Mrabet. ", h("a", { href: "openapi.json" }, "API description")),
   );
   page.onLeave(
     page.health.subscribe(() => {

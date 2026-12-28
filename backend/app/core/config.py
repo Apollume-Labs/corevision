@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     database_url: SecretStr
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     sql_echo: bool = False
+    # The page /docs. Its script comes from a public server, see SECURITY.md.
+    api_docs: bool = False
 
     # Names under which browsers and other services reach the API.
     allowed_hosts: StringTuple = ("localhost", "127.0.0.1", "::1", "backend")
