@@ -19,7 +19,7 @@ It needs the sample clip and the running services, see [Deployment](DEPLOYMENT.m
 video can be changed. Its image contains FFmpeg, which is GPL software. In the repository folder:
 
 ```
-docker run -d --rm --name test-camera --network nightglass_default -v ./infra/media/test-camera.yml:/mediamtx.yml:ro -v ./infra/media/clips:/clips:ro bluenviron/mediamtx:1.23.0-ffmpeg
+docker run -d --rm --name test-camera --network corevision_default -v ./infra/media/test-camera.yml:/mediamtx.yml:ro -v ./infra/media/clips:/clips:ro bluenviron/mediamtx:1.23.0-ffmpeg
 docker exec -d test-camera ffmpeg -v error -re -stream_loop -1 -i /clips/street.mp4 -c copy -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:8554/x
 ```
 

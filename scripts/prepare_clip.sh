@@ -21,7 +21,7 @@ trap 'rm -rf "$work"' EXIT
 
 echo "Downloading $url"
 # Wikimedia refuses requests without a name.
-wget -q -T 60 -U "nightglass-prepare-clip/1.0" -O "$work/clip.webm" "$url"
+wget -q -T 60 -U "corevision-prepare-clip/1.0" -O "$work/clip.webm" "$url"
 echo "$sha256  $work/clip.webm" | sha256sum -c -
 
 echo "Converting, this takes a minute or two"

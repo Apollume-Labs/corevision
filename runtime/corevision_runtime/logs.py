@@ -5,7 +5,7 @@ import logging
 import sys
 from datetime import UTC, datetime
 
-from nightglass_runtime.redact import mask_credentials
+from corevision_runtime.redact import mask_credentials
 
 # Attributes passed with `extra=` that belong in the output.
 _EXTRA = ("pipeline_id", "run_id", "code")

@@ -6,7 +6,7 @@ Please do not open a public issue. Use **Security > Report a vulnerability** on 
 GitHub page of this repository, which opens a private conversation with the maintainers.
 Only the latest version gets fixes.
 
-## What to know when you run Nightglass
+## What to know when you run CoreVision
 
 - **There is one account, and it can do everything.** The dashboard, the API, the events and the live
   video need a login or an API token ([ADR 0006](docs/adr/0006-login.md)). Only `/health`, `/health/live`,
@@ -18,9 +18,9 @@ Only the latest version gets fixes.
 - **The page `/docs` is off.** `API_DOCS=true` turns it on. It then loads its script from a public server,
   cdn.jsdelivr.net, without a check of what arrives, and that script can do everything you can do while you are
   logged in. Turn it on only while you need it. `/openapi.json` has the same content and loads nothing.
-- **Whoever controls the computer controls Nightglass**, and can make a new account from there.
+- **Whoever controls the computer controls CoreVision**, and can make a new account from there.
 - **Browsers do not keep cookies of `localhost` apart by port.** Another program on this computer that you
-  open in the same browser gets the cookie of Nightglass. Do not open ones there that you do not trust.
+  open in the same browser gets the cookie of CoreVision. Do not open ones there that you do not trust.
 - **Guessing is slowed down, never stopped.** After 5 wrong passwords each further attempt has to wait, up to a
   minute. While somebody keeps guessing, a browser that never logged in before may not get in at all.
   Browsers that are logged in, or were before, are not affected. Otherwise make a new account with
@@ -48,7 +48,7 @@ Only the latest version gets fixes.
     programs that listen on 127.0.0.1 on your computer.
 
   Set `CAMERA_ALLOWED_NETWORKS` to just your camera network to close these.
-- **A camera cannot send Nightglass on to another address.** The connection check refuses it. The video
+- **A camera cannot send CoreVision on to another address.** The connection check refuses it. The video
   runtime opens a connection to the new address, outside `CAMERA_ALLOWED_NETWORKS` too, but sends no
   request there and closes it.
 - **Camera passwords are stored in clear text** in the database, because the cameras need them.

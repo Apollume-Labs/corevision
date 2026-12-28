@@ -3,10 +3,10 @@ from pathlib import Path
 
 import pytest
 
-from nightglass_runtime.config import Config
-from nightglass_runtime.contract import Refused
-from nightglass_runtime.deepstream.engine import DeepStreamEngine
-from nightglass_runtime.labels import read_labels
+from corevision_runtime.config import Config
+from corevision_runtime.contract import Refused
+from corevision_runtime.deepstream.engine import DeepStreamEngine
+from corevision_runtime.labels import read_labels
 from tests.conftest import PASSWORD, start_request
 
 REPOSITORY = Path(__file__).parents[2]

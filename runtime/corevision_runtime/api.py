@@ -11,12 +11,12 @@ from fastapi.responses import JSONResponse
 from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from nightglass_runtime.config import Config
-from nightglass_runtime.contract import Display, Id, Refused, Start, Stop
-from nightglass_runtime.deepstream.engine import DeepStreamEngine
-from nightglass_runtime.logs import configure_logging
-from nightglass_runtime.reports import Outbox, http_post, send_reports
-from nightglass_runtime.supervisor import Supervisor
+from corevision_runtime.config import Config
+from corevision_runtime.contract import Display, Id, Refused, Start, Stop
+from corevision_runtime.deepstream.engine import DeepStreamEngine
+from corevision_runtime.logs import configure_logging
+from corevision_runtime.reports import Outbox, http_post, send_reports
+from corevision_runtime.supervisor import Supervisor
 
 MAX_BODY = 256 * 1024  # 64 cameras with the longest addresses fit
 
@@ -69,7 +69,7 @@ def create_app(supervisor: Supervisor, report_url: str = "") -> FastAPI:
             await asyncio.sleep(0.3)  # time to send the last states
             sender.cancel()
 
-    app = FastAPI(title="Nightglass runtime", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app = FastAPI(title="CoreVision runtime", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.add_middleware(LimitBody)
 
     @app.exception_handler(Refused)

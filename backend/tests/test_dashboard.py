@@ -10,7 +10,7 @@ from tests.helpers import API, AUTH, BASE_URL, error_code, make_app
 
 @pytest.fixture
 def page(settings: Settings, tmp_path: Path) -> TestClient:
-    (tmp_path / "index.html").write_text("<title>Nightglass</title>")
+    (tmp_path / "index.html").write_text("<title>CoreVision</title>")
     (tmp_path / "app.js").write_text("export {}")
     app = make_app(settings)
     app.router.routes[-1] = Dashboard(tmp_path)
@@ -19,7 +19,7 @@ def page(settings: Settings, tmp_path: Path) -> TestClient:
 
 def test_the_page_and_its_headers(page: TestClient) -> None:
     response = page.get("/")
-    assert "Nightglass" in response.text
+    assert "CoreVision" in response.text
     policy = response.headers["Content-Security-Policy"]
     assert "default-src 'none'" in policy
     assert "unsafe" not in policy

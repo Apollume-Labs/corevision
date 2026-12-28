@@ -32,10 +32,10 @@ class _Extensions(Collector):
 
     def collect(self) -> Iterable[Metric]:
         active = GaugeMetricFamily(
-            "nightglass_extension_active", "0: installed, but not used", labels=["extension"]
+            "corevision_extension_active", "0: installed, but not used", labels=["extension"]
         )
         errors = CounterMetricFamily(
-            "nightglass_extension_errors", "Since the start", labels=["extension", "part"]
+            "corevision_extension_errors", "Since the start", labels=["extension", "part"]
         )
         used = {each.name for each in self._extensions.all if each.state is State.ACTIVE}
         for name in sorted({each.name for each in self._extensions.all}):  # two can have one name
@@ -54,23 +54,23 @@ class _Pipelines(Collector):
     def collect(self) -> Iterable[Metric]:
         by_pipeline = ["pipeline_id"]
         state = GaugeMetricFamily(
-            "nightglass_pipeline_state", "1 for the current state", labels=[*by_pipeline, "state"]
+            "corevision_pipeline_state", "1 for the current state", labels=[*by_pipeline, "state"]
         )
         fps = GaugeMetricFamily(
-            "nightglass_camera_fps",
+            "corevision_camera_fps",
             "Frames per second through detection, average of 10 s",
             labels=[*by_pipeline, "camera_id"],
         )
         latency = GaugeMetricFamily(
-            "nightglass_pipeline_inference_latency_seconds",
+            "corevision_pipeline_inference_latency_seconds",
             "Average of 10 s, with the way to Triton and back",
             labels=by_pipeline,
         )
         dropped = CounterMetricFamily(
-            "nightglass_pipeline_frames_dropped", "Since the start of the run", labels=by_pipeline
+            "corevision_pipeline_frames_dropped", "Since the start of the run", labels=by_pipeline
         )
         uptime = GaugeMetricFamily(
-            "nightglass_pipeline_uptime_seconds", "Since the start of the run", labels=by_pipeline
+            "corevision_pipeline_uptime_seconds", "Since the start of the run", labels=by_pipeline
         )
         for pipeline_id, current in sorted(self._states.items()):
             name = str(pipeline_id)

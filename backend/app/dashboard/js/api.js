@@ -62,7 +62,7 @@ export async function request(method, path, { body, signal, timeout = 40000 } = 
   throw new ApiError(
     response.status,
     error?.code ?? "unknown",
-    error?.message ?? `Nightglass answered with error ${response.status}.`,
+    error?.message ?? `CoreVision answered with error ${response.status}.`,
     error?.details,
   );
 }

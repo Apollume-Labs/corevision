@@ -1,4 +1,4 @@
-"""Which computers a name leads to, and which of them are part of Nightglass."""
+"""Which computers a name leads to, and which of them are part of CoreVision."""
 
 import socket
 import threading

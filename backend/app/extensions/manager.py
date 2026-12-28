@@ -1,4 +1,4 @@
-"""Loads the installed extensions and calls them. A broken one never stops Nightglass."""
+"""Loads the installed extensions and calls them. A broken one never stops CoreVision."""
 
 import asyncio
 import contextlib
@@ -24,12 +24,12 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from app.core.errors import Conflict, NightglassError, Unavailable
+from app.core.errors import Conflict, CoreVisionError, Unavailable
 from app.extensions import INTERFACE, Context, Extension, Kind
 from app.extensions.migrations import is_current, upgrade
 from app.schemas.runtime import DetectionEvent
 
-GROUP = "nightglass.extensions"
+GROUP = "corevision.extensions"
 SCRIPT = "extension.js"
 PREFIX = "/api/v1/"
 LOAD_SECONDS = 20.0
@@ -38,9 +38,9 @@ START_SECONDS = 60.0
 METRICS_SECONDS = 2.0
 STOP_SECONDS = 8.0  # Compose waits for 10
 RETRY_SECONDS = 5.0
-MOST_TRIES = 3  # to start, while the database of Nightglass answers
+MOST_TRIES = 3  # to start, while the database of CoreVision answers
 _NAME = re.compile(r"[a-z][a-z0-9_]{0,30}")
-_TAKEN = {"backend", "camera", "extension", "pipeline"}  # nightglass_<name>_ is used for metrics
+_TAKEN = {"backend", "camera", "extension", "pipeline"}  # corevision_<name>_ is used for metrics
 _SEE_LOG = "The log has the details."
 _SEE_MIGRATE = "See the log of 'migrate'."
 
@@ -165,7 +165,7 @@ class Extensions:
         if wanted != INTERFACE:
             raise _Refused(
                 f"It was made for extension interface {wanted}, "
-                f"but this version of Nightglass has {INTERFACE}."
+                f"but this version of CoreVision has {INTERFACE}."
             )
         name = getattr(kind, "name", None)
         if not isinstance(name, str) or not _NAME.fullmatch(name) or name in _TAKEN:
@@ -176,7 +176,7 @@ class Extensions:
             raise _Refused("Another extension has the same name.")
 
     def prepare_routes(self, taken: set[str]) -> None:
-        """Ask for the routes. `taken` are the first parts of paths that Nightglass uses itself."""
+        """Ask for the routes. `taken` are the first parts of paths that CoreVision uses itself."""
         for each in self._usable():
             assert each.extension is not None  # noqa: S101 - _usable checked it
             try:
@@ -290,7 +290,7 @@ class Extensions:
     def _active(self) -> Iterator[Loaded]:
         return (each for each in self.all if each.extension and each.state is State.ACTIVE)
 
-    # ---- What happens in Nightglass
+    # ---- What happens in CoreVision
 
     def on_event(self, run_id: int, event: DetectionEvent) -> None:
         for each in self._active():
@@ -364,14 +364,14 @@ class _named:
         pass
 
     def __exit__(self, kind: type[BaseException] | None, *_: object) -> None:
-        if kind and not issubclass(kind, NightglassError):
+        if kind and not issubclass(kind, CoreVisionError):
             self._loaded.count_error(self._part)
             if not issubclass(kind, Exception):  # such as sys.exit()
                 raise RuntimeError(f"ended with {kind.__name__}")
 
 
 def _first_part(route: object) -> str:
-    # Others, like mounted apps, would not get the checks that Nightglass adds to its routes.
+    # Others, like mounted apps, would not get the checks that CoreVision adds to its routes.
     if not isinstance(route, APIRoute):
         raise _Refused("It has a route that is not a normal API route.")
     if not route.path.startswith(PREFIX):
@@ -430,7 +430,7 @@ def _measure(each: Loaded, engine: Engine) -> bytes:
     with Session(engine) as db:
         metrics = [*each.extension.metrics(db)]  # type: ignore[union-attr]
     names = {m.name for m in metrics} | {s.name for m in metrics for s in m.samples}
-    if not all(name.startswith(f"nightglass_{each.name}_") for name in names):
+    if not all(name.startswith(f"corevision_{each.name}_") for name in names):
         raise ValueError("a metric has a name that does not belong to the extension")
     registry = CollectorRegistry()
     registry.register(_Measured(metrics))

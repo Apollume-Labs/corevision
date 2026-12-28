@@ -211,17 +211,17 @@ def test_metrics(client: TestClient) -> None:
         "last_error": None,
     }
     assert samples(client) >= {
-        ("nightglass_pipeline_state", "RUNNING", 1.0),
-        ("nightglass_pipeline_state", "ERROR", 0.0),
-        ("nightglass_camera_fps", "1", 25.0),
-        ("nightglass_camera_fps", "2", 0.0),
-        ("nightglass_pipeline_inference_latency_seconds", None, 0.0235),
-        ("nightglass_pipeline_frames_dropped_total", None, 4.0),
-        ("nightglass_pipeline_uptime_seconds", None, 61.0),
+        ("corevision_pipeline_state", "RUNNING", 1.0),
+        ("corevision_pipeline_state", "ERROR", 0.0),
+        ("corevision_camera_fps", "1", 25.0),
+        ("corevision_camera_fps", "2", 0.0),
+        ("corevision_pipeline_inference_latency_seconds", None, 0.0235),
+        ("corevision_pipeline_frames_dropped_total", None, 4.0),
+        ("corevision_pipeline_uptime_seconds", None, 61.0),
     }
     report(client, status_of(pipeline_id, 1, "ERROR", last_error="Triton stopped."))
     assert client.get(path).json() == nothing | {"last_error": "Triton stopped."}
-    assert {name for name, *_ in samples(client)} == {"nightglass_pipeline_state"}
+    assert {name for name, *_ in samples(client)} == {"corevision_pipeline_state"}
 
 
 def test_display_threshold(client: TestClient, runtime: FakeRuntime) -> None:

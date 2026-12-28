@@ -42,7 +42,7 @@ const NO_PICTURE = {
 // Its picture may only be seen when `picture` is true: an old frame must never look live.
 export function previewView({ state, player, offline = false, waiting = false, current = true }) {
   const none = (title, text = null) => ({ picture: false, title, text });
-  if (!current && (offline || state !== "RUNNING")) return none("Unknown", "Nightglass cannot read the state now.");
+  if (!current && (offline || state !== "RUNNING")) return none("Unknown", "CoreVision cannot read the state now.");
   if (state !== "RUNNING") return none(...(NO_PICTURE[state] ?? ["No picture"]));
   if (offline) return none("No signal");
   if (waiting) return none("Connecting");

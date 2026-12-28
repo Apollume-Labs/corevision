@@ -6,7 +6,7 @@ import threading
 import time
 from collections.abc import Callable
 
-from nightglass_runtime.contract import Model
+from corevision_runtime.contract import Model
 
 PROGRAM = ("/app/ng_model_limit",)  # native/model_limit.cpp
 TIMEOUT = 5.0  # seconds; it gives up by itself after 4

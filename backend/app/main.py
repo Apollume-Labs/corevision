@@ -87,7 +87,7 @@ def create_app(
         engine.dispose()
 
     app = FastAPI(
-        title="Nightglass API",
+        title="CoreVision API",
         description="Cameras, models and pipelines for real-time AI on live video.",
         version=__version__,
         lifespan=lifespan,

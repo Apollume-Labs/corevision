@@ -30,17 +30,17 @@ export function newPassword(name, label) {
 // Shows what is needed until somebody is logged in, then calls `enter`.
 export async function showLogin(main, enter, api, { wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   const show = (title, ...content) => {
-    document.title = `${title} · Nightglass`;
+    document.title = `${title} · CoreVision`;
     replace(main, h("div", { class: "page login" }, h("h1", { tabindex: "-1" }, title), ...content));
     main.querySelector("input")?.focus();
   };
-  show("Nightglass", loading("Loading"));
+  show("CoreVision", loading("Loading"));
   let state = null;
   while (state === null) {
     try {
       ({ state } = await api.session());
     } catch (error) {
-      show("Nightglass", errorNote(error), h("p", { class: "quiet" }, "Trying again by itself."));
+      show("CoreVision", errorNote(error), h("p", { class: "quiet" }, "Trying again by itself."));
       await wait(AGAIN);
     }
   }
@@ -64,7 +64,7 @@ export async function showLogin(main, enter, api, { wait = (ms) => new Promise((
         "details",
         {},
         h("summary", {}, "Password forgotten?"),
-        h("p", {}, "On the computer that runs Nightglass, open a terminal in its folder and enter:"),
+        h("p", {}, "On the computer that runs CoreVision, open a terminal in its folder and enter:"),
         h("p", { class: "code" }, "docker compose exec backend python -m app.reset_login"),
         h("p", {}, "It shows a code to make a new account. Cameras and pipelines stay as they are."),
       ),

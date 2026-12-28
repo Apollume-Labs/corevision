@@ -5,13 +5,13 @@ Status: accepted, 2026-12-27.
 ## Context
 
 Some features are developed outside this repository, for example the paid extension named in the
-[roadmap](../ROADMAP.md). Nightglass must start, migrate and work fully without any extension. An extension
-must not need changes to the files of Nightglass, and this repository must not name what a certain one does.
+[roadmap](../ROADMAP.md). CoreVision must start, migrate and work fully without any extension. An extension
+must not need changes to the files of CoreVision, and this repository must not name what a certain one does.
 
 ## Decision
 
 An extension is a Python package that is installed in the same environment as the backend. It names one object
-in the entry point group `nightglass.extensions`. What is installed is active. There is no upload, no
+in the entry point group `corevision.extensions`. What is installed is active. There is no upload, no
 web address and no switch in the API: only the administrator who builds the image decides.
 
 An extension runs inside the backend with all of its rights. This is an interface, not a sandbox.
@@ -19,7 +19,7 @@ An extension runs inside the backend with all of its rights. This is an interfac
 ### What an extension can do
 
 It is a subclass of `Extension` in `app/extensions/__init__.py`, which holds the whole interface together with
-`app/extensions/api.py`. The second one names what else of Nightglass an extension may import: the tables of cameras and pipelines,
+`app/extensions/api.py`. The second one names what else of CoreVision an extension may import: the tables of cameras and pipelines,
 errors, common types of the API, the lock for changes, and the look-up of names that keeps the services of the stack
 out of reach. All parts except the name and the versions are optional.
 
@@ -33,7 +33,7 @@ out of reach. All parts except the name and the versions are optional.
 | `before_delete(db, kind, id, name)` | Before a camera or pipeline is deleted | Can refuse with an error 409 that says why. Must not commit or wait, as no other change can be made meanwhile. Also asked when its `start` failed, so it may only use `db` |
 | `pipeline_changed(db, id, fields)` | In the transaction that changes a pipeline | Must not commit or wait |
 | `after_change()` | After a camera or pipeline was changed or deleted, and once after the start | To read again what it keeps in memory |
-| `metrics(db)` | At `/metrics` | In a thread, with 2 s. Names begin with `nightglass_<name>_` |
+| `metrics(db)` | At `/metrics` | In a thread, with 2 s. Names begin with `corevision_<name>_` |
 | `dashboard` | In the browser | A folder of files, served at `/extensions/<name>/` with the same headers as the dashboard |
 
 An extension reads its own settings from environment variables that begin with its name.
@@ -68,7 +68,7 @@ Errors in its pages, its layer and its listeners stay in the console of the brow
 ### When something is wrong
 
 An extension that is damaged, too old, or fails does not stop the base. It is not used, the log says why, and so do `GET /api/v1/extensions`,
-the metric `nightglass_extension_active` and the System page. Texts of unknown errors are only in the log, as they
+the metric `corevision_extension_active` and the System page. Texts of unknown errors are only in the log, as they
 can hold passwords.
 
 | What | Then |
@@ -81,7 +81,7 @@ can hold passwords.
 | The database does not answer yet | It is tried again every 5 s |
 | The database answers, but `start` still reports that one does not | It is not used after 3 tries |
 | `start` fails, or takes more than 60 s | It is not used |
-| Error in `on_event`, `metrics`, `after_change` or `stop` | Logged at most once a minute for each part, counted in `nightglass_extension_errors_total`, and the base goes on |
+| Error in `on_event`, `metrics`, `after_change` or `stop` | Logged at most once a minute for each part, counted in `corevision_extension_errors_total`, and the base goes on |
 | Error in `before_delete` or `pipeline_changed` | The change is not made, and the API answers 500. Otherwise data could go that the extension wanted to keep |
 | Its script does not work | The dashboard works as without it |
 

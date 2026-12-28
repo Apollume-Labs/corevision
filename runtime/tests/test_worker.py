@@ -12,13 +12,13 @@ from typing import Any
 
 import pytest
 
-from nightglass_runtime.contract import Start
+from corevision_runtime.contract import Start
 from tests.conftest import request
 from tests.gst import GLib, Gst, until
 
-from nightglass_runtime.deepstream import batch  # isort: skip
-from nightglass_runtime.deepstream import worker as module  # isort: skip
-from nightglass_runtime.deepstream.decoders import Decoders  # isort: skip
+from corevision_runtime.deepstream import batch  # isort: skip
+from corevision_runtime.deepstream import worker as module  # isort: skip
+from corevision_runtime.deepstream.decoders import Decoders  # isort: skip
 
 
 class FakeLibrary:
@@ -388,7 +388,7 @@ def test_python_never_shuts_down_in_the_worker(error: str) -> None:
     """GStreamer can crash in there, as long as threads of it still work."""
     program = f"""
 import atexit, json, tests.gst
-from nightglass_runtime.deepstream import worker
+from corevision_runtime.deepstream import worker
 from tests.conftest import request
 atexit.register(print, "Python shuts down", flush=True)
 def fail(*_args): raise {error}("broken")

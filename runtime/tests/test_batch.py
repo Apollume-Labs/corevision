@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 import pytest
 
-from nightglass_runtime.deepstream import batch
+from corevision_runtime.deepstream import batch
 from tests.conftest import start_request
 
 

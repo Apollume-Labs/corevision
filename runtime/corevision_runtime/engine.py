@@ -16,7 +16,7 @@ The program is started once per run and talks over its standard streams:
 from pathlib import Path
 from typing import Protocol
 
-from nightglass_runtime.contract import Start
+from corevision_runtime.contract import Start
 
 
 class Engine(Protocol):

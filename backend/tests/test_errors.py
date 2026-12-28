@@ -209,8 +209,8 @@ def test_websockets_from_foreign_origins_are_refused(client: TestClient) -> None
 
 
 def test_life_sign_does_not_depend_on_the_allowed_hosts(settings: Settings) -> None:
-    custom = settings.model_copy(update={"allowed_hosts": ("nightglass.lan",)})
-    client = TestClient(make_app(custom), base_url="http://nightglass.lan", headers=AUTH)
+    custom = settings.model_copy(update={"allowed_hosts": ("corevision.lan",)})
+    client = TestClient(make_app(custom), base_url="http://corevision.lan", headers=AUTH)
     assert client.get("/health").status_code == 200
     for host in ("127.0.0.1:8000", "localhost", "[::1]:8000"):
         assert client.get("/health/live", headers={"Host": host}).status_code == 200

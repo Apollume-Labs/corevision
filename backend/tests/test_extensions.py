@@ -180,7 +180,7 @@ def test_installed_packages_are_found(tmp_path: Path, monkeypatch: pytest.Monkey
         "Metadata-Version: 2.1\nName: found-by-entry-point\nVersion: 1\n"
     )
     (info / "entry_points.txt").write_text(
-        "[nightglass.extensions]\nplain = tests.test_extensions:Plain\n"
+        "[corevision.extensions]\nplain = tests.test_extensions:Plain\n"
         "gone = no_such_module_here:Thing\n"
     )
     monkeypatch.setattr(sys, "path", [str(tmp_path), *sys.path])
@@ -193,9 +193,9 @@ def test_a_package_with_a_damaged_list_does_not_hide_the_others(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     lists = {
-        "good": b"[nightglass.extensions]\nplain = tests.test_extensions:Plain\n",
-        "bad": b"[nightglass.extensions]\nno equals sign\n",
-        "worse": b"[nightglass.extensions]\n\xff\xfe = x:y\n",
+        "good": b"[corevision.extensions]\nplain = tests.test_extensions:Plain\n",
+        "bad": b"[corevision.extensions]\nno equals sign\n",
+        "worse": b"[corevision.extensions]\n\xff\xfe = x:y\n",
     }
     for name, content in lists.items():
         info = tmp_path / f"{name}-1.0.dist-info"
@@ -234,7 +234,7 @@ def test_routes_that_are_added_later_are_not_served() -> None:
     [
         (
             like(interface=INTERFACE + 1),
-            "extension interface 2, but this version of Nightglass has",
+            "extension interface 2, but this version of CoreVision has",
         ),
         (like(interface=None), "extension interface None"),
         (like(name="Bad-Name"), "name is not allowed"),
@@ -484,16 +484,16 @@ def test_an_error_after_a_change_does_not_undo_it() -> None:
 
 def test_only_its_own_metrics() -> None:
     def foreign(*_: object) -> list[GaugeMetricFamily]:
-        return [GaugeMetricFamily("nightglass_pipeline_state", "Not mine", value=1)]
+        return [GaugeMetricFamily("corevision_pipeline_state", "Not mine", value=1)]
 
     def hidden(*_: object) -> list[GaugeMetricFamily]:
-        family = GaugeMetricFamily("nightglass_hidden_things", "Mine")
-        family.add_sample("nightglass_pipeline_state", {}, 1)
+        family = GaugeMetricFamily("corevision_hidden_things", "Mine")
+        family.add_sample("corevision_pipeline_state", {}, 1)
         return [family]
 
     def empty(*_: object) -> list[GaugeMetricFamily]:
-        family = GaugeMetricFamily("nightglass_empty_sum", "Of no rows")
-        family.add_sample("nightglass_empty_sum", {}, None)  # type: ignore[arg-type]
+        family = GaugeMetricFamily("corevision_empty_sum", "Of no rows")
+        family.add_sample("corevision_empty_sum", {}, None)  # type: ignore[arg-type]
         return [family]
 
     kinds = [
@@ -507,7 +507,7 @@ def test_only_its_own_metrics() -> None:
     run(extensions)
     text_of = extensions.metrics(memory()).decode()
     lines = [line for line in text_of.splitlines() if not line.startswith("#")]
-    assert lines == ["nightglass_notes_events 0.0"]
+    assert lines == ["corevision_notes_events 0.0"]
     assert [each.errors for each in extensions.all] == [{"metrics": 1}] * 5 + [{}]
 
 
@@ -642,7 +642,7 @@ def test_a_leftover_of_an_older_version_does_not_count(
         info = tmp_path / place / "Pk_x-1.0.dist-info"
         info.mkdir(parents=True)
         (info / "METADATA").write_text("Metadata-Version: 2.1\nName: Pk_x\nVersion: 1\n")
-        (info / "entry_points.txt").write_text(f"[nightglass.extensions]\nplain = {target}\n")
+        (info / "entry_points.txt").write_text(f"[corevision.extensions]\nplain = {target}\n")
     monkeypatch.setattr(sys, "path", [str(tmp_path / "new"), str(tmp_path / "old"), *sys.path])
     assert [(e.name, e.state) for e in Extensions().all] == [("plain", State.STARTING)]
 

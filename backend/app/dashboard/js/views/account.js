@@ -26,7 +26,7 @@ export default function account(root, page) {
       h("h2", { tabindex: "-1" }, "API tokens"),
       button("Add token", add, { "data-key": "add" }),
     ),
-    h("p", { class: "lead" }, "For other programs that use Nightglass, such as Prometheus. Each one gets its own, so that you can take it away again."),
+    h("p", { class: "lead" }, "For other programs that use CoreVision, such as Prometheus. Each one gets its own, so that you can take it away again."),
     list,
   );
   api.session(page.signal).then(({ name }) => {

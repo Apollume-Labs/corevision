@@ -95,7 +95,7 @@ test("a part that does not work says what to do next", () => {
   const noDatabase = systemHealth({ error: { code: "database_unavailable" }, reachable: true }).slice(1, 2);
   const notes = [...down.slice(1), ...gone, ...noDatabase].map((item) => item.note);
   assert.equal(notes.length, 5);
-  for (const note of notes) assert.match(note, /Restart Nightglass if this stays for more than 2 minutes\.$/);
+  for (const note of notes) assert.match(note, /Restart CoreVision if this stays for more than 2 minutes\.$/);
   for (const item of down.slice(2)) assert.match(item.note, /NVIDIA graphics card .* --profile gpu/);
 });
 

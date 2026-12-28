@@ -13,9 +13,9 @@ from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
-from nightglass_runtime.contract import ACTIVE, Refused, Start, State
-from nightglass_runtime.redact import mask_credentials
-from nightglass_runtime.reports import Outbox
+from corevision_runtime.contract import ACTIVE, Refused, Start, State
+from corevision_runtime.redact import mask_credentials
+from corevision_runtime.reports import Outbox
 
 log = logging.getLogger(__name__)
 

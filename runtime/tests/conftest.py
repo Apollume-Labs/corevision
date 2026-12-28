@@ -11,11 +11,11 @@ from typing import Any
 
 import pytest
 
-from nightglass_runtime.contract import Start
-from nightglass_runtime.labels import read_labels
-from nightglass_runtime.reports import Outbox
-from nightglass_runtime.run import Limits
-from nightglass_runtime.supervisor import Supervisor
+from corevision_runtime.contract import Start
+from corevision_runtime.labels import read_labels
+from corevision_runtime.reports import Outbox
+from corevision_runtime.run import Limits
+from corevision_runtime.supervisor import Supervisor
 
 PASSWORD = "S3cretX"
 FAKE_WORKER = str(Path(__file__).parent / "fake_worker.py")
@@ -123,7 +123,7 @@ def waiting(outbox: Outbox) -> list[dict[str, Any]]:
 
 
 async def refused(call: Awaitable[Any]) -> dict[str, object]:
-    from nightglass_runtime.contract import Refused
+    from corevision_runtime.contract import Refused
 
     with pytest.raises(Refused) as error:
         await call

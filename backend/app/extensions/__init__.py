@@ -1,8 +1,8 @@
 """The interface for extensions, see docs/adr/0005-extensions.md.
 
-An extension is an installed Python package with an entry point in the group `nightglass.extensions`
+An extension is an installed Python package with an entry point in the group `corevision.extensions`
 that names a subclass of Extension. It may use what this module and app.extensions.api offer, and
-nothing else of Nightglass. It runs with all rights of the backend: this is no sandbox.
+nothing else of CoreVision. It runs with all rights of the backend: this is no sandbox.
 """
 
 from collections.abc import Iterable, Sequence
@@ -54,7 +54,7 @@ class Extension:
 
     def on_event(self, run_id: int, event: DetectionEvent) -> None:
         """In the event loop, for each event of a current run. Only put it aside here:
-        what waits here holds up all of Nightglass."""
+        what waits here holds up all of CoreVision."""
 
     def before_delete(self, db: Session, kind: Kind, item_id: int, name: str) -> None:
         """In the transaction that deletes. Raise Conflict to refuse. Do not commit, and do not
@@ -69,5 +69,5 @@ class Extension:
         Also called once after the start."""
 
     def metrics(self, db: Session) -> Iterable[Metric]:
-        """Names begin with nightglass_<name>_. Has 2 seconds."""
+        """Names begin with corevision_<name>_. Has 2 seconds."""
         return ()

@@ -2,7 +2,7 @@
 #   docker compose -f compose.assets.yml run --rm model    the detector, needed
 #   docker compose -f compose.assets.yml run --rm clip     video for the demo camera
 #   docker compose -f compose.assets.yml run --rm engine   optional, a TensorRT engine for this GPU
-name: nightglass-assets
+name: corevision-assets
 
 services:
   model:

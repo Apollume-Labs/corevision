@@ -1,4 +1,4 @@
-"""What an extension may use of Nightglass, besides app.extensions."""
+"""What an extension may use of CoreVision, besides app.extensions."""
 
 from app.api.deps import DbDep, ServicesDep
 from app.core.errors import Conflict, Invalid, NotFound, Unavailable

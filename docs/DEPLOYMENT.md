@@ -11,7 +11,7 @@ docker compose logs backend
 
 The code changes at each start until there is an account.
 
-**Password forgotten?** On the computer that runs Nightglass, in its folder:
+**Password forgotten?** On the computer that runs CoreVision, in its folder:
 
 ```
 docker compose exec backend python -m app.reset_login
@@ -25,9 +25,9 @@ tokens stay. Add `--tokens` to remove the tokens too, for example when somebody 
 
 ```
 scrape_configs:
-  - job_name: nightglass
+  - job_name: corevision
     authorization:
-      credentials_file: /etc/prometheus/nightglass-token
+      credentials_file: /etc/prometheus/corevision-token
     static_configs:
       - targets: ["127.0.0.1:8000"]
 ```

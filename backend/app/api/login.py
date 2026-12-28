@@ -17,7 +17,7 @@ from app.api.errors import error_response
 from app.api.origin import LOOPBACK
 from app.core.errors import (
     Forbidden,
-    NightglassError,
+    CoreVisionError,
     NotFound,
     TooLarge,
     Unauthorized,
@@ -26,8 +26,8 @@ from app.core.errors import (
 from app.services.login import Credential, Identity
 
 # A browser only keeps the first one when it came over https, and for exactly this host.
-SECURE_COOKIE = "__Host-nightglass"
-PLAIN_COOKIE = "nightglass"
+SECURE_COOKIE = "__Host-corevision"
+PLAIN_COOKIE = "corevision"
 BROWSER = "-browser"  # after either name: proves an earlier login, see Entry
 MAX_OPEN_BODY = 16 * 1024
 ENDED = 4401  # the login behind a WebSocket is over
@@ -66,7 +66,7 @@ class LoginMiddleware:
             return
         try:
             identity = await self._admit(HTTPConnection(scope))
-        except NightglassError as error:
+        except CoreVisionError as error:
             await _refuse(scope, receive, send, error)
             return
         scope.setdefault("state", {})["identity"] = identity
@@ -181,7 +181,7 @@ def needs_secure_cookie(connection: HTTPConnection) -> bool:
         return False
     raise Forbidden(
         "https_required",
-        "Open Nightglass over https, or on the computer it runs on. "
+        "Open CoreVision over https, or on the computer it runs on. "
         "Otherwise others in the network could read the password.",
     )
 
@@ -195,7 +195,7 @@ async def _ask[**P, T](work: Callable[P, T], *args: P.args, **kwargs: P.kwargs) 
         ) from error
 
 
-async def _refuse(scope: Scope, receive: Receive, send: Send, error: NightglassError) -> None:
+async def _refuse(scope: Scope, receive: Receive, send: Send, error: CoreVisionError) -> None:
     if scope["type"] == "http":
         answer = error_response(
             error.status, error.code, error.message, error.details, error.headers

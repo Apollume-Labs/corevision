@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-from nightglass_runtime.contract import Refused
+from corevision_runtime.contract import Refused
 
 BUILT_IN = Path(__file__).parent.parent / "labels" / "coco80.txt"
 MAX_BYTES = 64 * 1024

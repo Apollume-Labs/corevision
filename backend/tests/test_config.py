@@ -33,7 +33,7 @@ def test_bad_database_url_stops_startup_and_names_the_variable(
 def test_an_at_sign_in_the_database_password_is_refused_and_not_shown(
     monkeypatch: pytest.MonkeyPatch, password: str
 ) -> None:
-    monkeypatch.setenv("DATABASE_URL", f"postgresql://nightglass:{password}@postgres:5432/db")
+    monkeypatch.setenv("DATABASE_URL", f"postgresql://corevision:{password}@postgres:5432/db")
     with pytest.raises(SystemExit, match="POSTGRES_PASSWORD") as error:
         load_settings()
     assert "DATABASE_URL" in str(error.value)

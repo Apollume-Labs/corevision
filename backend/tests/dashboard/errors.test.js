@@ -57,7 +57,7 @@ test("a failed pipeline says what to do, and keeps the original for a report", (
   }
   for (const original of ["The video runtime was stopped.", "The video runtime was restarted."]) {
     assert.deepEqual(explain(original), {
-      message: "The video part of Nightglass was stopped or restarted. Press Try again.",
+      message: "The video part of CoreVision was stopped or restarted. Press Try again.",
       details: original,
     });
   }

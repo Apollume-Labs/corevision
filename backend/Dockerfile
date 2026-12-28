@@ -20,12 +20,12 @@ COPY . .
 CMD ["sh", "scripts/check.sh"]
 
 FROM base AS runtime
-RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin nightglass
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin corevision
 COPY --from=builder /opt/venv /opt/venv
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
-USER nightglass
+USER corevision
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=4)"]

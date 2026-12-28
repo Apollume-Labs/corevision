@@ -1,11 +1,11 @@
-name: nightglass
+name: corevision
 
 x-backend: &backend
   build:
     context: ./backend
-  image: nightglass-backend
+  image: corevision-backend
   environment: &backend-env
-    DATABASE_URL: "postgresql://nightglass:${POSTGRES_PASSWORD:?is not set. Copy .env.example to .env and choose a password}@postgres:5432/nightglass"
+    DATABASE_URL: "postgresql://corevision:${POSTGRES_PASSWORD:?is not set. Copy .env.example to .env and choose a password}@postgres:5432/corevision"
     LOG_LEVEL: ${LOG_LEVEL:-INFO}
     SQL_ECHO: ${SQL_ECHO:-false}
     API_DOCS: ${API_DOCS:-false}
@@ -56,16 +56,16 @@ services:
       -c log_error_verbosity=terse
       -c log_parameter_max_length_on_error=0
     environment:
-      POSTGRES_USER: nightglass
+      POSTGRES_USER: corevision
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?is not set. Copy .env.example to .env and choose a password}
-      POSTGRES_DB: nightglass
+      POSTGRES_DB: corevision
     ports:
       - "127.0.0.1:${PUBLISHED_POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
       # Over TCP: the socket already answers during first-time setup, before the server is ready.
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "nightglass"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "corevision"]
       interval: 5s
       timeout: 5s
       retries: 12
@@ -106,7 +106,7 @@ services:
       additional_contexts:
         templates: ./infra/deepstream/templates
     # Holds NVIDIA software: do not push it to a registry (docs/THIRD_PARTY.md).
-    image: nightglass-runtime
+    image: corevision-runtime
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       TRITON_HOST: ${TRITON_HOST:-triton}

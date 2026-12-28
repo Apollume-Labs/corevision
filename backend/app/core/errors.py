@@ -3,7 +3,7 @@
 from typing import Any
 
 
-class NightglassError(Exception):
+class CoreVisionError(Exception):
     status = 500
     headers: dict[str, str] | None = None
 
@@ -14,32 +14,32 @@ class NightglassError(Exception):
         self.details = details
 
 
-class Unauthorized(NightglassError):
+class Unauthorized(CoreVisionError):
     status = 401
     headers = {"WWW-Authenticate": "Bearer"}  # noqa: RUF012 - never changed
 
 
-class Forbidden(NightglassError):
+class Forbidden(CoreVisionError):
     status = 403
 
 
-class NotFound(NightglassError):
+class NotFound(CoreVisionError):
     status = 404
 
 
-class Conflict(NightglassError):
+class Conflict(CoreVisionError):
     status = 409
 
 
-class Invalid(NightglassError):
+class Invalid(CoreVisionError):
     status = 422
 
 
-class TooLarge(NightglassError):
+class TooLarge(CoreVisionError):
     status = 413
 
 
-class TooMany(NightglassError):
+class TooMany(CoreVisionError):
     status = 429
 
     def __init__(self, code: str, message: str, *, retry_after: int) -> None:
@@ -47,9 +47,9 @@ class TooMany(NightglassError):
         self.headers = {"Retry-After": str(retry_after)}
 
 
-class BadGateway(NightglassError):
+class BadGateway(CoreVisionError):
     status = 502
 
 
-class Unavailable(NightglassError):
+class Unavailable(CoreVisionError):
     status = 503

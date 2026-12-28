@@ -33,7 +33,7 @@ and RTSP is not published any more.
 - Settings from the environment, checked at startup.
 - The ports on this computer can be changed in `.env`: `PUBLISHED_DASHBOARD_PORT`, `PUBLISHED_POSTGRES_PORT`,
   `PUBLISHED_TRITON_GRPC_PORT` and `PUBLISHED_TRITON_HTTP_PORT`.
-- The README says what to do when Nightglass does not start, and how large both NVIDIA images are.
+- The README says what to do when CoreVision does not start, and how large both NVIDIA images are.
 
 ### Changed
 

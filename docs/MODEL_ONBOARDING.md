@@ -1,6 +1,6 @@
 # Use a model
 
-A model has three parts: its file in Triton's folder, its class names, and its entry in Nightglass.
+A model has three parts: its file in Triton's folder, its class names, and its entry in CoreVision.
 
 ## The default model
 
