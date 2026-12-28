@@ -2,15 +2,17 @@
 
 import contextlib
 import shutil
+import socket
+import socketserver
 import subprocess
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 
-from tests.conftest import free_port
+from tests.conftest import PASSWORD, free_port
 
 with contextlib.suppress(ImportError):  # the packages from PyPI have to be set up first
     import gstreamer_libs
@@ -18,12 +20,12 @@ with contextlib.suppress(ImportError):  # the packages from PyPI have to be set 
     gstreamer_libs.setup_python_environment()
 gi = pytest.importorskip("gi", reason="needs GStreamer")
 try:
-    for name in ("Gst", "GstApp", "GstRtspServer"):
+    for name in ("Gst", "GstApp", "GstRtsp", "GstRtspServer"):
         gi.require_version(name, "1.0")
 except ValueError as e:
     pytest.skip(str(e), allow_module_level=True)
 
-from gi.repository import Gio, GLib, Gst, GstApp, GstRtspServer  # noqa: E402, F401
+from gi.repository import Gio, GLib, Gst, GstApp, GstRtsp, GstRtspServer  # noqa: E402, F401
 
 __all__ = ["GLib", "Gst", "Server", "until"]
 Gst.init(None)
@@ -51,9 +53,12 @@ def own_certificate(folder: Path) -> str:
 
 
 class Server:
-    """A camera: serves GStreamer launch lines over RTSP, or RTSPS with a certificate."""
+    """A camera: serves GStreamer launch lines over RTSP, or RTSPS with a certificate.
 
-    def __init__(self, certificate: str | None = None) -> None:
+    With `login`, basic or digest, it asks for the user `user` and PASSWORD.
+    """
+
+    def __init__(self, certificate: str | None = None, login: str | None = None) -> None:
         self.context = GLib.MainContext.new()
         self.loop = GLib.MainLoop.new(self.context, False)
         self.port = free_port()
@@ -61,13 +66,22 @@ class Server:
         self.server.set_address("127.0.0.1")
         self.server.set_service(str(self.port))
         self.scheme = "rtsps" if certificate else "rtsp"
-        if certificate:
+        self.user = f"user:{PASSWORD}@" if login else ""
+        if certificate or login:
             auth = GstRtspServer.RTSPAuth.new()
-            auth.set_tls_certificate(Gio.TlsCertificate.new_from_pem(certificate, -1))
-            # Everybody may watch. Without a role nobody could.
-            anyone = GstRtspServer.RTSPToken.new()
-            anyone.set_string("media.factory.role", "anyone")
-            auth.set_default_token(anyone)
+            # Without a role nobody may watch.
+            viewer = GstRtspServer.RTSPToken.new()
+            viewer.set_string("media.factory.role", "viewer")
+            if certificate:
+                auth.set_tls_certificate(Gio.TlsCertificate.new_from_pem(certificate, -1))
+            if login == "digest":
+                auth.set_supported_methods(GstRtsp.RTSPAuthMethod.DIGEST)
+                auth.add_digest("user", PASSWORD, viewer)
+            elif login == "basic":
+                basic = GstRtspServer.RTSPAuth.make_basic("user", PASSWORD)
+                auth.add_basic(basic, viewer)
+            else:
+                auth.set_default_token(viewer)
             self.server.set_auth(auth)
         self.source = self.server.attach(self.context)
         self.thread = threading.Thread(target=self.loop.run, daemon=True)
@@ -83,14 +97,56 @@ class Server:
         GstRtspServer.RTSPThreadPool.cleanup()
 
     def url(self, path: str) -> str:
-        return f"{self.scheme}://127.0.0.1:{self.port}/{path}"
+        return f"{self.scheme}://{self.user}127.0.0.1:{self.port}/{path}"
 
     def serve(self, path: str, launch: str) -> None:
         factory = GstRtspServer.RTSPMediaFactory.new()
         factory.set_launch(f"( {launch} )")
-        if self.scheme == "rtsps":
+        if self.server.get_auth():
             permissions = GstRtspServer.RTSPPermissions.new()
             for right in ("media.factory.access", "media.factory.construct"):
-                permissions.add_permission_for_role("anyone", right, True)
+                permissions.add_permission_for_role("viewer", right, True)
             factory.set_permissions(permissions)
         self.server.get_mount_points().add_factory(f"/{path}", factory)
+
+
+@contextlib.contextmanager
+def other_controls(server: Server, session: str, media: str) -> Iterator[str]:
+    """The same camera, with these control addresses in its description. Gives its host and port."""
+
+    def own(control: str) -> bytes:
+        port = between.server_address[1]
+        return f"a=control:{control.format(address=f'127.0.0.1:{port}')}".encode()
+
+    def description(data: bytes) -> bytes:
+        head, _, body = data.partition(b"\r\n\r\n")
+        body = body.replace(b"a=control:*", own(session))
+        body = body.replace(b"a=control:stream=0", own(media))
+        lines = [line for line in head.split(b"\r\n") if not line.startswith(b"Content-Length")]
+        return b"\r\n".join([*lines, b"Content-Length: %d" % len(body), b"", body])
+
+    class Between(socketserver.BaseRequestHandler):
+        def handle(self) -> None:
+            with socket.create_connection(("127.0.0.1", server.port)) as camera:
+                back = threading.Thread(target=self.answers, args=(camera,), daemon=True)
+                back.start()
+                with contextlib.suppress(OSError):
+                    while data := self.request.recv(65536):
+                        camera.sendall(data)
+                    camera.shutdown(socket.SHUT_RDWR)
+                back.join(5)
+
+        def answers(self, camera: socket.socket) -> None:
+            with contextlib.suppress(OSError):
+                while data := camera.recv(65536):
+                    if b"a=control:*" in data:
+                        data = description(data)
+                    self.request.sendall(data)
+
+    with socketserver.ThreadingTCPServer(("127.0.0.1", 0), Between) as between:
+        between.daemon_threads = True
+        threading.Thread(target=between.serve_forever, daemon=True).start()
+        try:
+            yield f"127.0.0.1:{between.server_address[1]}"
+        finally:
+            between.shutdown()

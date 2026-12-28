@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from nightglass_runtime.deepstream.stats import CameraStats
-from tests.gst import Gst, Server, own_certificate, until
+from tests.gst import Gst, Server, other_controls, own_certificate, until
 
 from nightglass_runtime.deepstream import camera  # isort: skip
 
@@ -170,8 +170,55 @@ def test_every_session_frees_its_pipeline(
     assert until(lambda: freed[0] == 5, 5), f"{freed[0]} of 5 freed"
 
 
-def test_a_camera_that_sends_on_to_another_address_is_not_followed(graph: FakeGraph) -> None:
+@pytest.fixture(scope="module", params=["", "basic", "digest"])
+def camera_with_login(request: pytest.FixtureRequest) -> Iterator[Server]:
+    server = Server(login=request.param or None)
+    server.serve("s", H264)
+    yield server
+    server.close()
+
+
+@pytest.mark.parametrize(
+    ("session", "media"),
+    [
+        ("*", "stream=0"),
+        ("rtsp://{address}/s", "stream=0"),
+        ("rtsp://127.0.0.1/s", "stream=0"),  # without the port, or another one
+        ("rtsp://192.0.2.7:554/s/", "stream=0"),  # its address behind NAT
+        ("rtsp://camera.invalid/s", "rtsp://camera.invalid/s/stream=0"),
+        ("*", "rtsp://192.0.2.7:554/s/stream=0"),
+    ],
+)
+def test_a_camera_that_writes_its_address_in_another_way_plays(
+    camera_with_login: Server, graph: FakeGraph, session: str, media: str
+) -> None:
+    with other_controls(camera_with_login, session, media) as address:
+        one = reader(graph, f"rtsp://{camera_with_login.user}{address}/s")
+        one.start()
+        assert until(lambda: len(graph.frames) > 5, 8), one.reason
+        one._left_behind = camera.MAX_LEFT_BEHIND
+        one._problem = "the test is over"
+        assert until(lambda: not any(t.name == "camera-0" for t in threading.enumerate()))
+
+
+SDP = (
+    "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=control:*\r\n"
+    "m=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\na=control:one\r\n"
+)
+ANSWERS = {
+    "OPTIONS": "Public: DESCRIBE, SETUP, PLAY\r\n\r\n",
+    "DESCRIBE": f"Content-Type: application/sdp\r\nContent-Length: {len(SDP)}\r\n\r\n{SDP}",
+    "SETUP": "Session: 1\r\nTransport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n\r\n",
+}
+
+
+@pytest.mark.parametrize("at", ["OPTIONS", "DESCRIBE", "SETUP", "PLAY"])
+def test_a_camera_that_sends_on_to_another_address_is_not_followed(
+    graph: FakeGraph, monkeypatch: pytest.MonkeyPatch, at: str
+) -> None:
+    monkeypatch.setattr(camera, "OFFLINE_AFTER", 2.0)
     received: list[bytes] = []
+    asked: list[str] = []
 
     class Other(socketserver.StreamRequestHandler):
         def handle(self) -> None:
@@ -181,10 +228,13 @@ def test_a_camera_that_sends_on_to_another_address_is_not_followed(graph: FakeGr
         def handle(self) -> None:
             while lines := list(iter(lambda: self.rfile.readline().strip(), b"")):
                 number = next(line for line in lines if line.startswith(b"CSeq")).decode()
-                answer = f"302 Moved\r\nLocation: rtsp://127.0.0.1:{other.server_address[1]}/s"
-                if lines[0].startswith(b"OPTIONS"):
-                    answer = "200 OK\r\nPublic: DESCRIBE, SETUP, PLAY"
-                self.wfile.write(f"RTSP/1.0 {answer}\r\n{number}\r\n\r\n".encode())
+                method = lines[0].split()[0].decode()
+                asked.append(method)
+                status, rest = "200 OK", ANSWERS.get(method, "\r\n")
+                if method == at:
+                    status = "302 Moved"
+                    rest = f"Location: rtsp://127.0.0.1:{other.server_address[1]}/s\r\n\r\n"
+                self.wfile.write(f"RTSP/1.0 {status}\r\n{number}\r\n{rest}".encode())
 
     local = ("127.0.0.1", 0)
     with (
@@ -197,7 +247,9 @@ def test_a_camera_that_sends_on_to_another_address_is_not_followed(graph: FakeGr
         reader_._session()
         for one in (other, camera_):
             one.shutdown()
-    assert reader_.reason == "the camera sends on to another address"
+    assert at in asked
+    if at != "SETUP":  # there GStreamer does not follow
+        assert reader_.reason == "the camera sends on to another address"
     assert received == []
 
 

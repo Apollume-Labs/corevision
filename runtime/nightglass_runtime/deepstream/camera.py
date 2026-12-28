@@ -9,7 +9,8 @@ from urllib.parse import urlsplit
 import gi
 
 gi.require_version("Gst", "1.0")
-from gi.repository import Gst
+gi.require_version("GstRtsp", "1.0")
+from gi.repository import Gst, GstRtsp
 
 from nightglass_runtime.deepstream.bitstream import has_parameter_sets, parameter_sets
 from nightglass_runtime.deepstream.stats import MIN_STEP, OFFLINE_AFTER, CameraStats
@@ -155,9 +156,17 @@ class CameraReader:
             return "stream not found"
         return "cannot connect"
 
-    def _on_request(self, source: Any, _request: Any, location: str) -> bool:
-        """GStreamer follows a camera to any address. The backend has checked only this one."""
+    def _on_request(self, source: Any, request: Any, location: str) -> bool:
+        """GStreamer follows a camera to any address. The backend has checked only this one.
+
+        It starts again there, with OPTIONS or DESCRIBE. In later requests `location` can be what the
+        camera calls itself in its description, such as its address behind NAT: that is no other
+        connection. Requests that only keep the connection open do not come through here.
+        """
+        starts = GstRtsp.RTSPMethod.OPTIONS | GstRtsp.RTSPMethod.DESCRIBE
         if source.get_property("location") == location:
+            return True
+        if not request.parse_request().method & starts:
             return True
         self._problem = SENT_ON
         return False
