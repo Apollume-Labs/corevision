@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from app.api import login as gate
+from app.api.dashboard import FILES
 from app.api.login import PLAIN_COOKIE, SECURE_COOKIE
 from app.core.config import Settings
 from app.core.errors import TooMany
@@ -134,6 +135,16 @@ def test_the_page_itself_is_open(stranger: TestClient) -> None:
         assert stranger.get(path).status_code == 200, path
     assert "version" not in stranger.get("/health").json()
     assert stranger.post("/js/app.js", headers=OWN_PAGE).status_code == 401
+
+
+def test_every_file_of_the_page_is_open(stranger: TestClient) -> None:
+    # The login page needs its picture and fonts too, not only the scripts.
+    folders = {path.name for path in FILES.iterdir() if path.is_dir()}
+    assert {"css", "fonts", "img", "js"} <= folders
+    for folder in folders:
+        file = next(path for path in (FILES / folder).rglob("*") if path.is_file())
+        path = f"/{file.relative_to(FILES).as_posix()}"
+        assert stranger.get(path).status_code == 200, path
 
 
 def test_before_the_setup_it_says_so(stranger: TestClient, login: FakeLogin) -> None:

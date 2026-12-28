@@ -42,7 +42,7 @@ _OPEN = {
     ("POST", "/api/v1/setup"),
 }
 # The files of the dashboard and of extensions. They hold no data, and the login page needs them.
-_FILES = re.compile(r"/|/(index\.html|icon\.svg)|/(js|css|fonts|extensions)/.+")
+_FILES = re.compile(r"/|/(index\.html|icon\.svg)|/(js|css|fonts|img|extensions)/.+")
 # Only for the administrator in person.
 _PERSONAL = re.compile(r"/api/v1/(session|account|tokens)(/.*)?")
 _WATCHING = re.compile(r"/preview/.+")  # is not a change, whatever its method
