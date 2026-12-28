@@ -57,6 +57,8 @@ and RTSP is not published any more.
 - Every port is published on 127.0.0.1 only.
 - The page `/docs` is off unless `API_DOCS=true`, and `/redoc` is gone. `/openapi.json` stays.
 - An `@` in the database password is refused at startup. Before, a part of the password could get into the log.
+- Without Triton or the video runtime, the dashboard says that they need an NVIDIA graphics card and
+  `--profile gpu`. A refused setup code says that only the newest one counts.
 
 ### Security
 

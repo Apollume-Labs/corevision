@@ -118,7 +118,7 @@ class World:
             return 200, SessionResponse(state=self.login, name=name).model_dump()  # type: ignore[arg-type]
         if (method, path) == ("POST", "setup"):
             if Setup.model_validate_json(body).code == "wrong":
-                raise Forbidden("wrong_setup_code", "This is not the setup code from the log.")
+                raise Forbidden("wrong_setup_code", "This is not the newest setup code.")
             self.login = "logged_in"
         elif (method, path) == ("POST", "session"):
             self.check_password(LogIn.model_validate_json(body).password.get_secret_value())

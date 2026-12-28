@@ -176,7 +176,11 @@ class Login:
         stored = db.scalar(select(SetupCode.code_hash))
         if stored is None or not compare_digest(stored, _hash(_plain(code))):
             logger.warning("A wrong setup code was sent")
-            raise Forbidden("wrong_setup_code", "This is not the setup code from the log.")
+            raise Forbidden(
+                "wrong_setup_code",
+                "This is not the newest setup code. "
+                "Use the last one in the log, or the one that reset_login showed.",
+            )
 
     # ---- The administrator
 

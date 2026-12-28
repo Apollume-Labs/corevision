@@ -69,7 +69,7 @@ test("log in, with a wrong password first", async () => {
 });
 
 test("the first page makes the account", async () => {
-  const wrong = new ApiError(403, "wrong_setup_code", "This is not the setup code from the log.");
+  const wrong = new ApiError(403, "wrong_setup_code", "This is not the newest setup code. Use the last one in the log, or the one that reset_login showed.");
   const page = await open(["setup_required"], { setUp: [wrong] });
   const right = { code: " 12-34 ", name: "Admin", password: "four plain small words", again: "four plain small words" };
   await page.send({ ...right, password: "short", again: "short" });
