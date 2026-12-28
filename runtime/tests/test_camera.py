@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from nightglass_runtime.deepstream.stats import CameraStats
-from tests.gst import Gst, Server, until
+from tests.gst import Gst, Server, own_certificate, until
 
 from nightglass_runtime.deepstream import camera  # isort: skip
 
@@ -21,6 +21,13 @@ JPEG = VIDEO + "! videoconvert ! video/x-raw,format=I420 ! jpegenc ! rtpjpegpay 
 @pytest.fixture(scope="module")
 def server() -> Iterator[Server]:
     server = Server()
+    yield server
+    server.close()
+
+
+@pytest.fixture(scope="module")
+def secure_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
+    server = Server(own_certificate(tmp_path_factory.mktemp("certificate")))
     yield server
     server.close()
 
@@ -105,6 +112,28 @@ def test_frames_arrive_with_rising_timestamps(server: Server, graph: FakeGraph) 
     assert graph.codecs == ["h264"]
     assert graph.frames == sorted(set(graph.frames))
     assert graph.frames[-1] <= time.monotonic_ns()  # never from the future
+
+
+def test_a_camera_with_a_certificate_of_its_own_plays(
+    secure_server: Server, graph: FakeGraph
+) -> None:
+    secure_server.serve("secure", H264)
+    one = reader(graph, secure_server.url("secure"))
+    one.start()
+    assert until(lambda: len(graph.frames) > 5), one.reason
+
+
+@pytest.mark.parametrize(
+    ("url", "used"),
+    [
+        ("rtsps://user:p%40ss@cam/s?a=b", "rtsps://user:p%40ss@cam:322/s?a=b"),
+        ("rtsps://[fd00::1]/s", "rtsps://[fd00::1]:322/s"),
+        ("rtsps://[fd00::1]:7441/s", "rtsps://[fd00::1]:7441/s"),
+        ("rtsp://cam/s", "rtsp://cam/s"),
+    ],
+)
+def test_the_port_is_the_one_that_was_checked(url: str, used: str) -> None:
+    assert camera.with_port(url) == used
 
 
 @pytest.mark.parametrize("connected", [False, True])

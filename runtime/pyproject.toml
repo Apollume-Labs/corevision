@@ -21,7 +21,8 @@ dev = [
 ]
 
 # Real GStreamer and a C++ compiler, for tests that are skipped without them. On Linux they come from
-# the distribution: python3-gi, gstreamer1.0-plugins-good and -bad, gir1.2-gst-rtsp-server-1.0, g++.
+# the distribution: python3-gi, gstreamer1.0-plugins-good and -bad, gir1.2-gst-rtsp-server-1.0,
+# glib-networking, openssl, g++.
 media = [
     "gstreamer-libs==1.28.10; sys_platform != 'linux'",
     "gstreamer-plugins==1.28.10; sys_platform != 'linux'",

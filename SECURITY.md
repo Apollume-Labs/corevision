@@ -58,6 +58,7 @@ Only the latest version gets fixes.
   - a secret sent as the name of a JSON field, when it looks like a name. Only the sender sees it, in
     the error message, and it is not logged
 - **RTSP is not encrypted.** With `rtsps://` the connection is encrypted but the certificate is not
-  verified, as cameras use self-signed ones. The connection check prefers digest login, which does
-  not send the password; a camera that only offers basic login receives it.
+  verified, neither by the connection check nor by the video runtime, as cameras use self-signed ones. So
+  somebody who can change the traffic in your network could pretend to be the camera. The connection check
+  prefers digest login, which does not send the password; a camera that only offers basic login receives it.
 - **`.env` holds the database password.** Git ignores it. Keep it private.

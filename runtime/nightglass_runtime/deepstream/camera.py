@@ -4,6 +4,7 @@ import sys
 import threading
 import time
 from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 import gi
 
@@ -25,6 +26,7 @@ STUCK_AFTER = 5.0
 MAX_LEFT_BEHIND = 3
 UNDECODABLE = "the video cannot be decoded"
 NO_ANSWER = "the model does not answer"
+RTSPS_PORT = 322  # as in the connection check of the backend. GStreamer would take 554.
 
 
 class Graph(Protocol):
@@ -36,6 +38,14 @@ class Graph(Protocol):
     def running_time(self) -> int: ...
 
     def inference_is_late(self) -> bool: ...
+
+
+def with_port(url: str) -> str:
+    """The address with the port that the backend has checked."""
+    parts = urlsplit(url)
+    if parts.scheme != "rtsps" or parts.port is not None:
+        return url
+    return url.replace(parts.netloc, f"{parts.netloc.rstrip(':')}:{RTSPS_PORT}", 1)
 
 
 class CameraReader:
@@ -104,8 +114,10 @@ class CameraReader:
     def _session(self) -> None:
         pipe = Gst.Pipeline.new(None)
         source = Gst.ElementFactory.make("rtspsrc", None)
-        source.set_property("location", self._url)
+        source.set_property("location", with_port(self._url))
         Gst.util_set_object_arg(source, "protocols", "tcp")
+        # Cameras use self-signed certificates, so it proves nothing here (SECURITY.md).
+        Gst.util_set_object_arg(source, "tls-validation-flags", "0")
         source.set_property("latency", 100)
         source.set_property("drop-on-latency", True)
         # Do not pass `pipe` along: it would hold itself through its own child, and never be freed.

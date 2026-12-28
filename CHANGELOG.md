@@ -60,6 +60,8 @@ and RTSP is not published any more.
 - An `@` in the database password is refused at startup. Before, a part of the password could get into the log.
 - Without Triton or the video runtime, the dashboard says that they need an NVIDIA graphics card and
   `--profile gpu`. A refused setup code says that only the newest one counts.
+- Cameras with `rtsps://` and a self-signed certificate play. Before, they passed the connection check, but a pipeline
+  could not connect to them. Without a port in the address, a pipeline now uses 322, as the check does.
 
 ### Security
 
