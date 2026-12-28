@@ -76,9 +76,8 @@ def pipeline_metrics(pipeline_id: PathId, pipelines: Pipelines) -> PipelineMetri
 def set_display(
     pipeline_id: PathId, data: PipelineDisplay, pipelines: Pipelines
 ) -> PipelineDisplay:
-    """Which boxes the preview shows, for everyone who watches it, until the pipeline stops.
+    """What the preview marks, for everyone who watches it, until the pipeline stops.
 
-    Events are not affected. 409 while the pipeline is not running.
+    Events are not affected. What is left out stays as it is. 409 while the pipeline is not running.
     """
-    pipelines.set_display(pipeline_id, data.min_score)
-    return data
+    return pipelines.set_display(pipeline_id, data)

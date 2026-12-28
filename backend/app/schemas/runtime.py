@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.pipeline import PipelineState
+from app.schemas.common import Follow
 
 Id = Annotated[int, Field(ge=1, le=2**31 - 1)]  # what the database can hold
 
@@ -30,6 +31,7 @@ class RunStatus(BaseModel):
     last_error: str | None = None
     cameras: list[CameraState] = []
     display_min_score: float | None = None
+    display_follow: Follow | None = None
     metrics: RunMetrics = RunMetrics()
 
     def tells_about(self, camera: CameraState) -> bool:

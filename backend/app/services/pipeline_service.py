@@ -22,6 +22,7 @@ from app.models.model import Model
 from app.models.pipeline import Pipeline, PipelineCamera, PipelineState
 from app.schemas.pipeline import (
     PipelineCreate,
+    PipelineDisplay,
     PipelineMetrics,
     PipelineResponse,
     PipelineUpdate,
@@ -156,28 +157,41 @@ class PipelineService:
             frames_dropped=status.metrics.frames_dropped,
             pipeline_uptime_seconds=status.metrics.pipeline_uptime_seconds,
             display_min_score=status.display_min_score,
+            display_follow=status.display_follow,
             last_error=pipeline.last_error,
         )
 
-    def set_display(self, pipeline_id: int, min_score: float) -> None:
+    def set_display(self, pipeline_id: int, wanted: PipelineDisplay) -> PipelineDisplay:
         pipeline = self.get(pipeline_id)
         run_id = pipeline.run_id
         if pipeline.state is not PipelineState.RUNNING:
             raise _invalid_state(pipeline, "displayed differently")
-        if min_score < pipeline.threshold:
+        if "min_score" in wanted.model_fields_set and wanted.min_score < pipeline.threshold:
             raise Invalid(
                 "below_threshold",
                 f"min_score must be at least {pipeline.threshold}, the threshold of the pipeline. "
                 "Objects with a lower score are not detected at all.",
             )
+        if wanted.follow and wanted.follow.camera_id not in pipeline.camera_ids:
+            raise Invalid("camera_not_used", "The pipeline does not use this camera.")
+        shown = PipelineDisplay(min_score=pipeline.threshold)
         self.db.commit()  # free the connection while the runtime answers
+        changes = wanted.model_dump(exclude_unset=True)
         try:
-            self.runtime.set_display(pipeline_id, run_id, min_score)
+            self.runtime.set_display(pipeline_id, run_id, changes)
         except (RuntimeUnavailable, RuntimeFailed) as error:
             raise _api_error(error) from error
-        # The next status of the runtime says the same. Until then, answer with the new value.
+        # The next status of the runtime says the same. Until then, answer with the new values.
         if (status := self.live.running(pipeline_id)) and status.run_id == run_id:
-            status.display_min_score = min_score
+            if "min_score" in changes:
+                status.display_min_score = wanted.min_score
+            if "follow" in changes:
+                status.display_follow = wanted.follow
+            if status.display_min_score is not None:
+                shown.min_score = status.display_min_score
+            shown.follow = status.display_follow
+            return shown
+        return shown.model_copy(update={name: getattr(wanted, name) for name in changes})
 
     def _is_wanted(self, pipeline_id: int, run_id: int) -> bool:
         now = self.db.execute(

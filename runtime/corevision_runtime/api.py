@@ -111,7 +111,7 @@ def create_app(supervisor: Supervisor, report_url: str = "") -> FastAPI:
 
     @app.post("/v1/pipelines/{pipeline_id}/display")
     async def display(pipeline_id: Annotated[Id, Path()], body: Display) -> dict[str, object]:
-        return supervisor.display(pipeline_id, body.run_id, body.min_score)
+        return supervisor.display(pipeline_id, body.run_id, body.changes())
 
     return app
 

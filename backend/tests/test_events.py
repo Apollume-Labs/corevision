@@ -182,6 +182,7 @@ def test_metrics(client: TestClient) -> None:
         "frames_dropped": None,
         "pipeline_uptime_seconds": None,
         "display_min_score": None,
+        "display_follow": None,
         "last_error": None,
     }
     assert client.get(path).json() == nothing
@@ -208,6 +209,7 @@ def test_metrics(client: TestClient) -> None:
         "frames_dropped": 4,
         "pipeline_uptime_seconds": 61,
         "display_min_score": 0.5,
+        "display_follow": None,
         "last_error": None,
     }
     assert samples(client) >= {
@@ -235,8 +237,14 @@ def test_display_threshold(client: TestClient, runtime: FakeRuntime) -> None:
         assert client.put(path, json={"min_score": score}).status_code == 422
     assert runtime.displays == []
     assert client.put(path, json={"min_score": 0.4}).status_code == 200
-    assert client.put(path, json={"min_score": 0.7}).json() == {"min_score": 0.7}
-    assert runtime.displays == [(pipeline_id, 1, 0.4), (pipeline_id, 1, 0.7)]
+    assert client.put(path, json={"min_score": 0.7}).json() == {
+        "min_score": 0.7,
+        "follow": None,
+    }
+    assert runtime.displays == [
+        (pipeline_id, 1, {"min_score": 0.4}),
+        (pipeline_id, 1, {"min_score": 0.7}),
+    ]
     assert client.get(f"{URL}/{pipeline_id}/metrics").json()["display_min_score"] == 0.7
     runtime.error = RuntimeFailed("no")
     assert error_code(client.put(path, json={"min_score": 0.8}), 502) == "runtime_failed"
@@ -251,3 +259,22 @@ def samples(client: TestClient) -> set[tuple[str, str | None, float]]:
         for family in text_string_to_metric_families(text)
         for s in family.samples
     }
+
+
+def test_follow_an_object(client: TestClient, runtime: FakeRuntime) -> None:
+    pipeline = add_pipeline(client, threshold=0.4)
+    path = f"{URL}/{pipeline['id']}/display"
+    client.post(f"{URL}/{pipeline['id']}/start")
+    report(client, status_of(pipeline["id"], 1, "RUNNING", display_min_score=0.6))
+    follow = {"camera_id": pipeline["camera_ids"][0], "track_id": 5}
+    other = {"camera_id": 99, "track_id": 5}
+    assert error_code(client.put(path, json={"follow": other}), 422) == "camera_not_used"
+    assert client.put(path, json={"follow": {"camera_id": 1}}).status_code == 422
+    # What is left out stays as it is.
+    assert client.put(path, json={"follow": follow}).json() == {"min_score": 0.6, "follow": follow}
+    assert client.put(path, json={"min_score": 0.7}).json() == {"min_score": 0.7, "follow": follow}
+    metrics = client.get(f"{URL}/{pipeline['id']}/metrics").json()
+    assert (metrics["display_min_score"], metrics["display_follow"]) == (0.7, follow)
+    assert client.put(path, json={"follow": None}).json() == {"min_score": 0.7, "follow": None}
+    changes = [changes for _, _, changes in runtime.displays]
+    assert changes == [{"follow": follow}, {"min_score": 0.7}, {"follow": None}]

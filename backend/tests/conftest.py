@@ -1,4 +1,5 @@
 import os
+import time
 from collections.abc import Iterator
 
 import pytest
@@ -9,6 +10,7 @@ from sqlalchemy.engine import Engine, make_url
 from app.core.config import Settings, load_settings
 from app.infrastructure.database import make_engine
 from app.migrate import migrate
+from app.services.live import Live
 from tests.fakes import FakeChecker, FakeRuntime, FakeTriton
 from tests.helpers import AUTH, BASE_URL, make_app
 
@@ -58,3 +60,13 @@ def client(
     app = make_app(settings, checker=checker, triton=triton, runtime=runtime, poll_seconds=3600)
     with TestClient(app, base_url=BASE_URL, headers=AUTH) as client:
         yield client
+
+
+@pytest.fixture
+def live(client: TestClient) -> Live:
+    live: Live = client.app.state.services.live  # type: ignore[attr-defined]
+    deadline = time.monotonic() + 5
+    while not live.runtime_answers and time.monotonic() < deadline:
+        time.sleep(0.01)  # the first comparison runs beside the test
+    assert live.runtime_answers
+    return live

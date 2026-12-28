@@ -2,12 +2,12 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.errors import Conflict, NotFound, Unavailable
+from app.core.errors import Conflict, Invalid, NotFound, Unavailable
 from app.infrastructure.database import lock_configuration, violated_constraint
 from app.infrastructure.triton_client import Triton
 from app.models.model import Model, ModelStatus
 from app.models.pipeline import Pipeline
-from app.schemas.model import ModelCreate, ModelResponse
+from app.schemas.model import ModelCheck, ModelCheckResult, ModelCreate, ModelResponse
 from app.services.class_names import ClassNames
 from app.services.pipeline_state import refuse_if_in_use
 
@@ -20,13 +20,24 @@ class ModelService:
 
     def create(self, data: ModelCreate) -> ModelResponse:
         name, version = data.triton_model_name, data.triton_model_version
-        status = self.triton.model_statuses().get((name, version), ModelStatus.MISSING)
+        found = self.check(
+            ModelCheck(
+                triton_model_name=name, triton_model_version=version, labels_file=data.labels_file
+            )
+        )
+        status = found.status
         if status is ModelStatus.MISSING:
             raise NotFound(
                 "triton_model_not_found", f"Triton has no model '{name}' with version {version}."
             )
         if status is ModelStatus.ERROR:
             raise Unavailable("triton_model_error", f"Triton could not load the model '{name}'.")
+        if found.matches is False:
+            raise Invalid(
+                "classes_do_not_match",
+                f"The model tells {found.model_classes} classes apart, but the labels file has "
+                f"{len(found.classes or [])} names. Choose the labels file of this model.",
+            )
         model = Model(**data.model_dump())
         self.db.add(model)
         try:
@@ -40,6 +51,21 @@ class ModelService:
         response = _response(model, status)
         self.db.commit()
         return self._with_classes([response])[0]
+
+    def check(self, data: ModelCheck) -> ModelCheckResult:
+        """Holds no database connection while others answer."""
+        name, version = data.triton_model_name, data.triton_model_version
+        status = self.triton.model_statuses().get((name, version), ModelStatus.MISSING)
+        count = None
+        if status is ModelStatus.AVAILABLE:
+            count = self.triton.class_count(name, version)
+        names = self.class_names.of([data.labels_file])[data.labels_file]
+        return ModelCheckResult(
+            status=status,
+            model_classes=count,
+            classes=names,
+            matches=None if count is None or names is None else count == len(names),
+        )
 
     def get(self, model_id: int) -> ModelResponse:
         return self._with_status([self._find(model_id)])[0]

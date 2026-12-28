@@ -60,6 +60,14 @@ def test_display(client: TestClient) -> None:
     assert (answer.status_code, answer.json()["display_min_score"]) == (200, 0.8)
     assert client.post(path, json={"run_id": 2, "min_score": 0.8}).status_code == 409
     assert client.post(path, json={"run_id": 1, "min_score": 1.1}).status_code == 422
+    follow = {"camera_id": 3, "track_id": 5}
+    answer = client.post(path, json={"run_id": 1, "follow": follow}).json()
+    assert (answer["display_min_score"], answer["display_follow"]) == (0.8, follow)
+    assert client.post(path, json={"run_id": 1, "follow": {"camera_id": 1}}).status_code == 422
+    other = {"camera_id": 99, "track_id": 5}
+    assert client.post(path, json={"run_id": 1, "follow": other}).status_code == 422
+    answer = client.post(path, json={"run_id": 1, "follow": None}).json()
+    assert (answer["display_min_score"], answer["display_follow"]) == (0.8, None)
 
 
 @pytest.mark.parametrize(

@@ -57,11 +57,31 @@ static void quote(std::string &s, const char *v) {
   s += '"';
 }
 
-static void style(NvDsObjectMeta *o, const ng::Label &placed, float font_size) {
+static const NvOSD_ColorParams kLive{0xc9 / 255.0, 0xf2 / 255.0, 0x6c / 255.0, 1.0};
+
+// Draws the corners of an object. A display meta of DeepStream has room for a fixed number of lines, so
+// `meta` is filled first, and a new one is taken when it is full.
+static void mark(NvDsBatchMeta *batch, NvDsFrameMeta *frame, NvDsDisplayMeta *&meta,
+                 const NvDsObjectMeta *o, unsigned width, float out_w, float out_h) {
+  const auto &b = o->rect_params;
+  for (const auto &line : ng::corners(b.left, b.top, b.width, b.height, width, out_w, out_h)) {
+    if (!meta || meta->num_lines == MAX_ELEMENTS_IN_DISPLAY_META) {
+      meta = nvds_acquire_display_meta_from_pool(batch);
+      if (!meta) return;
+      meta->num_rects = meta->num_labels = meta->num_lines = meta->num_arrows = meta->num_circles = 0;
+      nvds_add_display_meta_to_frame(frame, meta);
+    }
+    meta->line_params[meta->num_lines++] =
+        NvOSD_LineParams{line.from.x, line.from.y, line.to.x, line.to.y, width, kLive};
+  }
+}
+
+static void style(NvDsObjectMeta *o, const ng::Label &placed, float font_size, bool followed) {
   static char font[] = "Sans";
-  const NvOSD_ColorParams accent{0xff / 255.0, 0x84 / 255.0, 0x69 / 255.0, 1.0};
-  o->rect_params.border_color = accent;
-  o->rect_params.border_width = 2;
+  auto &box = o->rect_params;
+  box.border_width = 0;  // the corners are drawn instead
+  box.has_bg_color = followed;
+  box.bg_color = NvOSD_ColorParams{kLive.red, kLive.green, kLive.blue, 0.14};
   auto &label = o->text_params;
   g_free(label.display_text);
   label.display_text = placed.text.empty() ? nullptr : g_strdup(placed.text.c_str());
@@ -69,9 +89,11 @@ static void style(NvDsObjectMeta *o, const ng::Label &placed, float font_size) {
   label.y_offset = placed.at.y;
   label.font_params.font_name = font;
   label.font_params.font_size = static_cast<unsigned>(font_size);
-  label.font_params.font_color = NvOSD_ColorParams{0.08, 0.06, 0.06, 1.0};  // readable on the accent
+  label.font_params.font_color = followed ? NvOSD_ColorParams{0x0b / 255.0, 0x1a / 255.0, 0x08 / 255.0, 1}
+                                          : NvOSD_ColorParams{0xee / 255.0, 0xf4 / 255.0, 0xee / 255.0, 1};
   label.set_bg_clr = !placed.text.empty();
-  label.text_bg_clr = accent;
+  label.text_bg_clr =
+      followed ? kLive : NvOSD_ColorParams{0x06 / 255.0, 0x0b / 255.0, 0x08 / 255.0, 0.82};
 }
 
 extern "C" int cv_batch_inferred(GstBuffer *buf) {
@@ -85,10 +107,11 @@ extern "C" int cv_batch_inferred(GstBuffer *buf) {
 // "detections":[...]}, ...] with all boxes, in pixels of the camera's own frame. Boxes below
 // `min_score` are then taken out of the picture, and only there: the tracker is already done.
 // An object that only the tracker found has the last score of the model. Without one it is left out.
-// `columns` is the number of tiles in a row of the preview.
+// `columns` is the number of tiles in a row of the preview. The object `follow_track` of the camera
+// `follow_source` is marked more strongly, also when its score falls below `min_score`. -1: none.
 // Returns nullptr if there is nothing. The text is valid until the same thread calls this again.
 extern "C" const char *cv_batch(GstBuffer *buf, float out_w, float out_h, float min_score,
-                                int columns) {
+                                int columns, int follow_source, guint64 follow_track) {
   NvDsBatchMeta *batch = gst_buffer_get_nvds_batch_meta(buf);
   if (!batch) return nullptr;
   const float font_size = ng::font_size(out_h, columns);
@@ -118,6 +141,10 @@ extern "C" const char *cv_batch(GstBuffer *buf, float out_w, float out_h, float 
     auto &last = places[f->pad_index];
     auto &known_scores = scores[f->pad_index];
     known_scores.next_picture(f->frame_num);
+    const auto is_followed = [&](const NvDsObjectMeta *o) {
+      return follow_source == static_cast<int>(f->pad_index) && o->object_id == follow_track &&
+             o->object_id != UNTRACKED_OBJECT_ID;
+    };
     for (NvDsMetaList *m = f->obj_meta_list; m; m = m->next) {
       auto *o = static_cast<NvDsObjectMeta *>(m->data);
       const float score = known_scores.score(o->object_id, o->confidence);
@@ -144,7 +171,7 @@ extern "C" const char *cv_batch(GstBuffer *buf, float out_w, float out_h, float 
       else
         snprintf(t, sizeof t, ",\"track_id\":null}");
       s += t;
-      if (ng::drawn(score, min_score)) {
+      if (ng::drawn(score, min_score) || is_followed(o)) {
         shown.push_back(o);
         const auto known = last.find(o->object_id);
         objects.push_back({o->obj_label, score, b.left, b.top, b.width, b.height,
@@ -157,8 +184,11 @@ extern "C" const char *cv_batch(GstBuffer *buf, float out_w, float out_h, float 
     for (auto *o : hidden) nvds_remove_obj_meta_from_frame(f, o);
     const auto labels = ng::lay_out(objects, font_size, columns, out_w, out_h);
     last.clear();
+    NvDsDisplayMeta *lines = nullptr;
     for (size_t i = 0; i < shown.size(); i++) {
-      style(shown[i], labels[i], font_size);
+      const bool followed = is_followed(shown[i]);
+      style(shown[i], labels[i], font_size, followed);
+      mark(batch, f, lines, shown[i], ng::line_width(out_h, columns, followed), out_w, out_h);
       if (shown[i]->object_id != UNTRACKED_OBJECT_ID) last[shown[i]->object_id] = labels[i].place;
     }
   }

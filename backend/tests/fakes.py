@@ -1,7 +1,7 @@
 """Stand-ins for the three things outside the API: cameras, Triton and the video runtime."""
 
 from collections.abc import Callable
-from typing import Literal
+from typing import Any, Literal
 
 from app.core.errors import Unavailable
 from app.infrastructure.camera_checker import CheckResult
@@ -40,6 +40,7 @@ class FakeTriton:
         self.calls = 0
         self.before_answer: Callable[[], object] = lambda: None
         self.models = {("detector", "1"): ModelStatus.AVAILABLE}
+        self.classes: int | None = None
 
     def is_live(self) -> bool:
         return self.up
@@ -55,6 +56,10 @@ class FakeTriton:
         self.server_info()
         return self.models
 
+    def class_count(self, name: str, version: str) -> int | None:
+        assert self.models[name, version] is ModelStatus.AVAILABLE
+        return self.classes
+
 
 class FakeRuntime:
     def __init__(self) -> None:
@@ -63,7 +68,7 @@ class FakeRuntime:
         self.stopped_runs: list[int] = []
         self.error: Exception | None = None
         self.listed: list[RunStatus] = []
-        self.displays: list[tuple[int, int, float]] = []
+        self.displays: list[tuple[int, int, dict[str, Any]]] = []
         self.label_files: dict[str | None, list[str]] = {None: ["person", "bicycle"]}
         self.labels_asked: list[str | None] = []
         self.before_labels: Callable[[], object] = lambda: None
@@ -73,10 +78,10 @@ class FakeRuntime:
         if self.error:
             raise self.error
 
-    def set_display(self, pipeline_id: int, run_id: int, min_score: float) -> None:
+    def set_display(self, pipeline_id: int, run_id: int, changes: dict[str, Any]) -> None:
         if self.error:
             raise self.error
-        self.displays.append((pipeline_id, run_id, min_score))
+        self.displays.append((pipeline_id, run_id, changes))
 
     def labels(self, file: str | None) -> list[str]:
         self.labels_asked.append(file)

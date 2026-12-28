@@ -2,15 +2,21 @@ from fastapi import APIRouter
 
 from app.api.deps import Models, ServicesDep
 from app.schemas.common import Limit, Offset, PathId
-from app.schemas.model import ModelCreate, ModelResponse
+from app.schemas.model import ModelCheck, ModelCheckResult, ModelCreate, ModelResponse
 
 router = APIRouter(prefix="/api/v1/models", tags=["models"])
 
 
 @router.post("", status_code=201)
 def create_model(data: ModelCreate, models: Models) -> ModelResponse:
-    """Register a model that Triton serves."""
+    """Register a model that Triton serves. 422 when the labels file belongs to another model."""
     return models.create(data)
+
+
+@router.post("/check")
+def check_model(data: ModelCheck, models: Models) -> ModelCheckResult:
+    """Look at a model and its labels file without adding it. 503 when Triton does not answer."""
+    return models.check(data)
 
 
 @router.get("")

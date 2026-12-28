@@ -46,7 +46,9 @@ class Run:
         self.port = start.settings.output_rtsp_port
         self.state: State = "STARTING"
         self.last_error: str | None = None
-        self.display_min_score = self._threshold = start.settings.threshold
+        self._threshold = start.settings.threshold
+        # What the preview shows: from which score on, and the object that is followed.
+        self._display: dict[str, object] = {"min_score": self._threshold, "follow": None}
         self.task: asyncio.Task[None]
         # The request holds camera passwords, so it is not kept.
         self._camera_ids = [camera.id for camera in start.cameras]
@@ -87,7 +89,8 @@ class Run:
             "state": self.state,
             "last_error": self.last_error,
             "output_rtsp_port": self.port,
-            "display_min_score": self.display_min_score,
+            "display_min_score": self._display["min_score"],
+            "display_follow": self._display["follow"],
             "cameras": cameras,
             "metrics": {
                 "avg_inference_latency_ms": (
@@ -98,22 +101,24 @@ class Run:
             },
         }
 
-    def set_display(self, min_score: float) -> None:
-        """Changes which boxes are drawn into the preview. Events stay complete."""
+    def set_display(self, changes: dict[str, object]) -> None:
+        """Changes what the preview marks: `min_score`, `follow` or both. Events stay complete."""
         stdin = self._process.stdin if self._process else None
         # A worker that does not read its orders is about to be found silent.
         full = stdin is not None and stdin.transport.get_write_buffer_size() > 64 * 1024
         if self.state != "RUNNING" or stdin is None or full:
             raise Refused(409, "not_running", "This run is not running.")
-        if min_score < self._threshold:
+        min_score, follow = changes.get("min_score"), changes.get("follow")
+        if isinstance(follow, dict) and follow["camera_id"] not in self._camera_ids:
+            raise Refused(422, "invalid_request", "This run does not use the camera of follow.")
+        if isinstance(min_score, float) and min_score < self._threshold:
             raise Refused(
                 422,
                 "invalid_request",
                 f"min_score must not be below the threshold of the pipeline, {self._threshold:g}.",
             )
-        self.display_min_score = min_score
-        order = {"type": "display", "min_score": min_score}
-        stdin.write(json.dumps(order).encode() + b"\n")
+        self._display |= changes
+        stdin.write(json.dumps({"type": "display", **self._display}).encode() + b"\n")
         self._report_status()
 
     async def stop(self) -> None:

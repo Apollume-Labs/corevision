@@ -63,8 +63,8 @@ class RuntimeClient(Protocol):
     def stop(self, pipeline_id: int, run_id: int) -> None:
         """Return once nothing of this run is left running. Fine if nothing was."""
 
-    def set_display(self, pipeline_id: int, run_id: int, min_score: float) -> None:
-        """Draw only boxes from this score on into the preview, until the run ends."""
+    def set_display(self, pipeline_id: int, run_id: int, changes: dict[str, Any]) -> None:
+        """What the preview marks until the run ends: `min_score`, `follow` or both."""
 
     def labels(self, file: str | None) -> list[str]:
         """The class names in a labels file, or the built-in ones without a file."""
@@ -109,8 +109,8 @@ class HttpRuntimeClient:
     def stop(self, pipeline_id: int, run_id: int) -> None:
         self._call("POST", f"/v1/pipelines/{pipeline_id}/stop", {"run_id": run_id})
 
-    def set_display(self, pipeline_id: int, run_id: int, min_score: float) -> None:
-        body = {"run_id": run_id, "min_score": min_score}
+    def set_display(self, pipeline_id: int, run_id: int, changes: dict[str, Any]) -> None:
+        body = {"run_id": run_id, **changes}
         self._call("POST", f"/v1/pipelines/{pipeline_id}/display", body)
 
     def labels(self, file: str | None) -> list[str]:

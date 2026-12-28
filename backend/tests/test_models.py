@@ -7,7 +7,8 @@ from sqlalchemy.engine import Engine
 
 from app.models.model import ModelStatus
 from app.models.pipeline import PipelineState
-from tests.fakes import FakeTriton
+from app.services.live import Live
+from tests.fakes import FakeRuntime, FakeTriton
 from tests.helpers import (
     API,
     add_model,
@@ -41,6 +42,32 @@ def test_registering_needs_the_model_in_triton(client: TestClient, triton: FakeT
     down = client.post(URL, json={"name": "x", "triton_model_name": "detector"})
     assert error_code(down, 503) == "triton_unavailable"
     assert client.get(URL).json() == []
+
+
+def test_the_labels_file_must_belong_to_the_model(
+    client: TestClient, live: Live, triton: FakeTriton, runtime: FakeRuntime
+) -> None:
+    runtime.label_files["parts.txt"] = ["bolt", "nut", "washer"]
+    triton.classes = 3
+    body = {"triton_model_name": "detector", "labels_file": "parts.txt"}
+    good = {"status": "available", "model_classes": 3, "classes": ["bolt", "nut", "washer"]}
+    assert client.post(f"{URL}/check", json=body).json() == {**good, "matches": True}
+    wrong = {"triton_model_name": "detector"}  # the built-in names, 2 of them here
+    assert client.post(f"{URL}/check", json=wrong).json()["matches"] is False
+    refused = client.post(URL, json={"name": "Parts", **wrong})
+    assert error_code(refused, 422) == "classes_do_not_match"
+    assert client.get(URL).json() == []
+    assert client.post(URL, json={"name": "Parts", **body}).status_code == 201
+
+
+def test_a_check_says_what_is_not_known(client: TestClient, triton: FakeTriton) -> None:
+    body = {"triton_model_name": "detector"}
+    found = client.post(f"{URL}/check", json=body).json()
+    assert (found["status"], found["model_classes"], found["matches"]) == ("available", None, None)
+    found = client.post(f"{URL}/check", json={"triton_model_name": "nope"}).json()
+    assert (found["status"], found["model_classes"], found["matches"]) == ("missing", None, None)
+    triton.up = False
+    assert error_code(client.post(f"{URL}/check", json=body), 503) == "triton_unavailable"
 
 
 def test_names_in_triton(client: TestClient, triton: FakeTriton) -> None:

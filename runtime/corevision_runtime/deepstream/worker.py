@@ -46,6 +46,7 @@ TRACKERS = {
 LIBRARY = "/app/libcv_ds.so"
 FIRST_FRAME_TIMEOUT = 25  # seconds
 PLAYING_TIMEOUT = 30.0
+NOBODY = (-1, 0)  # is followed
 
 
 def load_library() -> ctypes.CDLL:
@@ -57,6 +58,8 @@ def load_library() -> ctypes.CDLL:
         ctypes.c_float,
         ctypes.c_float,
         ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_uint64,
     ]
     library.cv_batch.restype = ctypes.c_char_p
     return library
@@ -73,7 +76,8 @@ class Worker:
         self._loop = GLib.MainLoop()
         self._code = 0
         self._running = False
-        self._min_score = start.settings.threshold  # of the boxes that are drawn
+        self._min_score = start.settings.threshold  # of the objects that are marked
+        self._followed = NOBODY
         self._orders = orders  # what has already been read of them
         self._probe_failed = False
         self._ended = threading.Event()  # the supervisor wants it to end
@@ -324,6 +328,7 @@ class Worker:
             self._settings.height,
             self._min_score,
             grid(len(self._stats)),
+            *self._followed,
         )
         if text is None:
             return
@@ -387,11 +392,19 @@ class Worker:
                 order = json.loads(line)
                 if order["type"] == "display":
                     self._min_score = order["min_score"]
+                    self._followed = self._place_of(order["follow"])
             if not (part := os.read(0, 4096)):
                 break
             waiting += part
         self._ended.set()
         GLib.idle_add(self._loop.quit)
+
+    def _place_of(self, follow: dict[str, int] | None) -> tuple[int, int]:
+        """The number of the camera in the batch, and the track."""
+        if follow is None:
+            return NOBODY
+        ids = [camera.id for camera in self._start.cameras]
+        return ids.index(follow["camera_id"]), follow["track_id"]
 
     @property
     def _model(self) -> str:

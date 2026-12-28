@@ -7,6 +7,8 @@ from tritonclient.utils import InferenceServerException
 from app.core.errors import Unavailable
 from app.models.model import ModelStatus
 
+NOT_CLASSES = 5  # numbers in a row of a YOLOX output before those of the classes
+
 
 class Triton(Protocol):
     def is_live(self) -> bool: ...
@@ -16,6 +18,9 @@ class Triton(Protocol):
 
     def model_statuses(self) -> dict[tuple[str, str], ModelStatus]:
         """By name and version, everything in the repository, loaded or not. Raises Unavailable."""
+
+    def class_count(self, name: str, version: str) -> int | None:
+        """How many classes a loaded model can tell apart. None when it does not say."""
 
 
 class TritonClient:
@@ -42,6 +47,17 @@ class TritonClient:
             else ModelStatus.ERROR
             for model in index.models
         }
+
+    def class_count(self, name: str, version: str) -> int | None:
+        about = self._ask(
+            lambda client, timeout: client.get_model_metadata(name, version, **timeout)
+        )
+        if len(about.outputs) != 1:
+            return None
+        # One row for each place in the picture: the box, how sure it is, and one number per class.
+        shape = about.outputs[0].shape
+        last = int(shape[-1]) if shape else 0
+        return last - NOT_CLASSES if last > NOT_CLASSES else None
 
     def _ask(self, question: Callable[[Any, dict[str, float]], Any]) -> Any:
         client = self._client

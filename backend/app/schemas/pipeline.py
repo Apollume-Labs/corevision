@@ -4,7 +4,7 @@ from typing import Annotated
 from pydantic import AfterValidator, BaseModel, Field, field_validator
 
 from app.models.pipeline import PipelineState
-from app.schemas.common import Id, Name, Request, Response, reject_null
+from app.schemas.common import Follow, Id, Name, Request, Response, reject_null
 
 
 def _no_duplicates(ids: list[int]) -> list[int]:
@@ -68,7 +68,12 @@ class PipelineUpdate(Request):
 
 
 class PipelineDisplay(Request):
-    min_score: Threshold = Field(description="At least the threshold of the pipeline")
+    """What is left out stays as it is."""
+
+    min_score: Threshold = Field(default=0, description="At least the threshold of the pipeline")
+    follow: Follow | None = Field(
+        default=None, description="The object that is marked more strongly. null: none"
+    )
 
 
 class PipelineMetrics(BaseModel):
@@ -81,7 +86,10 @@ class PipelineMetrics(BaseModel):
     frames_dropped: int | None = Field(default=None, description="Since the start")
     pipeline_uptime_seconds: float | None = None
     display_min_score: float | None = Field(
-        default=None, description="The preview shows boxes from this score on"
+        default=None, description="The preview marks objects from this score on"
+    )
+    display_follow: Follow | None = Field(
+        default=None, description="The object that the preview marks more strongly"
     )
     last_error: str | None
 

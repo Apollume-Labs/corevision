@@ -37,3 +37,10 @@ class Response(BaseModel):
     name: str
     created_at: datetime
     updated_at: datetime | None
+
+
+class Follow(Request):
+    """One object, by the number that it has in the events."""
+
+    camera_id: Annotated[int, Field(ge=1, le=2**31 - 1)]
+    track_id: Annotated[int, Field(ge=0, le=2**63 - 1)]

@@ -42,6 +42,31 @@ def test_model_statuses(monkeypatch: pytest.MonkeyPatch) -> None:
     }
 
 
+def test_class_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    shapes: list[list[int]] = [[]]
+
+    class Connection:
+        def __init__(self, *_: Any, **__: Any) -> None: ...
+
+        def get_model_metadata(self, name: str, version: str, **_: Any) -> Any:
+            assert (name, version) == ("detector", "2")
+            return SimpleNamespace(outputs=[SimpleNamespace(shape=shape) for shape in shapes])
+
+    monkeypatch.setattr("app.infrastructure.triton_client.InferenceServerClient", Connection)
+    client = TritonClient("triton:8001", 1)
+    for answer, count in (
+        ([[-1, 8400, 85]], 80),
+        ([[1, 8400, 6]], 1),
+        ([[-1, 8400, -1]], None),
+        ([[1, 5]], None),
+        ([[]], None),
+        ([[1, 8400, 85], [1, 4]], None),
+        ([], None),
+    ):
+        shapes[:] = answer
+        assert client.class_count("detector", "2") == count
+
+
 def test_a_failed_connection_is_replaced(monkeypatch: pytest.MonkeyPatch) -> None:
     """gRPC can take two minutes to retry an old connection; a new one works at once."""
     made: list[object] = []

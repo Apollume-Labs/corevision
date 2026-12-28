@@ -1,6 +1,7 @@
-// How boxes are labelled in the preview. No DeepStream in here, so it can be tested anywhere.
+// How objects are marked and labelled in the preview. No DeepStream in here, so it can be tested anywhere.
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numeric>
 #include <string>
@@ -65,6 +66,44 @@ inline float text_height(float font_size) { return font_size * 2.05f + 1.5f; }
 struct Point {
   unsigned x, y;
 };
+
+struct Line {
+  Point from, to;
+};
+
+// In pixels of a preview that is `height` high and has `columns` tiles in a row, so that lines are as thin
+// in each tile of a grid as in a single picture. The followed object has thicker ones.
+inline unsigned line_width(float height, int columns, bool followed) {
+  const float thin = std::max(2.f, height / 360) * columns;
+  return static_cast<unsigned>(std::lround(followed ? thin * 1.5f : thin));
+}
+
+// The four corners of a box, two lines each, inside a picture of `width` x `height`. They cover the object
+// less than a whole frame does.
+inline std::array<Line, 8> corners(float left, float top, float box_width, float box_height,
+                                   unsigned line, float width, float height) {
+  const auto place = [](float value, float most) {
+    return static_cast<unsigned>(std::lround(std::clamp(value, 0.f, std::max(0.f, most - 1))));
+  };
+  const float right = left + box_width, bottom = top + box_height;
+  const float arm = std::min(box_width, box_height) * 0.24f;
+  const float half = line / 2.f;  // so that the two lines of a corner meet
+  const unsigned x1 = place(left, width), x2 = place(right, width);
+  const unsigned y1 = place(top, height), y2 = place(bottom, height);
+  const unsigned x1_out = place(left - half, width), x2_out = place(right + half, width);
+  const unsigned x1_in = place(left + arm, width), x2_in = place(right - arm, width);
+  const unsigned y1_in = place(top + arm, height), y2_in = place(bottom - arm, height);
+  return {{
+      {{x1_out, y1}, {x1_in, y1}},
+      {{x1, y1}, {x1, y1_in}},
+      {{x2_in, y1}, {x2_out, y1}},
+      {{x2, y1}, {x2, y1_in}},
+      {{x1_out, y2}, {x1_in, y2}},
+      {{x1, y2_in}, {x1, y2}},
+      {{x2_in, y2}, {x2_out, y2}},
+      {{x2, y2_in}, {x2, y2}},
+  }};
+}
 
 enum class Place { none, above, inside, below };
 

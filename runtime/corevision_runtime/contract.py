@@ -57,9 +57,22 @@ class Stop(Request):
     run_id: Id
 
 
+class Follow(Request):
+    """One object, by the number that the tracker gave it."""
+
+    camera_id: Id
+    track_id: int = Field(ge=0, le=2**63 - 1)
+
+
 class Display(Request):
+    """What is left out stays as it is."""
+
     run_id: Id
-    min_score: float = Field(ge=0, le=1, allow_inf_nan=False)
+    min_score: float = Field(default=0, ge=0, le=1, allow_inf_nan=False)
+    follow: Follow | None = None
+
+    def changes(self) -> dict[str, object]:
+        return self.model_dump(include=self.model_fields_set - {"run_id"})
 
 
 class Refused(Exception):

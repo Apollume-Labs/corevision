@@ -16,16 +16,6 @@ from tests.helpers import API, own_connections
 URL = f"{API}/models"
 
 
-@pytest.fixture
-def live(client: TestClient) -> Live:
-    live: Live = client.app.state.services.live  # type: ignore[attr-defined]
-    deadline = time.monotonic() + 5
-    while not live.runtime_answers and time.monotonic() < deadline:
-        time.sleep(0.01)  # the first comparison runs beside the test
-    assert live.runtime_answers
-    return live
-
-
 def add(client: TestClient, name: str, labels_file: str | None = None) -> dict[str, Any]:
     body = {"name": name, "triton_model_name": "detector", "labels_file": labels_file}
     response = client.post(URL, json=body)
@@ -87,16 +77,21 @@ def test_a_slow_runtime_holds_up_neither_the_database_nor_others(
         asked.set()
         release.wait(10)
 
+    live.runtime_answers = False
+    add(client, "a")
+    live.runtime_answers = True
     runtime.before_labels = wait
-    first = threading.Thread(target=add, args=(client, "a"))
+    first = threading.Thread(target=classes, args=(client,))
     with own_connections(engine) as own:
         first.start()
-        assert asked.wait(5)
-        started = time.monotonic()
-        assert classes(client) == [None]
-        assert time.monotonic() - started < 3
-        release.set()
-        first.join()
+        try:
+            assert asked.wait(5)
+            started = time.monotonic()
+            assert classes(client) == [None]
+            assert time.monotonic() - started < 3
+        finally:
+            release.set()
+            first.join()
     assert classes(client) == [["person", "bicycle"]]
     assert held == [0]
 

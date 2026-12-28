@@ -464,7 +464,7 @@ def test_display(play: RunScenario) -> None:
         display = bench.supervisor.display
 
         async def attempt(run_id: int, score: float) -> dict[str, object]:
-            return display(1, run_id, score)
+            return display(1, run_id, {"min_score": score})
 
         assert (await refused(attempt(1, 0.7)))["code"] == "not_running"  # no such pipeline
         first = await bench.supervisor.start(start_request())
@@ -472,14 +472,14 @@ def test_display(play: RunScenario) -> None:
         assert (await refused(attempt(1, 0.7)))["status"] == 409  # still starting
         await bench.wait_for("RUNNING")
         waiting(bench.outbox)
-        assert display(1, 1, 0.7)["display_min_score"] == 0.7
+        assert display(1, 1, {"min_score": 0.7})["display_min_score"] == 0.7
         orders: list[Any] = []
         async with asyncio.timeout(10):
             while not orders:
                 await asyncio.sleep(0.01)
                 messages = waiting(bench.outbox)
                 orders += [m["event"]["order"] for m in messages if "order" in m.get("event", {})]
-        assert orders == [{"type": "display", "min_score": 0.7}]
+        assert orders == [{"type": "display", "min_score": 0.7, "follow": None}]
         assert (await refused(attempt(2, 0.8)))["code"] == "not_running"
         low = await refused(attempt(1, 0.4))
         assert (low["status"], low["code"]) == (422, "invalid_request")

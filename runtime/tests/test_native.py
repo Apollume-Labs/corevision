@@ -95,6 +95,42 @@ def test_which_boxes_are_drawn(library: ctypes.CDLL) -> None:
     assert not drawn(0.5, 0.7)
 
 
+def corners(library: ctypes.CDLL, *box: float, line: int = 2) -> set[tuple[int, ...]]:
+    out = (ctypes.c_uint * 32)()
+    numbers = [ctypes.c_float(v) for v in box]
+    size = (ctypes.c_float(1280), ctypes.c_float(720))
+    library.test_corners(*numbers, ctypes.c_uint(line), *size, out)
+    return {tuple(out[i : i + 4]) for i in range(0, 32, 4)}
+
+
+def test_corners_leave_the_middle_of_each_side_free(library: ctypes.CDLL) -> None:
+    # From 100, 200 to 200, 300: a line is 24 long, and half its width longer at the corner.
+    assert corners(library, 100, 200, 100, 100) == {
+        (99, 200, 124, 200),
+        (100, 200, 100, 224),
+        (176, 200, 201, 200),
+        (200, 200, 200, 224),
+        (99, 300, 124, 300),
+        (100, 276, 100, 300),
+        (176, 300, 201, 300),
+        (200, 276, 200, 300),
+    }
+
+
+def test_corners_stay_inside_the_picture(library: ctypes.CDLL) -> None:
+    for line in corners(library, -20, -10, 1400, 800, line=6):
+        assert all(0 <= x <= 1279 for x in line[::2])
+        assert all(0 <= y <= 719 for y in line[1::2])
+
+
+def test_lines_are_as_thin_in_a_grid(library: ctypes.CDLL) -> None:
+    def width(height: float, columns: int, followed: bool = False) -> int:
+        return int(library.test_line_width(ctypes.c_float(height), columns, followed))
+
+    assert (width(720, 1), width(720, 2), width(1080, 1), width(360, 1)) == (2, 4, 3, 2)
+    assert (width(720, 1, True), width(720, 2, True)) == (3, 6)
+
+
 def label(
     library: ctypes.CDLL,
     name: str,

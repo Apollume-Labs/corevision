@@ -22,6 +22,17 @@ extern "C" int test_decode(const float *p, int rows, int row, int width, int hei
 
 extern "C" int test_drawn(float score, float min_score) { return ng::drawn(score, min_score); }
 
+extern "C" unsigned test_line_width(float height, int columns, int followed) {
+  return ng::line_width(height, columns, followed);
+}
+
+// Gives 8 lines of x1, y1, x2, y2.
+extern "C" void test_corners(float left, float top, float box_width, float box_height, unsigned line,
+                             float width, float height, unsigned *out) {
+  for (const auto &l : ng::corners(left, top, box_width, box_height, line, width, height))
+    for (const unsigned value : {l.from.x, l.from.y, l.to.x, l.to.y}) *out++ = value;
+}
+
 extern "C" float test_font_size(float height, int columns) { return ng::font_size(height, columns); }
 
 extern "C" void test_label(const char *name, float score, float left, float top, float font_size,

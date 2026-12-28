@@ -92,11 +92,13 @@ class Supervisor:
         self._stopped[pipeline_id] = max(run_id, self._stopped.get(pipeline_id, 0))
         return {"pipeline_id": pipeline_id, "run_id": run_id, "state": "STOPPED"}
 
-    def display(self, pipeline_id: int, run_id: int, min_score: float) -> dict[str, object]:
+    def display(
+        self, pipeline_id: int, run_id: int, changes: dict[str, object]
+    ) -> dict[str, object]:
         run = self._runs.get(pipeline_id)
         if run is None or run.run_id != run_id:
             raise Refused(409, "not_running", "This run is not running.")
-        run.set_display(min_score)
+        run.set_display(changes)
         return run.status()
 
     async def close(self) -> None:
