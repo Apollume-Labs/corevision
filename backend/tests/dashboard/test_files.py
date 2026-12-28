@@ -57,8 +57,8 @@ def test_every_import_exists() -> None:
 
 def test_fonts_are_shipped_with_their_licence() -> None:
     style = FILES / "css" / "app.css"
-    fonts = re.findall(r'url\("([^"]+)"\)', SOURCES[style])
-    assert len(fonts) == 2
+    fonts = re.findall(r'url\("([^"]+\.woff2)"\)', SOURCES[style])
+    assert len(fonts) == 4
     for name in fonts:
         assert (style.parent / name).read_bytes().startswith(b"wOF2")
     assert "SIL OPEN FONT LICENSE" in (FILES / "fonts" / "OFL.txt").read_text("utf-8")

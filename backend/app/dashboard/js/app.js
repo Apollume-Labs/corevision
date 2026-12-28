@@ -54,7 +54,7 @@ function healthChanged() {
   const bad = health.items().filter((item) => item.tone === "bad").length;
   const trouble = document.getElementById("trouble");
   trouble.className = bad > 0 ? "trouble" : "";
-  replace(trouble, bad > 0 && [h("span", { class: "if-wide" }, `: ${bad} not working`), h("span", { class: "if-narrow", "aria-hidden": "true" }, ": problem")]);
+  replace(trouble, bad > 0 && [h("span", { class: "visually-hidden" }, ": "), `${bad} not working`]);
   tellHealth();
 }
 const tellHealth = () => tell(health.listeners);

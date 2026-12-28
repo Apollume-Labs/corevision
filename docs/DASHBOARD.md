@@ -20,8 +20,21 @@ strict content security policy (`backend/app/api/dashboard.py`).
 | `feed.js`, `stream.js`, `runs.js`, `silence.js`, `sightings.js` | The event WebSockets, and events turned into a short list of what was seen |
 | `dom.js`, `widgets.js`, `poll.js`, `format.js` | Small helpers |
 
-`fonts/` holds Hanken Grotesk under the SIL Open Font License 1.1: latin and latin-ext, weights 400 to
-700, as WOFF2.
+`scene.js` draws the harbour that is shown while nobody is logged in, or while nothing runs.
+
+`fonts/` holds Unbounded for names and titles, and Hanken Grotesk for everything else, both under the SIL
+Open Font License 1.1: latin and latin-ext, as WOFF2.
+
+## How it looks
+
+A night glass is the telescope of a watch at sea: the dark harbour gets bright inside the round lens. So
+the page is night blue, and what matters is round and lit: the state of a thing is a ring, the parts of
+the system are lenses, and "Just seen" is a log with one ring for each sighting.
+
+- Ultramarine (`--sea`) is the frame: the navigation, the login, and what deserves a look.
+- The picture is as large as it can be and goes to the edges. Nothing lies on it except the boxes.
+- On a phone the pages for every day are at the bottom, where the thumb is, and the setup is at the top.
+- The lens follows the pointer. With reduced motion it stands still.
 
 ## Rules
 

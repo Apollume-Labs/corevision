@@ -23,7 +23,7 @@ export default function pipelinePage(root, page) {
   root.append(h("p", { class: "back" }, h("a", { href: "#/pipelines" }, "All pipelines")), h("div", { class: "page-head" }, h("div", {}, title, state), actions), problem, body);
 
   const settings = h("dl", { class: "facts" });
-  const measured = h("dl", { class: "facts" });
+  const measured = h("dl", { class: "facts figures" });
   const cameraBox = h("div", {});
   const address = h("code", {});
   const copy = copyButton("Copy address", address, "The address is copied");

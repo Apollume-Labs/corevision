@@ -9,7 +9,7 @@ export default function system(root, page) {
     h("h1", { tabindex: "-1" }, "System"),
     h("p", { class: "lead" }, "Whether each part of Nightglass works."),
     body,
-    h("p", { class: "about" }, product, " by Apollume, created by Zakariae Mrabet. ", h("a", { href: "docs" }, "API reference")),
+    h("p", { class: "about" }, product, " by Apollume, created by Zakariae Mrabet. ", h("a", { href: "openapi.json" }, "API description (OpenAPI)")),
   );
   page.onLeave(
     page.health.subscribe(() => {
@@ -19,9 +19,9 @@ export default function system(root, page) {
       draw(items, () =>
         h(
           "ul",
-          { class: "rows" },
+          { class: "lenses" },
           items.map((item) =>
-            h("li", { class: "row" }, h("div", { class: "row-main" }, h("h2", {}, item.name), item.note && h("p", { class: "quiet" }, item.note)), statusLabel(item)),
+            h("li", { class: `lens ${item.tone}` }, h("div", { class: "lens-glass" }, h("h2", {}, item.name), statusLabel(item)), item.note && h("p", { class: "quiet" }, item.note)),
           ),
         ),
       );

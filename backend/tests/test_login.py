@@ -73,7 +73,7 @@ def all_routes(app: FastAPI) -> set[tuple[str, str]]:
         ("DELETE", "/preview/{id}/whep/{name}"),
         ("GET", "/preview/{id}/{file}"),
     }
-    return listed | preview | {("GET", "/metrics"), ("GET", "/docs"), ("GET", "/openapi.json")}
+    return listed | preview | {("GET", "/metrics"), ("GET", "/openapi.json")}
 
 
 def test_every_route_needs_a_login(app: FastAPI, stranger: TestClient) -> None:
@@ -148,7 +148,7 @@ def test_strangers_cannot_send_much(stranger: TestClient) -> None:
 @pytest.mark.parametrize("name", [PLAIN_COOKIE, SECURE_COOKIE])
 def test_a_cookie_only_counts_for_the_own_page(stranger: TestClient, name: str) -> None:
     sent = cookie("test", name)
-    assert stranger.get("/docs", headers=sent).status_code == 200
+    assert stranger.get("/openapi.json", headers=sent).status_code == 200
     address = f"{API}/no-such-thing"
     assert error_code(stranger.post(address, headers=sent), 403) == "origin_required"
     for site in ("cross-site", "same-site", "none"):
@@ -162,13 +162,13 @@ def test_a_cookie_only_counts_for_the_own_page(stranger: TestClient, name: str) 
 
 def test_a_wrong_token_is_not_saved_by_a_cookie(stranger: TestClient) -> None:
     sent = {**cookie("test"), **bearer("wrong"), **OWN_PAGE}
-    assert error_code(stranger.get("/docs", headers=sent), 401) == "login_required"
+    assert error_code(stranger.get("/openapi.json", headers=sent), 401) == "login_required"
 
 
 def test_what_tokens_may_do(stranger: TestClient) -> None:
     address = f"{API}/no-such-thing"
     for secret in ("read", "control"):
-        assert stranger.get("/docs", headers=bearer(secret)).status_code == 200
+        assert stranger.get("/openapi.json", headers=bearer(secret)).status_code == 200
         for path in ("session", "account/password", "tokens", "tokens/1"):
             for method in ("DELETE", "PUT"):
                 answer = stranger.request(method, f"{API}/{path}", headers=bearer(secret))

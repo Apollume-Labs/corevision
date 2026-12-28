@@ -5,6 +5,7 @@ import { cameraNow, feedState, inBackground, isSilent, seen, setRates } from "..
 import { createPicture } from "../picture.js";
 import { pipelineControls } from "../pipeline-actions.js";
 import { lowestPercent, previewView, tiles, toScore } from "../preview.js";
+import { createScene } from "../scene.js";
 import { ACTIVE, cameraHelp, pipelineStatus, sortPipelines } from "../status.js";
 import { camerasOf, isCurrent, pipelineById, put, refresh, store, subscribe } from "../store.js";
 import { announce, button, empty, errorNote, loading, setDisabled, statusLabel } from "../widgets.js";
@@ -59,7 +60,9 @@ export default function live(root, page) {
     ),
   );
   const firstTitle = h("h1", { tabindex: "-1" }, "Live");
-  const start = h("div", { class: "start" }, firstTitle, other);
+  const scene = createScene(); // while nothing runs
+  page.onLeave(scene.stop);
+  const start = h("div", { class: "start" }, scene.element, firstTitle, other);
   root.append(start, layout);
 
   const controls = pipelineControls({ changed: (p) => put("pipelines", p), redraw: update });

@@ -20,7 +20,7 @@ and RTSP is not published any more.
 - `GET /pipelines/{id}/metrics`, and `/metrics` for Prometheus.
 - Models show the `classes` they can detect.
 - `PUT /pipelines/{id}/display` changes which boxes the preview shows.
-- The dashboard at `/`.
+- The dashboard at `/`, with a harbour at night on the login page and a picture that goes to the edges.
 - `/health/ready` reports the video runtime.
 - Cameras are checked over RTSP when they are saved or their address changes, and on request with
   `POST /cameras/{id}/check`. The API shows `status`, `status_reason` and `checked_at`.

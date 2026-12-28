@@ -12,14 +12,18 @@ docker compose -f compose.assets.yml run --rm model
 
 The script checks the SHA-256 of the download and compares the results of the changed file with the
 original. It writes `infra/triton/model_repo/yolox_s`, which stays out of git. Restart Triton
-(`docker compose --profile gpu restart triton`) and register the model:
+(`docker compose --profile gpu restart triton`). Then open **Models** in the dashboard, choose **Add a
+detection model**, and take `yolox_s` with the name YOLOX-S.
+
+A program can do the same with an [API token](DEPLOYMENT.md#the-login) that has `control`, here in `$TOKEN`:
 
 ```
-curl --json '{"name": "YOLOX-S", "triton_model_name": "yolox_s", "parser_type": "yolox"}' \
+curl --header "Authorization: Bearer $TOKEN" \
+  --json '{"name": "YOLOX-S", "triton_model_name": "yolox_s", "parser_type": "yolox"}' \
   http://127.0.0.1:8000/api/v1/models
 ```
 
-In Windows PowerShell use Git Bash for this command, or the form at <http://localhost:8000/docs>.
+In Windows PowerShell use Git Bash for this command.
 
 `max_batch_size` in the model's `config.pbtxt` is the most pictures in one request, here 8. The runtime asks
 Triton for it at each start:

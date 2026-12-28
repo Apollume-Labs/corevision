@@ -8,6 +8,7 @@ is copied into this repository. Versions of the Python packages are in `backend/
 | Part | Licence |
 |---|---|
 | Hanken Grotesk, in `backend/app/dashboard/fonts` (subset, converted to WOFF2) | SIL Open Font License 1.1, © 2021 The Hanken Grotesk Project Authors, text in `OFL.txt` beside it |
+| Unbounded, in `backend/app/dashboard/fonts` (subset, WOFF2) | SIL Open Font License 1.1, © 2022 The Unbounded Project Authors, text in `OFL.txt` beside it |
 
 ## In the backend image
 
