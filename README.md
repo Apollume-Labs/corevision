@@ -1,4 +1,4 @@
-# Nightglass
+# CoreVision
 
 **Detection on your own cameras, on your own computer.**
 
