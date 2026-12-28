@@ -129,6 +129,7 @@ def test_migrate_stops_at_once_when_the_server_refuses(
     assert result.returncode != 0
     assert time.monotonic() - started < 10
     assert "password authentication failed" in result.stdout
+    assert "keeps the POSTGRES_PASSWORD of its first start" in result.stdout
     assert "S3cretX" not in result.stdout + result.stderr
 
 

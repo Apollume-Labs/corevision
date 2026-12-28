@@ -35,6 +35,11 @@ def migrate(wait_seconds: float = 60, extensions: Extensions | None = None) -> N
             reason = str(error.orig).strip()
             if "FATAL:" in reason and not _PASSING.search(reason):
                 logger.error("The database refused the connection: %s", reason)
+                if "password authentication failed" in reason:
+                    logger.error(
+                        "The database keeps the POSTGRES_PASSWORD of its first start. Put that one "
+                        "back into .env, or see README.md, 'If it does not start'"
+                    )
                 raise SystemExit(1) from None
             if time.monotonic() > deadline:
                 logger.error("No database within %s seconds: %s", wait_seconds, reason)
