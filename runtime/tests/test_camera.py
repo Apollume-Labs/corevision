@@ -1,6 +1,7 @@
 """The camera reader against real GStreamer and a real RTSP server."""
 
 import socket
+import socketserver
 import threading
 import time
 from collections.abc import Iterator
@@ -129,6 +130,8 @@ def test_a_camera_with_a_certificate_of_its_own_plays(
         ("rtsps://user:p%40ss@cam/s?a=b", "rtsps://user:p%40ss@cam:322/s?a=b"),
         ("rtsps://[fd00::1]/s", "rtsps://[fd00::1]:322/s"),
         ("rtsps://[fd00::1]:7441/s", "rtsps://[fd00::1]:7441/s"),
+        ("rtsps://s/live", "rtsps://s:322/live"),
+        ("rtsps://cam:/s", "rtsps://cam:322/s"),
         ("rtsp://cam/s", "rtsp://cam/s"),
     ],
 )
@@ -165,6 +168,37 @@ def test_every_session_frees_its_pipeline(
         one._session()
     assert made[0] == 5
     assert until(lambda: freed[0] == 5, 5), f"{freed[0]} of 5 freed"
+
+
+def test_a_camera_that_sends_on_to_another_address_is_not_followed(graph: FakeGraph) -> None:
+    received: list[bytes] = []
+
+    class Other(socketserver.StreamRequestHandler):
+        def handle(self) -> None:
+            received.extend(self.rfile)
+
+    class Camera(socketserver.StreamRequestHandler):
+        def handle(self) -> None:
+            while lines := list(iter(lambda: self.rfile.readline().strip(), b"")):
+                number = next(line for line in lines if line.startswith(b"CSeq")).decode()
+                answer = f"302 Moved\r\nLocation: rtsp://127.0.0.1:{other.server_address[1]}/s"
+                if lines[0].startswith(b"OPTIONS"):
+                    answer = "200 OK\r\nPublic: DESCRIBE, SETUP, PLAY"
+                self.wfile.write(f"RTSP/1.0 {answer}\r\n{number}\r\n\r\n".encode())
+
+    local = ("127.0.0.1", 0)
+    with (
+        socketserver.ThreadingTCPServer(local, Other) as other,
+        socketserver.ThreadingTCPServer(local, Camera) as camera_,
+    ):
+        for one in (other, camera_):
+            threading.Thread(target=one.serve_forever, daemon=True).start()
+        reader_ = reader(graph, f"rtsp://user:p%40ss@127.0.0.1:{camera_.server_address[1]}/s")
+        reader_._session()
+        for one in (other, camera_):
+            one.shutdown()
+    assert reader_.reason == "the camera sends on to another address"
+    assert received == []
 
 
 def test_an_unsupported_codec_has_its_own_reason(server: Server, graph: FakeGraph) -> None:

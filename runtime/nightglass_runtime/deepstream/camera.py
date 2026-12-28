@@ -26,6 +26,7 @@ STUCK_AFTER = 5.0
 MAX_LEFT_BEHIND = 3
 UNDECODABLE = "the video cannot be decoded"
 NO_ANSWER = "the model does not answer"
+SENT_ON = "the camera sends on to another address"
 RTSPS_PORT = 322  # as in the connection check of the backend. GStreamer would take 554.
 
 
@@ -45,7 +46,7 @@ def with_port(url: str) -> str:
     parts = urlsplit(url)
     if parts.scheme != "rtsps" or parts.port is not None:
         return url
-    return url.replace(parts.netloc, f"{parts.netloc.rstrip(':')}:{RTSPS_PORT}", 1)
+    return parts._replace(netloc=f"{parts.netloc.rstrip(':')}:{RTSPS_PORT}").geturl()
 
 
 class CameraReader:
@@ -120,6 +121,7 @@ class CameraReader:
         Gst.util_set_object_arg(source, "tls-validation-flags", "0")
         source.set_property("latency", 100)
         source.set_property("drop-on-latency", True)
+        source.connect("before-send", self._on_request, source.get_property("location"))
         # Do not pass `pipe` along: it would hold itself through its own child, and never be freed.
         source.connect("pad-added", self._on_pad)
         pipe.add(source)
@@ -152,6 +154,13 @@ class CameraReader:
         if error.matches(domain, Gst.ResourceError.NOT_FOUND):
             return "stream not found"
         return "cannot connect"
+
+    def _on_request(self, source: Any, _request: Any, location: str) -> bool:
+        """GStreamer follows a camera to any address. The backend has checked only this one."""
+        if source.get_property("location") == location:
+            return True
+        self._problem = SENT_ON
+        return False
 
     def _on_pad(self, source: Any, pad: Any) -> None:
         caps = (pad.get_current_caps() or pad.query_caps(None)).get_structure(0)

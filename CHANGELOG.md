@@ -62,6 +62,7 @@ and RTSP is not published any more.
   `--profile gpu`. A refused setup code says that only the newest one counts.
 - Cameras with `rtsps://` and a self-signed certificate play. Before, they passed the connection check, but a pipeline
   could not connect to them. Without a port in the address, a pipeline now uses 322, as the check does.
+- A pipeline does not follow a camera that sends on to another address, as the connection check does not either.
 - Loading the dashboard again many times no longer ends the live picture in another tab, unless it happens so fast
   that the media service has not noticed yet that the earlier pictures were left.
 

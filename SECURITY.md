@@ -48,6 +48,9 @@ Only the latest version gets fixes.
     programs that listen on 127.0.0.1 on your computer.
 
   Set `CAMERA_ALLOWED_NETWORKS` to just your camera network to close these.
+- **A camera cannot send Nightglass on to another address.** The connection check refuses it. The video
+  runtime opens a connection to the new address, outside `CAMERA_ALLOWED_NETWORKS` too, but sends no
+  request there and closes it.
 - **Camera passwords are stored in clear text** in the database, because the cameras need them.
   They are masked in API responses, errors and logs, also when they are a parameter with a usual
   name such as `password=`, `pwd=` or `p=`. The stored password is never sent to another host or port
@@ -59,6 +62,7 @@ Only the latest version gets fixes.
     the error message, and it is not logged
 - **RTSP is not encrypted.** With `rtsps://` the connection is encrypted but the certificate is not
   verified, neither by the connection check nor by the video runtime, as cameras use self-signed ones. So
-  somebody who can change the traffic in your network could pretend to be the camera. The connection check
-  prefers digest login, which does not send the password; a camera that only offers basic login receives it.
+  somebody who can change the traffic in your network can pretend to be the camera. **A false camera can
+  get the password:** it only has to ask for basic login, which sends it. Digest login does not send it, but
+  the camera chooses. Give cameras a password that you use nowhere else.
 - **`.env` holds the database password.** Git ignores it. Keep it private.
