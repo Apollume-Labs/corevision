@@ -50,11 +50,14 @@ docker compose up --build -d
 ```
 
 The database tables are created by themselves. Open the dashboard at <http://localhost:8000/>. The first
-page asks for a setup code, to make your account. It is in the log:
+page asks for a setup code, to make your account. It is in the log. Each start writes a new one, so use the
+last:
 
 ```
 docker compose logs backend
 ```
+
+Is the page not there? See [If it does not start](#if-it-does-not-start).
 
 **You already run a version without a login?** Read [Upgrading](docs/UPGRADING.md) first. It also says how to go back.
 
@@ -63,9 +66,16 @@ to read and try it, `/docs`, which [loads its script from a public server](SECUR
 To run detection on video, follow [Deployment](docs/DEPLOYMENT.md) and
 [Use a model](docs/MODEL_ONBOARDING.md).
 
-To register models you also need Triton. It needs an NVIDIA GPU, and its image is
-a download of about 7.5 GB that contains [software under NVIDIA's own
-terms](docs/THIRD_PARTY.md). Start everything including Triton with:
+To register models and run pipelines you need an NVIDIA GPU and two large images from NVIDIA:
+
+| Image | Download | On disk |
+|---|---|---|
+| Triton, runs the models | 7.5 GB | 20.5 GB |
+| DeepStream, the base of the video runtime | 9.8 GB | 27 GB |
+
+Both contain [software under NVIDIA's own terms](docs/THIRD_PARTY.md). The licence of DeepStream is not an open-source
+one: it allows use on NVIDIA GPUs only, and not where a failure could cause injury or death. The
+runtime image is built on your computer; do not push it to a registry. Start everything with:
 
 ```
 docker compose --profile gpu up --build -d
@@ -79,6 +89,25 @@ too, or set `COMPOSE_PROFILES=gpu` in `.env` and leave it out everywhere.
 All ports are published on this computer only. Read [SECURITY.md](SECURITY.md) before you change that.
 If you forget the password, see [Deployment](docs/DEPLOYMENT.md#the-login). `.env.example` lists all
 settings.
+
+### If it does not start
+
+The first step prepares the database, and its log says what is wrong, also for a wrong value in `.env`:
+
+```
+docker compose logs migrate
+```
+
+**"password authentication failed"**: the database keeps the password it was first made with, so the one in
+`.env` has changed since. There are two ways out:
+
+- Put the old password back into `.env` and start again.
+- Only if you need nothing that is stored: `docker compose down -v`, or `docker compose --profile gpu down -v`
+  if you started with that profile. Then start again. **This deletes everything**: all cameras with their
+  passwords, models, pipelines, the account and the API tokens. It cannot be undone.
+
+**A port is already in use**: Docker says which one. Choose another in `.env`, for example
+`PUBLISHED_DASHBOARD_PORT=9000`, and open that one in the browser.
 
 ## Documentation
 

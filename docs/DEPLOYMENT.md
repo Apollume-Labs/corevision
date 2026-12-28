@@ -32,6 +32,9 @@ scrape_configs:
       - targets: ["127.0.0.1:8000"]
 ```
 
+After a change in `.env`, run `docker compose up -d` with the profiles you use. `docker compose restart` keeps the
+old values.
+
 **From another computer** the login needs HTTPS. Put a proxy that has a certificate in front of port 8000,
 and add its host name to `ALLOWED_HOSTS`. When the proxy changes the Host header, add the address of the page to
 `ALLOWED_ORIGINS`. The live picture then comes over HLS, in browsers that play it by themselves. For
@@ -64,6 +67,9 @@ and use `rtsp://demo-camera:8554/cam-1`, up to `cam-8`, as camera addresses. The
 <http://localhost:8000/>, register the model `yolox_s` with parser type `yolox`, add the camera, create
 a pipeline and start it. These exact steps with `yolox_s` have not been run as a whole; the pipelines
 were tested with the TensorRT version of the same model.
+
+Is `cam-1` offline? Then the clip may be missing: run the `clip` command above first. To make the clip again, delete
+`infra/media/clips/street.mp4`. With Docker directly on Linux it can belong to root, and then this needs `sudo`.
 
 | Service | Profile | Published on 127.0.0.1 |
 |---|---|---|
