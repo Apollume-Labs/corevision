@@ -101,12 +101,18 @@ other `ERROR` of a run that is being stopped counts as stopped.
 
 ### `POST /v1/pipelines/{pipeline_id}/display`
 
-Body `{"run_id": 7, "min_score": 0.7}`. Changes at once, without a restart, which boxes are drawn into
-the preview, for everyone who watches it. Events stay complete. Answers 200 with the status object.
+Body `{"run_id": 7, "min_score": 0.7, "follow": {"camera_id": 3, "track_id": 40}}`. Changes at once, without
+a restart, which objects are marked in the preview, for everyone who watches it. Events stay complete.
+Answers 200 with the status object.
+
+- `min_score` and `follow` can each be left out, and then stay as they are. `"follow": null` ends following.
+- The followed object has thicker corners and a filled label. It is marked also when its score is below `min_score`.
+- Following ends with the run, because track numbers start again. An object that has left the picture stays
+  chosen: whoever chose it ends that.
 
 - 409 `not_running` if the run is not the current one or not `RUNNING`.
 - 422 `invalid_request` if `min_score` is above 1 or below the pipeline's own threshold.
-- A new run starts at its threshold.
+- A new run starts at its threshold, and follows nothing.
 
 ### `GET /v1/pipelines`
 
@@ -141,6 +147,7 @@ further file once 2 s have passed, and keeps an answer for 30 s.
   "last_error": null,
   "output_rtsp_port": 8601,
   "display_min_score": 0.5,
+  "display_follow": null,
   "cameras": [
     {"camera_id": 3, "online": true, "reason": null, "fps": 25.0, "frames_dropped": 0},
     {"camera_id": 4, "online": false, "reason": "stream not found", "fps": 0.0, "frames_dropped": 0}
@@ -155,7 +162,8 @@ further file once 2 s have passed, and keeps an answer for 30 s.
   Some are always dropped in the first seconds, while the first inference warms up, so a healthy
   pipeline does not show 0. What matters is whether the number goes on growing.
 - When the state is not `RUNNING`, `fps`, latency and uptime are `null` and `online` is false.
-- `display_min_score` is the lowest score of the boxes that are drawn into the preview.
+- `display_min_score` is the lowest score of the objects that are marked in the preview. `display_follow` is the
+  one that is followed, `{"camera_id": 3, "track_id": 40}`, or `null`.
 - `reason` is one of `cannot connect`, `stream not found`, `wrong user name or password`,
   `no video received`, `the camera ended the stream`, `unsupported video codec`, `the camera sends on to another address`, `the camera changed its
   video codec`, `the video cannot be decoded`, `the model does not answer`, `the video decoder stopped, start the pipeline again`, or

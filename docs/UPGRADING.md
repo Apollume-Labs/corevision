@@ -1,9 +1,13 @@
 # Upgrading
 
-## To the version with a login
+## From Nightglass, the version without a login
 
-For everybody who runs a version from before the login. Cameras, models, pipelines and settings stay. Nightglass is off for
-a few minutes, and **pipelines that run now must be started again by hand**.
+Cameras, models, pipelines and settings can be taken along. The program is off for a few minutes, and **pipelines that run
+now must be started again by hand**.
+
+The new version has the name CoreVision everywhere, also for its containers and its database. So it begins with an empty
+database of its own, and the steps below put your data into it. **The old database is not touched.** It stays on the
+computer until you delete it yourself.
 
 ### What changes for you
 
@@ -12,9 +16,10 @@ a few minutes, and **pipelines that run now must be started again by hand**.
 | Everybody on this computer could open the dashboard | It asks for a name and a password | Make the account with the setup code from the log, step 5 below |
 | Other programs could use the API, `/metrics` and `/openapi.json` as they liked | Without a login or a token they get 401 | Make an API token for each one, see [The login](DEPLOYMENT.md#the-login) |
 | `/docs` and `/redoc` showed the API | `/docs` is off, `/redoc` is gone: their scripts came from a public server | Use `/openapi.json`, or set `API_DOCS=true` in `.env` |
-| `/health/ready` was open | It needs a token too. `/health` and `/health/live` stay open, and `/health` no longer shows the version | For a check whether Nightglass runs, use `/health/live` |
+| `/health/ready` was open | It needs a token too. `/health` and `/health/live` stay open, and `/health` no longer shows the version | For a check whether CoreVision runs, use `/health/live` |
 | Previews on ports 8888 (HLS) and 8889 (WebRTC) | Only through the backend: `/preview/{pipeline_id}/` on port 8000, with a login or token | Change the address in your own pages and players |
 | RTSP on ports 8601 to 8620 | Not published | Add `compose.rtsp.yml`, see below |
+| Metrics began with `nightglass_` | They begin with `corevision_` | Change the names in your Prometheus rules and in Grafana |
 | `PREVIEW_WEBRTC_URL`, `PREVIEW_HLS_URL` and `PREVIEW_ORIGINS` in `.env` | Not used any more | Remove them. They do no harm |
 
 A token that can only look (`read`) is enough for Prometheus and for watching. A program that starts pipelines or changes
@@ -30,7 +35,7 @@ RTSP has no login. Every program on this computer can then watch the cameras.
 
 ### Upgrade
 
-Leave out `--profile gpu` if you do not use it.
+Leave out `--profile gpu` if you do not use it. Do the steps in this order: the first four use the old version.
 
 1. Write down the version you have now:
 
@@ -38,61 +43,63 @@ Leave out `--profile gpu` if you do not use it.
    git rev-parse HEAD
    ```
 
-2. Save the database, next to the folder of Nightglass. The file holds the passwords of your cameras, so keep it private:
+2. Save the database, next to the folder of the program. The file holds the passwords of your cameras, so keep it private:
 
    ```
-   docker compose exec postgres sh -c "pg_dump -U nightglass -Fc -f /tmp/nightglass.dump nightglass"
-   docker compose cp postgres:/tmp/nightglass.dump ../nightglass-before-login.dump
+   docker compose exec postgres sh -c "pg_dump -U nightglass -Fc -f /tmp/before.dump nightglass"
+   docker compose cp postgres:/tmp/before.dump ../before-corevision.dump
    ```
 
-3. Get the new version with `git pull`.
-4. Start it. The new tables are made by themselves:
+3. Stop the old version. **Do not add `-v`**, because that deletes its database:
+
+   ```
+   docker compose --profile gpu down
+   ```
+
+4. Get the new version with `git pull`. Your `.env` stays as it is.
+5. Start the new database alone, and put your data into it. This replaces everything that is in the new database:
+
+   ```
+   docker compose up -d --wait postgres
+   docker compose cp ../before-corevision.dump postgres:/tmp/before.dump
+   docker compose exec postgres sh -c "dropdb -U corevision --force corevision && createdb -U corevision corevision && pg_restore -U corevision -d corevision --no-owner --no-privileges /tmp/before.dump"
+   ```
+
+6. Start everything. The new tables are made by themselves:
 
    ```
    docker compose --profile gpu up --build -d
    ```
 
-5. Read the setup code in the log, open <http://localhost:8000/> and make your account:
+7. Read the setup code in the log, open <http://localhost:8000/> and make your account:
 
    ```
    docker compose logs backend
    ```
 
-6. Give your other programs their tokens, and start your pipelines again. For up to a minute a pipeline can still show that
-   it runs. Then it shows "The video runtime was restarted", and you can start it.
+8. Give your other programs their tokens, and start your pipelines again.
+
+**You started the new version before step 2?** Nothing is lost. Stop it with `docker compose --profile gpu down`, change to
+the old version with `git checkout <old version>`, start it, and begin with step 1.
 
 ### Go back
 
-The version before has no login: everybody on this computer can then open it again. The account and all API tokens are
-removed. Cameras, models and pipelines stay, also those you added since.
-
-1. Stop the backend, and take the tables of the login out of the database. Do this **before** you change the version:
-
-   ```
-   docker compose stop backend
-   docker compose run --rm migrate python -m alembic downgrade c4e27a91b3d8
-   ```
-
-   Is there no file that begins with `c4e27a91b3d8` in `backend/alembic/versions` of your old version? Then it needs
-   an older database. Only stop the backend, and after `git checkout` put the saved database back, see the end of this page.
-
-2. Change to the version you wrote down, and start it. Leave `compose.rtsp.yml` out, as it does not exist there:
-
-   ```
-   git checkout <the version you wrote down>
-   docker compose --profile gpu up --build -d
-   ```
-
-3. Start your pipelines again, as after the upgrade.
-
-**Step 1 forgotten?** Then `migrate` ends with `Can't locate revision identified by 'e7a1d94c20f6'`, and the backend does
-not start. Nothing is lost. Change to the new version again with `git checkout -`, build it with
-`docker compose build migrate`, and begin with step 1.
-
-**Only if the database is damaged**, put the saved one back. Everything since then is lost. Do it with the old version checked
-out and the backend stopped:
+The old version still has its own database, as it was at step 3. What you added since then is only in the new one. The old
+version has no login: everybody on this computer can then open it again.
 
 ```
-docker compose cp ../nightglass-before-login.dump postgres:/tmp/nightglass.dump
-docker compose exec postgres sh -c "dropdb -U nightglass --force nightglass && createdb -U nightglass nightglass && pg_restore -U nightglass -d nightglass /tmp/nightglass.dump"
+docker compose --profile gpu down
+git checkout <the version you wrote down>
+docker compose --profile gpu up --build -d
+```
+
+Leave `compose.rtsp.yml` out, as it does not exist there. Start your pipelines again.
+
+### Clean up later
+
+When the new version works and you need the old data no more, delete `before-corevision.dump` and the old volume. **This
+cannot be undone.** `docker volume ls` shows its name, normally `nightglass_postgres_data`:
+
+```
+docker volume rm nightglass_postgres_data
 ```

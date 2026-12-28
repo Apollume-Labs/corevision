@@ -21,12 +21,12 @@ export default function cameras(root, page) {
   const rebuild = memo(body);
   const rebuildNext = memo(next);
 
+  const pictures = createPictures(root, () => draw());
   root.append(
-    bar(h("h1", { tabindex: "-1" }, "Cameras"), summary, tools, button([icon("plus", 16, 2.2), "Add camera"], () => edit(null), { kind: "primary", "data-key": "add" })),
+    bar(h("h1", { tabindex: "-1" }, "Cameras"), summary, tools, pictures.play, button([icon("plus", 16, 2.2), "Add camera"], () => edit(null), { kind: "primary", "data-key": "add" })),
     h("div", { class: "simple above" }, next),
     body,
   );
-  const pictures = createPictures(root, () => draw());
   let live = []; // { pipeline, index, canvas }
   let wanted = page.params[0] ?? null; // the camera whose form the address asks for
 

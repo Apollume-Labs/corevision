@@ -16,10 +16,12 @@ export default function overview(root, page) {
   const title = h("h1", { tabindex: "-1" }, "Overview");
   const line = h("p", { class: "quiet" });
   const alert = h("span", {});
+  const pictures = createPictures(root, () => draw());
   const head = bar(
     title,
     line,
     button(icon("sun"), switchLook, { kind: "bare square", "aria-label": "Light or dark" }),
+    pictures.play,
     alert,
     h("a", { class: "button primary", href: "#/new" }, icon("plus", 16, 2.2), "New scenario"),
   );
@@ -28,7 +30,6 @@ export default function overview(root, page) {
   const rebuildAlert = memo(alert);
   const rebuild = memo(body);
   const controls = pipelineControls({ changed: (p) => put("pipelines", p), redraw: draw });
-  const pictures = createPictures(root, () => draw());
   let tiles = []; // { id, canvas }
 
   // The one that needs somebody first, then what runs, then the rest. The first one is large.

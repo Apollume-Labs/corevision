@@ -1,14 +1,14 @@
 # Third-party licences
 
-CoreVision itself is [MIT](../LICENSE). It uses the software below. Only the dashboard's font
-is copied into this repository. Versions of the Python packages are in `backend/uv.lock`.
+CoreVision itself is [MIT](../LICENSE). It uses the software below. Only the dashboard's fonts
+are copied into this repository. Versions of the Python packages are in `backend/uv.lock`.
 
 ## In this repository
 
 | Part | Licence |
 |---|---|
-| Hanken Grotesk, in `backend/app/dashboard/fonts` (subset, converted to WOFF2) | SIL Open Font License 1.1, © 2021 The Hanken Grotesk Project Authors, text in `OFL.txt` beside it |
-| Unbounded, in `backend/app/dashboard/fonts` (subset, WOFF2) | SIL Open Font License 1.1, © 2022 The Unbounded Project Authors, text in `OFL.txt` beside it |
+| Onest, in `backend/app/dashboard/fonts` (subset, WOFF2) | SIL Open Font License 1.1, © 2021 The Onest Project Authors, text in `OFL.txt` beside it |
+| JetBrains Mono, in `backend/app/dashboard/fonts` (subset, WOFF2) | SIL Open Font License 1.1, © 2020 The JetBrains Mono Project Authors, text in `OFL.txt` beside it |
 
 ## In the backend image
 

@@ -4,10 +4,8 @@
 
 CoreVision is an open-source platform for real-time AI on live video, built by
 [Apollume](https://apollume.com) and created by Zakariae Mrabet. Register your
-cameras, choose a model, and manage the pipelines that connect them.
-
-A night glass is the optical instrument sailors used to see in the dark.
-This one is made for cameras.
+cameras, bring a model, and connect them in a scenario. What the model sees is on the
+live page at once, and your own program gets it too.
 
 > **Status: early development.** Everything under "What works today" has been
 > run with real recorded video on one Windows 11 PC with an NVIDIA RTX 3060. It
@@ -16,10 +14,11 @@ This one is made for cameras.
 
 ## What works today
 
-- Detection on live video: pick a model, start, and see boxes with names and
-  scores in the browser, for one camera or several at once
-- Dashboard that fits wide and narrow screens: live picture, events, cameras, models,
-  pipelines and the health of every part
+- Detection on live video: pick a model, start, and see every object marked with its name and
+  score in the browser, for one camera or several at once
+- Follow one object: it is marked in the picture for everybody who watches
+- Dashboard in dark and light, for a computer and a phone: an overview of all scenarios, the live
+  picture, events on a timeline, cameras, models, and the health of every part
 - Events for other software, over a WebSocket or as the latest answer over
   REST, and metrics for Prometheus
 - Failures: a lost camera normally comes back by itself, and a pipeline that fails says
@@ -27,8 +26,8 @@ This one is made for cameras.
 - Cameras: create, list, search, update and delete RTSP sources, with a real
   connection check that tells why a camera is offline
 - Models: register models served by NVIDIA Triton and see whether each one is
-  available
-- Pipelines: group cameras with a model and settings. What an active pipeline
+  available. A model whose classes do not fit its names is not added
+- Scenarios, called pipelines in the API: group cameras with a model and settings. What an active pipeline
   uses is protected against changes
 - Health checks, JSON logs, and camera passwords masked in
   answers and logs, within [limits](SECURITY.md)
@@ -59,7 +58,7 @@ docker compose logs backend
 
 Is the page not there? See [If it does not start](#if-it-does-not-start).
 
-**You already run a version without a login?** Read [Upgrading](docs/UPGRADING.md) first. It also says how to go back.
+**You already run an earlier version, or one called Nightglass?** Read [Upgrading](docs/UPGRADING.md) first. It also says how to go back.
 
 After the login, <http://localhost:8000/openapi.json> describes the API. `API_DOCS=true` in `.env` adds a page
 to read and try it, `/docs`, which [loads its script from a public server](SECURITY.md).
@@ -126,9 +125,8 @@ changed there.
 
 ## Name
 
-This project was called CoreVision until December 2026. The local database
-name changed with it, so a database volume created under the old name needs to
-be recreated or renamed.
+For some time in December 2026 this project was called Nightglass. The database has the new name too, so
+[Upgrading](docs/UPGRADING.md) says how to take your data along.
 
 ## License
 

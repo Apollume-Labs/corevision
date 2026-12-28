@@ -9,45 +9,56 @@ strict content security policy (`backend/app/api/dashboard.py`).
 | File in `js/` | What it does |
 |---|---|
 | `start.js`, `login.js` | Who is there: the login page, and the first account. Only then the rest is loaded |
-| `app.js`, `page.js` | Addresses (`#/cameras`), health, the notice when the backend is gone, and what ends with a page |
+| `app.js`, `page.js`, `shell.js` | Addresses (`#/cameras`), health, the notice when the backend is gone, what ends with a page, and what stays around every page: the menu with its scenarios |
+| `command.js`, `look.js` | The search with Ctrl K, and dark or light |
 | `api.js`, `errors.js` | Requests, and API errors in plain words |
 | `lists.js`, `store.js` | The cameras, pipelines and models that all pages share |
-| `status.js`, `camera-now.js`, `measures.js` | What states and measurements mean, and which actions a state allows |
+| `status.js`, `scenario.js`, `camera-now.js`, `measures.js` | What states and measurements mean, and which actions a state allows |
 | `views/` | One file per page |
-| `pipeline-form.js`, `pipeline-actions.js` | Shared by the pages that show pipelines |
-| `first-steps.js` | What comes after the first camera and the first model |
+| `pipeline-actions.js`, `first-steps.js` | The buttons of a pipeline, and what comes after the first camera and the first model |
 | `picture.js`, `player.js`, `preview.js` | The live picture: one connection per pipeline, WebRTC with HLS as fallback, and where each camera is in it |
+| `pictures.js` | Still pictures out of the live video: of a camera, and cut out around an object |
+| `follow.js`, `history.js`, `graphs.js` | Which object the live page is about, what was in view in the last 5 minutes, and the graphs of it |
 | `feed.js`, `stream.js`, `runs.js`, `silence.js`, `sightings.js` | The event WebSockets, and events turned into a short list of what was seen |
-| `dom.js`, `widgets.js`, `poll.js`, `format.js` | Small helpers |
+| `icons.js`, `dom.js`, `widgets.js`, `poll.js`, `format.js` | The logo as a sign of state, the icons, and small helpers |
+| `extensions.js`, `extension-kit.js` | What extensions bring, and what they may use, see [ADR 0005](adr/0005-extensions.md) |
 
-`scene.js` draws the harbour that is shown while nobody is logged in, or while nothing runs.
+`fonts/` holds Onest for everything, and JetBrains Mono for code and addresses, both under the SIL Open Font
+License 1.1: latin and latin-ext, as WOFF2. `img/` holds the pictures beside the login. They are rendered 3D
+scenes made for CoreVision, so they show no real place and no person.
 
-`fonts/` holds Unbounded for names and titles, and Hanken Grotesk for everything else, both under the SIL
-Open Font License 1.1: latin and latin-ext, as WOFF2.
+## Words
+
+The pages say **scenario** where the API says pipeline: some cameras, one model, and what is reported. The
+API, the addresses of the settings (`#/pipelines/3`) and the code keep the word pipeline. A live page is
+`#/live/3`, or `#/live/3/7` for one of its cameras.
 
 ## How it looks
 
-A night glass is the telescope of a watch at sea: the dark harbour gets bright inside the round lens. So
-the page is night blue, and what matters is round and lit: the state of a thing is a ring, the parts of
-the system are lenses, and "Just seen" is a log with one ring for each sighting.
+The picture of the camera gives the colour. Everything around it is almost black, or almost white in the
+light look.
 
-- Ultramarine (`--sea`) is the frame: the navigation, the login, and what deserves a look.
-- The picture is as large as it can be and goes to the edges. Nothing lies on it except the boxes.
-- On a phone the pages for every day are at the bottom, where the thumb is, and the setup is at the top.
-- The lens follows the pointer. With reduced motion it stands still.
+- Lime (`--support`) only means "live". Orange (`--problem`) only means "needs you", or deleting. Neither ever speaks
+  alone: a state always has a shape and words.
+- The logo is that shape: a full core is running, a half one is starting, an empty one is stopped, and one with an
+  exclamation mark is a problem.
+- An object is marked at its four corners. The one that is followed has thicker corners and a filled label.
+- A problem says what happened, what to do, and what still works.
+- On a phone the pages for every day are at the bottom, where the thumb is, and all others are under "More".
+- With reduced motion no picture moves until somebody presses Play.
 
 ## Rules
 
 - Build elements with `h()`. Text from the API must stay text: a test refuses `innerHTML` and similar.
 - No inline script or style, and no address of another site.
 - A picture is only shown while new frames arrive. After 3 s without one, it is covered.
-- Coral (`--accent`) is for the chosen camera and the main button, and never means a problem. Problems
-  and deleting are yellow (`--problem`), and always have words too.
+- Nothing is shown that the program does not know. A dash is better than a guess.
 - While the API or its database does not answer, states are "Unknown" and measurements are dashes. The
   last lists stay on the page, with a notice that they may be old, and a running picture goes on.
 - Say what happened and what to do next, in plain words (`errors.js`). The original of a failure stays
   one click away under "Details", so that it can be reported.
-- What can be clicked is at least 44 px high. A control that cannot be used now gets `aria-disabled` and
+- What can be clicked is at least 36 px high, and 44 px on a phone. Everything works with the keyboard, and the
+  focus can always be seen. A control that cannot be used now gets `aria-disabled` and
   stays, so that the keyboard focus is not lost.
 - Do not ask `/models` or `/health/ready` often: without Triton they take seconds. Use `poll()`, which
   waits for the answer first and rests while the page is hidden.
@@ -55,15 +66,20 @@ the system are lenses, and "Just seen" is a log with one ring for each sighting.
 ## Behaviour worth knowing
 
 - A pipeline with several cameras is one video with a grid. The large view is that video, cut to one
-  camera. The small views are drawn from the same video, 8 times a second.
-- The boxes are part of the video. The slider asks the API to draw fewer of them, which changes the
-  picture for everyone who watches. It filters "Just seen" in the page, and not the events page. It cannot
+  camera. Still pictures of the others are drawn from the same video.
+- To fill the page, up to 4% of the picture is cut above and below. In full screen all of it is shown.
+- Pictures of cameras and objects are only in the memory of the page. They are not saved and not sent
+  anywhere, so after loading the page again they are gone until the video plays.
+- The marks are part of the video. The slider asks the API to mark fewer objects, which changes the
+  picture for everyone who watches. It also filters what the live page counts, and not the events page. It cannot
   go below the threshold of the pipeline, because nothing below it is reported.
-- No label covers another one, so in a crowded picture some boxes have no name. The object with the highest
+- Following an object is for everyone who watches too: with the button, or with a click on it in the picture. It
+  needs the tracker. When the object has not been seen for 4 s, the browser that chose it ends it.
+- No label covers another one, so in a crowded picture some objects have no name. The object with the highest
   score always has its label. An object without one still counts and is in the events.
-- "Just seen" and the events page show objects, not events: one line per tracked object. Without
-  tracking, one line per class and camera until it has been gone for 2 s. They start when the page is
-  opened, and keep 200 lines for each pipeline.
+- The events page shows objects, not events: one line per tracked object. Without
+  tracking, one line per class and camera until it has been gone for 2 s. The list starts when the dashboard is
+  opened, and keeps 200 lines for each pipeline.
 - Track numbers start again with every run, so the page keeps runs apart. It notices a new run by the
   state of the pipeline, or when the event connection is closed with code 4001.
 - Start and Stop take turns in the same place. After an answer the button rests for 1 s, so that a double
@@ -74,6 +90,8 @@ the system are lenses, and "Just seen" is a log with one ring for each sighting.
   once (`camera-now.js`).
 - Only a running pipeline keeps the state of its cameras up to date. For all others the page says that it
   is the state of the last check, and how long ago that was.
+- "Add a model" compares the classes of the model with the names file before it can be added. "Unknown" is no
+  obstacle: then the first start shows whether it works.
 - When the login ends, also from another browser, the page loads itself again and shows the login page. The
   address stays, so after the login the same page opens.
 - After 30 s in the background, the page closes its video and events. It opens them again when shown.

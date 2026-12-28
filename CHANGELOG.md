@@ -5,7 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 **Before you upgrade, read [Upgrading](docs/UPGRADING.md).** Everything now needs a login, other programs need an API token,
-and RTSP is not published any more.
+RTSP is not published any more, and the database has a new name, so your data has to be taken along.
 
 ### Added
 
@@ -19,8 +19,11 @@ and RTSP is not published any more.
   `GET /pipelines/{id}/detections/latest`.
 - `GET /pipelines/{id}/metrics`, and `/metrics` for Prometheus.
 - Models show the `classes` they can detect.
-- `PUT /pipelines/{id}/display` changes which boxes the preview shows.
-- The dashboard at `/`, with a harbour at night on the login page and a picture that goes to the edges.
+- `PUT /pipelines/{id}/display` changes which objects are marked in the preview, and which one is followed.
+- The dashboard at `/`: an overview with a picture of every scenario, a live page with the object that is
+  followed and what was in view in the last minutes, events on a timeline, a page to connect a program, a search with
+  Ctrl K, a dark and a light look, and pages for a phone.
+- `POST /models/check` compares the classes of a model in Triton with the names in its labels file.
 - `/health/ready` reports the video runtime.
 - Cameras are checked over RTSP when they are saved or their address changes, and on request with
   `POST /cameras/{id}/check`. The API shows `status`, `status_reason` and `checked_at`.
@@ -37,6 +40,10 @@ and RTSP is not published any more.
 
 ### Changed
 
+- The name is CoreVision again, after some time as Nightglass. Metrics begin with `corevision_`, new API tokens with `cv_`.
+  Containers, images and the database have the new name, see [Upgrading](docs/UPGRADING.md).
+- Objects in the preview are marked at their four corners, not with a whole frame.
+- A model whose number of classes is known and differs from its names is refused with `classes_do_not_match`.
 - Everything except `/health`, `/health/live` and the login needs a login or a token, also `/metrics`.
   `/health/ready` shows the version, `/health` no longer does.
 - Browsers get previews from the backend at `/preview/{pipeline_id}/`. Ports 8888, 8889 and 8601 to 8620 are not

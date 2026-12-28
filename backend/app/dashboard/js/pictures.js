@@ -1,9 +1,10 @@
 import { around } from "./follow.js";
 import { inside, tiles } from "./preview.js";
 import { createPicture } from "./picture.js";
-import { h } from "./dom.js";
+import { h, setText } from "./dom.js";
 import { inBackground, recent } from "./feed.js";
 import { camerasOf } from "./store.js";
+import { button } from "./widgets.js";
 
 // Pictures from the live video of the pipelines: of a camera, and cut out around an object. They are only
 // kept in the memory of this page, never saved and never sent.
@@ -96,6 +97,16 @@ export function createPictures(root, changed) {
   const playing = new Map(); // pipeline id -> { video, picture }
   const store = h("div", { class: "videos", "aria-hidden": "true" });
   root.append(store);
+  // With less motion each picture is drawn once, and stands still until somebody presses Play.
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let moving = !calm;
+  const drawn = new WeakSet();
+  const play = button("Play", () => {
+    moving = !moving;
+    setText(play, moving ? "Pause" : "Play");
+    play.setAttribute("aria-label", moving ? "Pause the pictures" : "Play the pictures");
+  }, { "data-key": "play", "aria-label": "Play the pictures" });
+  play.hidden = !calm;
 
   function follow(pipelines) {
     const wanted = inBackground() ? [] : pipelines.filter((p) => p.state === "RUNNING").slice(0, PLAYING);
@@ -117,13 +128,14 @@ export function createPictures(root, changed) {
 
   return {
     follow,
+    play, // the button for it, hidden when nobody asked for less motion
     state: (id) => playing.get(id)?.picture.picture.state ?? "connecting",
     videoOf: (id) => playing.get(id)?.video ?? null,
     // One camera of a pipeline into a canvas.
     draw(pipeline, index, canvas) {
       const own = playing.get(pipeline.id);
-      if (own?.picture.picture.state !== "live") return;
-      own.picture.draw(canvas, tiles(pipeline.camera_ids.length)[index]);
+      if (own?.picture.picture.state !== "live" || (!moving && drawn.has(canvas))) return;
+      if (own.picture.draw(canvas, tiles(pipeline.camera_ids.length)[index])) drawn.add(canvas);
     },
     // For lastPicture, cutOf and pictureOfKind. `usable` says which cameras send a picture now.
     keep(pipelines, usable, keyOf) {

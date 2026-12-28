@@ -636,6 +636,36 @@ test("the overview counts what is in view and says what needs somebody", async (
   assert.equal(key(`p:${id}:run`), null, "a camera is missing, not the run");
 });
 
+test("with less motion the pictures of the overview stand still until Play", async () => {
+  await begin("RUNNING");
+  await go("#/");
+  await until(() => $(".tile canvas"));
+  assert.equal(key("play").hidden, true);
+  world.calm = true;
+  await go("#/cameras");
+  await go("#/");
+  await until(() => $(".tile canvas"));
+  const button = key("play");
+  assert.equal(button.hidden, false);
+  await pause(1500); // the tile is built again once, when a picture of the camera is kept
+  let draws = 0;
+  const { prototype } = CanvasRenderingContext2D;
+  const { drawImage } = prototype;
+  prototype.drawImage = function (...all) {
+    if (this.canvas === $(".tile canvas")) draws += 1;
+    return drawImage.apply(this, all);
+  };
+  try {
+    await pause(1200);
+    assert.equal(draws, 0);
+    button.click();
+    await until(() => draws > 2);
+  } finally {
+    prototype.drawImage = drawImage;
+  }
+  assert.equal(button.textContent, "Pause");
+});
+
 test("an object is followed for everyone, by its button and by a click in the picture", async () => {
   await begin("RUNNING");
   await go(live());

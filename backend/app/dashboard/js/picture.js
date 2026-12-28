@@ -37,7 +37,7 @@ export function createPicture(video, onChange) {
   function draw(canvas, whole) {
     const tile = inside(whole);
     const { videoWidth, videoHeight } = video;
-    if (!videoWidth || !canvas.clientWidth) return;
+    if (!videoWidth || !canvas.clientWidth) return false;
     const width = Math.round((tile.width / 100) * videoWidth);
     const height = Math.round((tile.height / 100) * videoHeight);
     const scale = Math.min(1, (canvas.clientWidth * devicePixelRatio) / width);
@@ -46,6 +46,7 @@ export function createPicture(video, onChange) {
     const x = (tile.left / 100) * videoWidth;
     const y = (tile.top / 100) * videoHeight;
     canvas.getContext("2d").drawImage(video, x, y, width, height, 0, 0, ...size);
+    return true;
   }
 
   return { picture, follow, select, draw };
