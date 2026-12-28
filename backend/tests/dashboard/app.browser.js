@@ -639,31 +639,33 @@ test("the overview counts what is in view and says what needs somebody", async (
 test("with less motion the pictures of the overview stand still until Play", async () => {
   await begin("RUNNING");
   await go("#/");
-  await until(() => $(".tile canvas"));
+  await until(() => $(".tile.live canvas"));
   assert.equal(key("play").hidden, true);
-  world.calm = true;
-  await go("#/cameras");
-  await go("#/");
-  await until(() => $(".tile canvas"));
-  const button = key("play");
-  assert.equal(button.hidden, false);
-  await pause(1500); // the tile is built again once, when a picture of the camera is kept
-  let draws = 0;
+  // The made-up video has no size, so nothing would be drawn from it.
+  const sizes = ["videoWidth", "videoHeight"].map((name) => [name, Object.getOwnPropertyDescriptor(HTMLVideoElement.prototype, name)]);
   const { prototype } = CanvasRenderingContext2D;
   const { drawImage } = prototype;
-  prototype.drawImage = function (...all) {
-    if (this.canvas === $(".tile canvas")) draws += 1;
-    return drawImage.apply(this, all);
-  };
+  const drawn = new Map(); // canvas -> how often
   try {
-    await pause(1200);
-    assert.equal(draws, 0);
-    button.click();
-    await until(() => draws > 2);
+    for (const [name] of sizes) Object.defineProperty(HTMLVideoElement.prototype, name, { configurable: true, get: () => 64 });
+    prototype.drawImage = function () {
+      drawn.set(this.canvas, (drawn.get(this.canvas) ?? 0) + 1);
+    };
+    const times = () => drawn.get($(".tile.live canvas")) ?? 0;
+    world.calm = true;
+    await go("#/cameras");
+    await go("#/");
+    await until(() => times() === 1);
+    assert.equal(key("play").hidden, false);
+    await pause(1500); // the tile is built again when a picture of the camera is kept
+    assert.equal(times(), 1);
+    key("play").click();
+    await until(() => times() > 3);
+    assert.equal(key("play").textContent, "Pause");
   } finally {
     prototype.drawImage = drawImage;
+    for (const [name, before] of sizes) Object.defineProperty(HTMLVideoElement.prototype, name, before);
   }
-  assert.equal(button.textContent, "Pause");
 });
 
 test("an object is followed for everyone, by its button and by a click in the picture", async () => {
