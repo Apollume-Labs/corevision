@@ -1,8 +1,9 @@
 """The live picture through the backend, with a made-up MediaMTX."""
 
 import asyncio
+import gc
 import time
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from typing import Any
 
 import httpx
@@ -212,6 +213,128 @@ def test_only_a_clear_answer_makes_a_connection_ended(
     for number in range(preview.MOST_OWN_VIEWERS + 1):
         offer(viewer, media, "read", number)
     assert ended(media) == [f"{INSIDE}/read-connection-0"]
+
+
+class BusyMedia:
+    """Takes a moment for everything, or for ever, and knows which connections are there."""
+
+    def __init__(self) -> None:
+        self.there: set[str] = set()
+        self.asked: list[str] = []
+        self.made = 0
+        self.silent: set[str] = set()  # methods that get no answer
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.asked.append(request.method)
+        if request.method in self.silent:
+            await asyncio.sleep(3600)
+        await asyncio.sleep(0.01)
+        name = request.url.path.rpartition("/")[2]
+        if request.method == "POST":
+            self.made += 1
+            self.there.add(f"connection-{self.made}")
+            place = f"/live/8601/whep/connection-{self.made}"
+            return httpx.Response(201, headers={"Location": place})
+        if name not in self.there:
+            return httpx.Response(404)
+        if request.method == "DELETE":
+            self.there.remove(name)
+        return httpx.Response(200)
+
+
+Offers = Callable[[int], Awaitable[list[int]]]
+Scene = Callable[[preview.Previews, BusyMedia, Offers], Awaitable[None]]
+
+
+def play_busy(login: FakeLogin, monkeypatch: pytest.MonkeyPatch, scene: Scene) -> None:
+    monkeypatch.setattr(preview, "CHECK_SECONDS", 0.05)
+    monkeypatch.setattr(preview, "_port", lambda _, pipeline_id: 8600 + pipeline_id)
+    settings = Settings(database_url="postgresql://nobody@127.0.0.1:1/nothing")
+    app = create_app(settings, checks_login=login)
+    previews, media = previews_of(app), BusyMedia()
+    previews.http = httpx.AsyncClient(transport=httpx.MockTransport(media))
+    previews.ending_http = httpx.AsyncClient(transport=httpx.MockTransport(media))
+
+    async def main() -> None:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app), base_url=BASE_URL
+        ) as browser:
+
+            async def offers(number: int) -> list[int]:
+                wanted = (
+                    browser.post("/preview/1/whep", content=b"offer", headers=OFFER)
+                    for _ in range(number)
+                )
+                return [answer.status_code for answer in await asyncio.gather(*wanted)]
+
+            async with asyncio.timeout(30):
+                await scene(previews, media, offers)
+
+    asyncio.run(main())
+
+
+def test_offers_at_the_same_time_keep_the_limit(
+    login: FakeLogin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    most = preview.MOST_OWN_VIEWERS
+
+    async def scene(previews: preview.Previews, media: BusyMedia, offers: Offers) -> None:
+        for _ in range(5):
+            assert await offers(most) == [201] * most
+            assert len(previews._viewers) == len(media.there) == most
+        # The first one makes room for all that came with it. A round asks 2 * most at the most.
+        assert media.asked.count("PATCH") <= 4 * 3 * 2 * most
+        assert media.asked.count("DELETE") == 4 * most
+        assert not previews._making_room  # nothing stays in memory
+
+    play_busy(login, monkeypatch, scene)
+
+
+@pytest.mark.parametrize("silent", [{"PATCH"}, {"PATCH", "DELETE"}])
+def test_a_silent_service_does_not_hold_offers_for_long(
+    login: FakeLogin, monkeypatch: pytest.MonkeyPatch, silent: set[str]
+) -> None:
+    monkeypatch.setattr(preview, "STILL_THERE_SECONDS", 0.1)
+    monkeypatch.setattr(preview, "ROOM_SECONDS", 0.5)
+    most = preview.MOST_OWN_VIEWERS
+
+    async def scene(previews: preview.Previews, media: BusyMedia, offers: Offers) -> None:
+        await offers(most)
+        media.silent = silent
+        begun = time.monotonic()
+        # Without an answer to DELETE nothing can end. Then nobody gets one more.
+        assert await offers(most) == [502 if "DELETE" in silent else 201] * most
+        assert time.monotonic() - begun < 5
+        media.silent = set()
+        assert await offers(1) == [201]
+        assert len(previews._viewers) == len(media.there) == most
+        gc.collect()  # an error can hold on to it until then
+        assert not previews._making_room
+
+    play_busy(login, monkeypatch, scene)
+
+
+def test_a_logout_while_room_is_made(login: FakeLogin, monkeypatch: pytest.MonkeyPatch) -> None:
+    most = preview.MOST_OWN_VIEWERS
+
+    async def scene(previews: preview.Previews, media: BusyMedia, offers: Offers) -> None:
+        await offers(most)
+        media.silent = {"PATCH"}  # so that the logout comes in the middle
+        media.asked.clear()
+        waiting = asyncio.create_task(offers(5))
+        while "PATCH" not in media.asked:
+            await asyncio.sleep(0.01)
+        login.ended.add(Credential.of("token", "read"))
+        watching = asyncio.create_task(previews.run())
+        assert await waiting == [502] * 5
+        while previews._viewers:
+            await asyncio.sleep(0.01)
+        watching.cancel()
+        assert media.there == set()
+        gc.collect()  # an error can hold on to it until then
+        assert not previews._making_room
+
+    play_busy(login, monkeypatch, scene)
 
 
 def test_a_slow_reader_is_cut_off(
