@@ -573,8 +573,18 @@ def test_a_failed_migration_leaves_the_others_alone(tmp_path: Path) -> None:
     assert "notes_notes" in inspect(engine).get_table_names()
 
 
+@pytest.fixture
+def ends_its_threads() -> Iterator[None]:
+    """A migration that still runs would disturb the next test: Alembic has one state for all."""
+    before = set(threading.enumerate())
+    yield
+    for thread in set(threading.enumerate()) - before:
+        thread.join(10)
+        assert not thread.is_alive()
+
+
 def test_a_migration_that_hangs_does_not_hold_up_the_backend(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ends_its_threads: None
 ) -> None:
     monkeypatch.setattr(manager, "MIGRATE_SECONDS", 0.2)
     (tmp_path / "versions").mkdir()
@@ -589,7 +599,7 @@ def test_a_migration_that_hangs_does_not_hold_up_the_backend(
 
 
 def test_nothing_is_migrated_after_one_that_hangs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ends_its_threads: None
 ) -> None:
     """Alembic has one state for the whole process, so its later steps would go to the next one."""
     monkeypatch.setattr(manager, "MIGRATE_SECONDS", 0.2)

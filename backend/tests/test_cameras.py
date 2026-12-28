@@ -1,3 +1,4 @@
+from ipaddress import IPv4Network
 from typing import Any
 
 import pytest
@@ -7,6 +8,7 @@ from sqlalchemy import event, text
 from sqlalchemy.engine import Engine
 
 from app.core.config import load_settings
+from app.infrastructure.camera_checker import RtspCameraChecker
 from app.models.pipeline import PipelineState
 from tests.fakes import OFFLINE, FakeChecker
 from tests.helpers import (
@@ -228,7 +230,7 @@ def test_deleting_a_camera_of_an_inactive_pipeline(client: TestClient) -> None:
         "rtsp://user:S3 cret@192.168.1.10/live",
         "rtsp://user:12/S3cret@192.168.1.10/live",
         "rtsp://user:S3cret@192.168.1.10:99999/live",
-        "rtsp://192.168.1.10/live?password=ab/S3cret",
+        "rtsp://127.0.0.1:1/live?password=ab/S3cret",
         "S3cret",
     ],
 )
@@ -237,7 +239,10 @@ def test_addresses_saved_by_older_versions(client: TestClient, engine: Engine, s
     with engine.begin() as connection:
         connection.execute(text("UPDATE cameras SET rtsp_url = :url"), {"url": stored})
     assert "cret" not in client.get(URL).text
-    with TestClient(make_app(load_settings()), base_url=BASE_URL, headers=AUTH) as real:
+    # No names to look up, and nothing outside this computer: slow answers would change the result.
+    checker = RtspCameraChecker(5, (IPv4Network("127.0.0.0/8"),))
+    app = make_app(load_settings(), checker=checker)
+    with TestClient(app, base_url=BASE_URL, headers=AUTH) as real:
         checked = real.post(f"{URL}/{camera_id}/check")
     assert checked.status_code == 200, checked.text
     assert checked.json()["status"] == "offline"
