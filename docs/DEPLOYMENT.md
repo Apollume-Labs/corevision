@@ -72,6 +72,8 @@ were tested with the TensorRT version of the same model.
 | `triton` | `gpu` | 8001 gRPC, 8002 HTTP |
 | `demo-camera` | `demo` | nothing |
 
+The ports of Triton can be changed in `.env`, like those of the dashboard and the database. 8189 cannot.
+
 To watch a pipeline in another player, publish its RTSP address, `rtsp://127.0.0.1:<port>/live`, one port per
 pipeline. **It has no login**, so every program on this computer can then watch:
 

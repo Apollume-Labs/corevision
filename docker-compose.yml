@@ -32,7 +32,7 @@ services:
     stop_grace_period: 20s # to end extensions and open previews
     # Port 8001 takes the reports of the runtime, without a login. Never publish it.
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${PUBLISHED_DASHBOARD_PORT:-8000}:8000"
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -60,7 +60,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?is not set. Copy .env.example to .env and choose a password}
       POSTGRES_DB: nightglass
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${PUBLISHED_POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -79,8 +79,8 @@ services:
     # Without the second option, one model that fails to load stops all of Triton.
     command: tritonserver --model-repository=/models --exit-on-error=false
     ports:
-      - "127.0.0.1:8001:8001" # gRPC
-      - "127.0.0.1:8002:8000" # HTTP
+      - "127.0.0.1:${PUBLISHED_TRITON_GRPC_PORT:-8001}:8001" # gRPC
+      - "127.0.0.1:${PUBLISHED_TRITON_HTTP_PORT:-8002}:8000" # HTTP
     volumes:
       - ./infra/triton/model_repo:/models:ro
     deploy:

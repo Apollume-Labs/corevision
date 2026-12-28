@@ -31,6 +31,8 @@ and RTSP is not published any more.
 - One JSON shape for every error, request ids, and JSON logs.
 - Page limits (`limit`, `offset`) on all lists, 100 items by default.
 - Settings from the environment, checked at startup.
+- The ports on this computer can be changed in `.env`: `PUBLISHED_DASHBOARD_PORT`, `PUBLISHED_POSTGRES_PORT`,
+  `PUBLISHED_TRITON_GRPC_PORT` and `PUBLISHED_TRITON_HTTP_PORT`.
 
 ### Changed
 
