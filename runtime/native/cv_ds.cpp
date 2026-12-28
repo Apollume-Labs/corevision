@@ -1,7 +1,7 @@
 // The parts around DeepStream that have to be in C++:
 //  * NvDsInferParseYolox: box parser that nvinferserver calls for every frame.
-//  * ng_batch: turns the metadata of a batched buffer into JSON and prepares what nvdsosd draws.
-//  * ng_batch_inferred: whether a batch has been through inference.
+//  * cv_batch: turns the metadata of a batched buffer into JSON and prepares what nvdsosd draws.
+//  * cv_batch_inferred: whether a batch has been through inference.
 #include <gst/gst.h>
 
 #include <algorithm>
@@ -74,7 +74,7 @@ static void style(NvDsObjectMeta *o, const ng::Label &placed, float font_size) {
   label.text_bg_clr = accent;
 }
 
-extern "C" int ng_batch_inferred(GstBuffer *buf) {
+extern "C" int cv_batch_inferred(GstBuffer *buf) {
   NvDsBatchMeta *batch = gst_buffer_get_nvds_batch_meta(buf);
   for (NvDsMetaList *l = batch ? batch->frame_meta_list : nullptr; l; l = l->next)
     if (static_cast<NvDsFrameMeta *>(l->data)->bInferDone) return 1;
@@ -87,7 +87,7 @@ extern "C" int ng_batch_inferred(GstBuffer *buf) {
 // An object that only the tracker found has the last score of the model. Without one it is left out.
 // `columns` is the number of tiles in a row of the preview.
 // Returns nullptr if there is nothing. The text is valid until the same thread calls this again.
-extern "C" const char *ng_batch(GstBuffer *buf, float out_w, float out_h, float min_score,
+extern "C" const char *cv_batch(GstBuffer *buf, float out_w, float out_h, float min_score,
                                 int columns) {
   NvDsBatchMeta *batch = gst_buffer_get_nvds_batch_meta(buf);
   if (!batch) return nullptr;

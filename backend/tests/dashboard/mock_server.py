@@ -145,7 +145,7 @@ class World:
     def add_token(self, data: TokenCreate) -> Row:
         ends = now() + timedelta(days=data.days) if data.days else None
         token = {"id": self.next_id(), "created_at": now(), "expires_at": ends}
-        token |= {"last_used_at": None, "token": "ng_example", **data.model_dump()}
+        token |= {"last_used_at": None, "token": "cv_example", **data.model_dump()}
         self.tokens[token["id"]] = token
         return token
 

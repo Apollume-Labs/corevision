@@ -10,14 +10,14 @@ RUN apt-get update \
  && pip install --no-cache-dir --break-system-packages uvicorn==0.58.0
 WORKDIR /app
 COPY native native
-RUN g++ -std=c++17 -O2 -Wall -Wno-deprecated-declarations -shared -fPIC native/ng_ds.cpp \
-      -o /app/libng_ds.so \
+RUN g++ -std=c++17 -O2 -Wall -Wno-deprecated-declarations -shared -fPIC native/cv_ds.cpp \
+      -o /app/libcv_ds.so \
       -I/opt/nvidia/deepstream/deepstream/sources/includes -I/usr/local/cuda/include \
       $(pkg-config --cflags --libs gstreamer-1.0) \
       -L/opt/nvidia/deepstream/deepstream/lib -lnvdsgst_meta -lnvds_meta \
       -Wl,-rpath,/opt/nvidia/deepstream/deepstream/lib
 # With Triton's own client, which is part of the base image.
-RUN g++ -std=c++17 -O2 -Wall native/model_limit.cpp -o /app/ng_model_limit \
+RUN g++ -std=c++17 -O2 -Wall native/model_limit.cpp -o /app/cv_model_limit \
       -I/opt/tritonclient/include -L/opt/tritonclient/lib -lgrpcclient \
       -Wl,-rpath,/opt/tritonclient/lib
 # From infra/deepstream/templates, see docker-compose.yml.

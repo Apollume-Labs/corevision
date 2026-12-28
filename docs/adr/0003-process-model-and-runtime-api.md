@@ -163,7 +163,7 @@ further file once 2 s have passed, and keeps an answer for 30 s.
 
 ## Reports from the runtime to the backend
 
-`POST {NG_REPORT_URL}`, for example `http://backend:8001/internal/runtime/reports`. The backend answers
+`POST {CV_REPORT_URL}`, for example `http://backend:8001/internal/runtime/reports`. The backend answers
 2xx within 2 s. Sent up to ten times a second when there is something to send, at most 500 messages and
 2 MiB (2,097,152 bytes) each. The backend accepts bodies up to that size, and refuses larger ones with 413.
 Ids are from 1 to 2,147,483,647. Only cameras of the reported pipeline are updated.

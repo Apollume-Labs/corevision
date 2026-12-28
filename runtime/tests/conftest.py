@@ -132,8 +132,8 @@ async def refused(call: Awaitable[Any]) -> dict[str, object]:
 
 @pytest.hookimpl(trylast=True)
 def pytest_sessionfinish(session: pytest.Session) -> None:
-    """With NG_NO_SKIPS=1, as in CI, a test that is left out is a failure."""
+    """With CV_NO_SKIPS=1, as in CI, a test that is left out is a failure."""
     reporter = session.config.pluginmanager.get_plugin("terminalreporter")
-    if os.environ.get("NG_NO_SKIPS") == "1" and reporter and reporter.stats.get("skipped"):
-        reporter.write_line("Tests were skipped, but NG_NO_SKIPS=1 is set.", red=True)
+    if os.environ.get("CV_NO_SKIPS") == "1" and reporter and reporter.stats.get("skipped"):
+        reporter.write_line("Tests were skipped, but CV_NO_SKIPS=1 is set.", red=True)
         session.exitstatus = pytest.ExitCode.TESTS_FAILED

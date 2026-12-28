@@ -109,7 +109,7 @@ class InferenceTimer:
 def detection_events(
     frames: list[dict[str, object]], pipeline_id: int, camera_ids: list[int], ts: float
 ) -> list[dict[str, object]]:
-    """The public events, from what ng_batch in native/ng_ds.cpp writes.
+    """The public events, from what cv_batch in native/cv_ds.cpp writes.
 
     A frame without inference gives none: its empty list would say that nothing is there.
     """

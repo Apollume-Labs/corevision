@@ -22,7 +22,7 @@ function answer(method, path, body) {
   if (table === "tokens" && method === "POST") {
     const token = { id: (ids += 1), created_at: now(), expires_at: null, last_used_at: null, ...body };
     world.tokens.push(token);
-    return { body: { ...token, token: "ng_example" } };
+    return { body: { ...token, token: "cv_example" } };
   }
   if (table === "tokens" && method === "DELETE") world.tokens = world.tokens.filter((t) => t.id !== Number(id));
   if (!id || table === "tokens") return { body: world[table] };
@@ -632,10 +632,10 @@ test("the account page: tokens and the password", async () => {
   };
   key("add").click();
   await fill({ name: "Prometheus" });
-  await until(() => dialog()?.querySelector("input[readonly]")?.value === "ng_example");
+  await until(() => dialog()?.querySelector("input[readonly]")?.value === "cv_example");
   dialog().querySelector("button").click();
   await until(shows("Can only look"));
-  assert.equal(document.body.innerText.includes("ng_example"), false);
+  assert.equal(document.body.innerText.includes("cv_example"), false);
   key(`t:${world.tokens[0].id}:remove`).click();
   await fill({});
   await until(shows("No tokens"));

@@ -43,22 +43,22 @@ TRACKERS = {
     "nvsort": f"{_CONFIGS}/config_tracker_NvSORT.yml",
     "iou": f"{_CONFIGS}/config_tracker_IOU.yml",
 }
-LIBRARY = "/app/libng_ds.so"
+LIBRARY = "/app/libcv_ds.so"
 FIRST_FRAME_TIMEOUT = 25  # seconds
 PLAYING_TIMEOUT = 30.0
 
 
 def load_library() -> ctypes.CDLL:
     library = ctypes.CDLL(LIBRARY)
-    library.ng_batch_inferred.argtypes = [ctypes.c_void_p]
-    library.ng_batch.argtypes = [
+    library.cv_batch_inferred.argtypes = [ctypes.c_void_p]
+    library.cv_batch.argtypes = [
         ctypes.c_void_p,
         ctypes.c_float,
         ctypes.c_float,
         ctypes.c_float,
         ctypes.c_int,
     ]
-    library.ng_batch.restype = ctypes.c_char_p
+    library.cv_batch.restype = ctypes.c_char_p
     return library
 
 
@@ -312,13 +312,13 @@ class Worker:
     def _on_infer_out(self, buffer: Any) -> None:
         # The hash of a PyGObject buffer is its address.
         inferred = not self._settings.infer_interval or bool(
-            self._library.ng_batch_inferred(hash(buffer))
+            self._library.cv_batch_inferred(hash(buffer))
         )
         self._timer.leave(buffer.pts, time.monotonic(), inferred)
 
     def _on_result(self, buffer: Any) -> None:
         now, ts = time.monotonic(), round(time.time(), 3)
-        text = self._library.ng_batch(
+        text = self._library.cv_batch(
             hash(buffer),
             self._settings.width,
             self._settings.height,

@@ -73,7 +73,7 @@ Requests that change something are never `GET`, and bodies are only taken as JSO
 
 ### API tokens
 
-- For other programs, sent as `Authorization: Bearer ng_...`. Never in an address, as addresses end up in logs.
+- For other programs, sent as `Authorization: Bearer cv_...`. Never in an address, as addresses end up in logs.
 - 256 random bits, shown once, stored as SHA-256. Each has a name, a scope, and an optional end. The list shows when it was last
   used, to the hour.
 - Scopes: `read` (all `GET`, events and `/metrics`) and `control` (also changes). No token can
@@ -121,7 +121,7 @@ Today the browser gets the video from MediaMTX on the ports 8888 and 8889, which
 ### What is written down
 
 Setup, login, failed login, log out, changed password, and each token that is made or removed: with the time, in the log. The line of the same request
-adds the address that the connection comes from (behind Docker or a proxy that is their address). Never passwords, codes, cookies or tokens. The log hides `ng_...` like
+adds the address that the connection comes from (behind Docker or a proxy that is their address). Never passwords, codes, cookies or tokens. The log hides `cv_...` like
 camera passwords. The first ones and the setup code are written at every `LOG_LEVEL`, the lines of requests from `INFO` on.
 
 ### Tables

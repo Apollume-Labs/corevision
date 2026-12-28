@@ -8,7 +8,7 @@ from collections.abc import Callable
 
 from corevision_runtime.contract import Model
 
-PROGRAM = ("/app/ng_model_limit",)  # native/model_limit.cpp
+PROGRAM = ("/app/cv_model_limit",)  # native/model_limit.cpp
 TIMEOUT = 5.0  # seconds; it gives up by itself after 4
 # With the last question this is over after 19 s at most. The worker has 30 s to start, and the rest
 # of them is for loading, nvinferserver and the end.

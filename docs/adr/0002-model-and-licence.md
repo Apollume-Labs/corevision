@@ -25,7 +25,7 @@ excludes AGPL-3.0 detectors. Triton must serve it, with one batch holding severa
 | Resize | keep the aspect ratio, padding at the right and bottom |
 | Output | `output`, float32, `[batch, 8400, 85]`: x, y, w, h, objectness, 80 class scores |
 | Decoding | strides 8, 16, 32; `x = (x + column) * stride`, `w = exp(w) * stride`; score = objectness * class |
-| Parser function | `NvDsInferParseYolox` in `/app/libng_ds.so` |
+| Parser function | `NvDsInferParseYolox` in `/app/libcv_ds.so` |
 
   Models from the YOLOv5/v8 families have another output layout and need another parser.
 

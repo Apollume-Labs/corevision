@@ -21,11 +21,11 @@ _DATABASE_DETAIL = re.compile(
 )
 
 
-_TOKEN = re.compile(r"ng_[A-Za-z0-9_-]{20,}")  # an API token, see app/services/login.py
+_TOKEN = re.compile(r"cv_[A-Za-z0-9_-]{20,}")  # an API token, see app/services/login.py
 
 
 def _clean(text: str) -> str:
-    return _TOKEN.sub("ng_***", mask_credentials(_DATABASE_DETAIL.sub("", text)))
+    return _TOKEN.sub("cv_***", mask_credentials(_DATABASE_DETAIL.sub("", text)))
 
 
 class JsonFormatter(logging.Formatter):

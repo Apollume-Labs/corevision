@@ -121,7 +121,7 @@ def test_no_secret_is_stored(login: Login, session: str, engine: Engine) -> None
             for row in connection.execute(text(f"SELECT * FROM {table}"))
         ]
     assert len(rows) == 3
-    for secret in (PASSWORD, session, token, token.removeprefix("ng_")):
+    for secret in (PASSWORD, session, token, token.removeprefix("cv_")):
         assert secret not in "".join(rows)
 
 

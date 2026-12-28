@@ -31,6 +31,6 @@ $per_class_params
       nms { confidence_threshold: $threshold topk: 100 iou_threshold: 0.45 }
     }
   }
-  custom_lib { path: "/app/libng_ds.so" }
+  custom_lib { path: "/app/libcv_ds.so" }
 }
 input_control { process_mode: PROCESS_MODE_FULL_FRAME interval: $infer_interval }

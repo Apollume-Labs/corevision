@@ -33,7 +33,7 @@ LONGEST_WAIT = 60.0
 FORGET_FAILURES = timedelta(hours=1)
 REMEMBER_SECONDS = 5.0  # a check, so long can something that ended elsewhere still work here
 MOST_TOKENS = 50
-TOKEN_PREFIX = "ng_"  # noqa: S105 - so that a token in a file or log can be recognised
+TOKEN_PREFIX = "cv_"  # noqa: S105 - so that a token in a file or log can be recognised
 
 Scope = Literal["read", "control"]
 _WRONG = ("wrong_login", "The name or the password is not right.")

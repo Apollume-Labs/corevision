@@ -44,7 +44,7 @@ def test_the_default_model(labels: Path, run_folder: Path) -> None:
         "num_detected_classes: 80",
         'custom_parse_bbox_func: "NvDsInferParseYolox"',
         "confidence_threshold: 0.5000",
-        'path: "/app/libng_ds.so"',
+        'path: "/app/libcv_ds.so"',
         f'labelfile_path: "{(run_folder / "labels.txt").as_posix()}"',
     ):
         assert expected in text
@@ -160,7 +160,7 @@ def test_config_from_the_environment() -> None:
     [
         {"TRITON_HOST": 'x" }'},
         {"TRITON_GRPC_PORT": "abc"},
-        {"NG_REPORT_URL": "file:///etc/passwd"},
+        {"CV_REPORT_URL": "file:///etc/passwd"},
         {"LOG_LEVEL": "LOUD"},
     ],
 )

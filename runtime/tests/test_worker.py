@@ -22,12 +22,12 @@ from corevision_runtime.deepstream.decoders import Decoders  # isort: skip
 
 
 class FakeLibrary:
-    """native/ng_ds.cpp, for a batch that holds these frames."""
+    """native/cv_ds.cpp, for a batch that holds these frames."""
 
     def __init__(self) -> None:
         self.frames: list[dict[str, Any]] | None = None
 
-    def ng_batch(self, *_args: Any) -> bytes | None:
+    def cv_batch(self, *_args: Any) -> bytes | None:
         return None if self.frames is None else json.dumps(self.frames).encode()
 
 

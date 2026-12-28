@@ -1,4 +1,4 @@
-// ng_model_limit HOST:PORT MODEL VERSION
+// cv_model_limit HOST:PORT MODEL VERSION
 // Prints how many pictures Triton takes for this model in one request.
 //
 // A program of its own, because nvinferserver has another build of the same client inside: both in one

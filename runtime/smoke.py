@@ -245,7 +245,7 @@ def main() -> None:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     command = [sys.executable, "-m", "uvicorn", "--factory"]
     command += ["corevision_runtime.api:create_deepstream_app", "--port", str(API_PORT)]
-    environment = os.environ | {"NG_REPORT_URL": f"http://127.0.0.1:{REPORT_PORT}/"}
+    environment = os.environ | {"CV_REPORT_URL": f"http://127.0.0.1:{REPORT_PORT}/"}
     with tempfile.TemporaryDirectory() as folder:
         log = Path(folder) / "supervisor.log"
         with log.open("wb") as output:

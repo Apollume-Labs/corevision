@@ -48,7 +48,7 @@ jobs:
           python -m pip install --quiet -r packages.txt --group runtime/pyproject.toml:dev
       - run: sh runtime/check.sh
         env:
-          NG_NO_SKIPS: "1" # a test that is skipped fails the job
+          CV_NO_SKIPS: "1" # a test that is skipped fails the job
 
   dashboard:
     name: Dashboard logic

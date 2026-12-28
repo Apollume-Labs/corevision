@@ -111,7 +111,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       TRITON_HOST: ${TRITON_HOST:-triton}
       TRITON_GRPC_PORT: ${TRITON_GRPC_PORT:-8001}
-      NG_REPORT_URL: http://backend:8001/internal/runtime/reports
+      CV_REPORT_URL: http://backend:8001/internal/runtime/reports
       # Decoding and encoding on the GPU need more than Docker gives by default.
       NVIDIA_DRIVER_CAPABILITIES: all
     # Port 8080, the runtime's own API, has no login and must never be published. The RTSP previews on
