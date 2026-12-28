@@ -111,11 +111,13 @@ export function webrtc(url) {
       let session = null;
       const close = () => {
         peer.close();
+        removeEventListener("pagehide", close);
         video.srcObject = null;
         if (session) fetch(session, { method: "DELETE", keepalive: true }).catch(() => {});
         session = null;
       };
       try {
+        addEventListener("pagehide", close); // otherwise the place stays taken until the media service notices
         peer.addTransceiver("video", { direction: "recvonly" });
         peer.ontrack = ({ track, streams }) => {
           if (signal.aborted) return;

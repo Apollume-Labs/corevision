@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { createPlayer } from "../../app/dashboard/js/player.js";
+import { createPlayer, webrtc } from "../../app/dashboard/js/player.js";
 import { crop, inside, previewUrls, previewView, tiles, toScore } from "../../app/dashboard/js/preview.js";
 
 test("tiles are placed as the runtime places them", () => {
@@ -165,4 +165,48 @@ test("after close everything is closed and nothing is reported", async () => {
   await pause(200);
   assert.deepEqual(t.closed, ["webrtc"]);
   assert.equal(t.states.length, before);
+});
+
+test("a page that is left ends its live picture at once, and only one time", async () => {
+  const page = new EventTarget();
+  const ended = [];
+  let left = 0;
+  class Peer extends EventTarget {
+    iceGatheringState = "complete";
+    localDescription = { sdp: "offer" };
+    addTransceiver() {}
+    async createOffer() {}
+    async setLocalDescription() {}
+    async setRemoteDescription() {}
+    close() {
+      left += 1;
+    }
+  }
+  const stubs = {
+    RTCPeerConnection: Peer,
+    addEventListener: page.addEventListener.bind(page),
+    removeEventListener: page.removeEventListener.bind(page),
+    fetch: async (address, { method, keepalive }) => {
+      if (method === "DELETE") ended.push([address, keepalive]);
+      return new Response("answer", { status: 201, headers: { Location: "/preview/1/whep/abc" } });
+    },
+  };
+  const names = Object.keys(stubs);
+  const before = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+  names.forEach((name) => Object.defineProperty(globalThis, name, { value: stubs[name], configurable: true, writable: true }));
+  const open = () => webrtc("http://page.test/preview/1/whep").open({}, new AbortController().signal);
+  const session = ["http://page.test/preview/1/whep/abc", true];
+  try {
+    await open();
+    page.dispatchEvent(new Event("pagehide"));
+    assert.deepEqual(ended, [session]);
+
+    const close = await open();
+    close();
+    assert.deepEqual(ended, [session, session]);
+    page.dispatchEvent(new Event("pagehide"));
+    assert.deepEqual([ended.length, left], [2, 2], "a closed picture does not listen any more");
+  } finally {
+    names.forEach((name, i) => (before[i] ? Object.defineProperty(globalThis, name, before[i]) : delete globalThis[name]));
+  }
 });
