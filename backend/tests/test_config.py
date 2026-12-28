@@ -27,6 +27,28 @@ def test_bad_database_url_stops_startup_and_names_the_variable(
 
 
 @pytest.mark.parametrize(
+    "password", ["S3@cretX", "@cretX", "S3@", "S@3/cretX", "S@3?cretX", "S@3:1"]
+)
+def test_an_at_sign_in_the_database_password_is_refused_and_not_shown(
+    monkeypatch: pytest.MonkeyPatch, password: str
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", f"postgresql://nightglass:{password}@postgres:5432/db")
+    with pytest.raises(SystemExit, match="POSTGRES_PASSWORD") as error:
+        load_settings()
+    assert "DATABASE_URL" in str(error.value)
+    assert not any(part in str(error.value) for part in ("S3", "cretX", "S@", "@3"))
+
+
+@pytest.mark.parametrize("login", ["user:S3%40cretX", "user@server:S3cretX", "user", "user:a:b/c"])
+def test_other_logins_in_the_database_url_are_accepted(
+    monkeypatch: pytest.MonkeyPatch, login: str
+) -> None:
+    url = f"postgresql://{login}@localhost:5432/db"
+    monkeypatch.setenv("DATABASE_URL", url)
+    assert load_settings().database_url.get_secret_value() == url
+
+
+@pytest.mark.parametrize(
     ("name", "value"),
     [
         ("TRITON_GRPC_PORT", "abc"),
