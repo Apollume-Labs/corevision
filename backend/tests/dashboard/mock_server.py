@@ -46,9 +46,9 @@ from app.api.v1.login import (
 from app.core.camera_url import keep_stored_password, mask_url
 from app.core.errors import (
     Conflict,
+    CoreVisionError,
     Forbidden,
     Invalid,
-    CoreVisionError,
     NotFound,
     Unauthorized,
     Unavailable,

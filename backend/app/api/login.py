@@ -16,8 +16,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.api.errors import error_response
 from app.api.origin import LOOPBACK
 from app.core.errors import (
-    Forbidden,
     CoreVisionError,
+    Forbidden,
     NotFound,
     TooLarge,
     Unauthorized,

@@ -326,6 +326,7 @@ def test_others_are_taken(password: str) -> None:
 
 def test_tokens_are_hidden_in_logs() -> None:
     assert _clean("sent cv_" + "aB3-_" * 8 + " twice") == "sent cv_*** twice"
+    assert _clean("sent ng_" + "aB3-_" * 8 + " twice") == "sent ng_*** twice"
 
 
 def test_the_database_that_is_away_is_not_a_missing_login(app: FastAPI) -> None:
