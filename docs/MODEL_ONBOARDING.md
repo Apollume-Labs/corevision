@@ -12,18 +12,29 @@ docker compose -f compose.assets.yml run --rm model
 
 The script checks the SHA-256 of the download and compares the results of the changed file with the
 original. It writes `infra/triton/model_repo/yolox_s`, which stays out of git. Restart Triton
-(`docker compose --profile gpu restart triton`). Then open **Models** in the dashboard, choose **Add a
-detection model**, and take `yolox_s` with the name YOLOX-S.
+(`docker compose --profile gpu restart triton`).
 
-A program can do the same with an [API token](DEPLOYMENT.md#the-login) that has `control`, here in `$TOKEN`:
+To make the files again, delete that folder first. With Docker directly on Linux it can belong to root, and then
+this needs `sudo`.
+
+Then register the model: open Models in the dashboard, press "Add a detection model" and choose `yolox_s`.
+
+A program can do the same. It needs an API token that can also change things: make one under Account in
+the dashboard, and put it in place of `<token>`. In bash:
 
 ```
-curl --header "Authorization: Bearer $TOKEN" \
-  --json '{"name": "YOLOX-S", "triton_model_name": "yolox_s", "parser_type": "yolox"}' \
+curl -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
+  -d '{"name": "YOLOX-S", "triton_model_name": "yolox_s", "parser_type": "yolox"}' \
   http://127.0.0.1:8000/api/v1/models
 ```
 
-In Windows PowerShell use Git Bash for this command.
+In Windows PowerShell:
+
+```
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/v1/models `
+  -Headers @{ Authorization = "Bearer <token>" } -ContentType "application/json" `
+  -Body '{"name": "YOLOX-S", "triton_model_name": "yolox_s", "parser_type": "yolox"}'
+```
 
 `max_batch_size` in the model's `config.pbtxt` is the most pictures in one request, here 8. The runtime asks
 Triton for it at each start:
@@ -55,8 +66,9 @@ and the Triton version it was built with, so build it again after changing eithe
    sizes. Restart Triton.
 3. Put the class names in `infra/labels/<file>.txt`: UTF-8, one name per line, in the order of the
    model's classes, at most 1000. The number of lines is the number of classes.
-4. Register it with `"labels_file": "<file>.txt"`, and `"input_shape": "<height>x<width>"` if it is not
-   640x640. `labels_file` is a plain file name: folders and links that lead out are refused.
+4. Register it as above. Under "More settings" give the labels file, and the input size if it is not 640x640.
+   In a command these are `"labels_file": "<file>.txt"` and `"input_shape": "<height>x<width>"`. `labels_file` is
+   a plain file name: folders and links that lead out are refused.
 
 Label files are read at each start of a pipeline, so a change needs a restart of the pipeline only.
 

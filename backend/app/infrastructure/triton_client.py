@@ -62,4 +62,8 @@ class TritonClient:
 
 
 def _unavailable() -> Unavailable:
-    return Unavailable("triton_unavailable", "Triton is not reachable.")
+    return Unavailable(
+        "triton_unavailable",
+        "Triton is not reachable. Detection needs an NVIDIA graphics card and the start with "
+        "--profile gpu.",
+    )

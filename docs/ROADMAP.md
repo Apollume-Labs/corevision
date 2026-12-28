@@ -27,7 +27,7 @@ API paths are relative to `/api/v1` unless noted. "Active" means a pipeline in
 | D13 | Metrics are "approx", with no window or idle behaviour | FPS and latency average the last 10 s; `frames_dropped` counts since start. When not running: live values are `null`, `last_error` is kept. |
 | D14 | Runtime "per pipeline or reused" (§10) | Isolation is required: one pipeline crashing must not stop another. |
 | D15 | DeepStream and Triton are the spec design | Criteria below describe behaviour, not the engine. A different engine requires a spec update first. Inference stays outside the API process (Arch §3.1). |
-| D16 | Local token is "optional" (§2) | Not in v1. Ports are published on 127.0.0.1 only. |
+| D16 | Local token is "optional" (§2) | Replaced by a required login and API tokens, see [ADR 0006](adr/0006-login.md). Ports are published on 127.0.0.1 only. |
 
 ## A. Solid base
 

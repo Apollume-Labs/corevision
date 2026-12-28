@@ -107,6 +107,9 @@ Today the browser gets the video from MediaMTX on the ports 8888 and 8889, which
 - The backend remembers which connection belongs to which session or token, and ends it in MediaMTX when that ends.
 - One login can have at most 20 connections, and 20 requests for video that are not over yet. Each has at most a minute. So nobody can use up
   what the others need, and slow readers cannot keep a connection of somebody else from being ended.
+- Above that number the oldest connection of the login ends. Before that, the backend asks MediaMTX which of them are still there,
+  because a page that is closed or loaded again does not say so. MediaMTX itself can need a while to notice.
+  One login does this once at a time and for at most 5 s. If MediaMTX ends no connection, the new one is refused.
 - MediaMTX asks browsers to keep a cookie for HLS. The backend skips that and keeps none. MediaMTX then writes its session into
   the addresses in the playlist.
 - That list is in memory. So the backend ends all of them when it stops, and the dashboard connects again by itself. After a

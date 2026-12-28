@@ -4,11 +4,13 @@ import sys
 import threading
 import time
 from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 import gi
 
 gi.require_version("Gst", "1.0")
-from gi.repository import Gst
+gi.require_version("GstRtsp", "1.0")
+from gi.repository import Gst, GstRtsp
 
 from nightglass_runtime.deepstream.bitstream import has_parameter_sets, parameter_sets
 from nightglass_runtime.deepstream.stats import MIN_STEP, OFFLINE_AFTER, CameraStats
@@ -25,6 +27,8 @@ STUCK_AFTER = 5.0
 MAX_LEFT_BEHIND = 3
 UNDECODABLE = "the video cannot be decoded"
 NO_ANSWER = "the model does not answer"
+SENT_ON = "the camera sends on to another address"
+RTSPS_PORT = 322  # as in the connection check of the backend. GStreamer would take 554.
 
 
 class Graph(Protocol):
@@ -36,6 +40,14 @@ class Graph(Protocol):
     def running_time(self) -> int: ...
 
     def inference_is_late(self) -> bool: ...
+
+
+def with_port(url: str) -> str:
+    """The address with the port that the backend has checked."""
+    parts = urlsplit(url)
+    if parts.scheme != "rtsps" or parts.port is not None:
+        return url
+    return parts._replace(netloc=f"{parts.netloc.rstrip(':')}:{RTSPS_PORT}").geturl()
 
 
 class CameraReader:
@@ -104,10 +116,13 @@ class CameraReader:
     def _session(self) -> None:
         pipe = Gst.Pipeline.new(None)
         source = Gst.ElementFactory.make("rtspsrc", None)
-        source.set_property("location", self._url)
+        source.set_property("location", with_port(self._url))
         Gst.util_set_object_arg(source, "protocols", "tcp")
+        # Cameras use self-signed certificates, so it proves nothing here (SECURITY.md).
+        Gst.util_set_object_arg(source, "tls-validation-flags", "0")
         source.set_property("latency", 100)
         source.set_property("drop-on-latency", True)
+        source.connect("before-send", self._on_request, source.get_property("location"))
         # Do not pass `pipe` along: it would hold itself through its own child, and never be freed.
         source.connect("pad-added", self._on_pad)
         pipe.add(source)
@@ -140,6 +155,21 @@ class CameraReader:
         if error.matches(domain, Gst.ResourceError.NOT_FOUND):
             return "stream not found"
         return "cannot connect"
+
+    def _on_request(self, source: Any, request: Any, location: str) -> bool:
+        """GStreamer follows a camera to any address. The backend has checked only this one.
+
+        It starts again there, with OPTIONS or DESCRIBE. Later, `location` can also be what the
+        camera calls itself in its description, such as its address behind NAT: that is no other
+        connection. Requests that only keep the connection open do not come through here.
+        """
+        starts = GstRtsp.RTSPMethod.OPTIONS | GstRtsp.RTSPMethod.DESCRIBE
+        if source.get_property("location") == location:
+            return True
+        if not request.parse_request().method & starts:
+            return True
+        self._problem = SENT_ON
+        return False
 
     def _on_pad(self, source: Any, pad: Any) -> None:
         caps = (pad.get_current_caps() or pad.query_caps(None)).get_structure(0)

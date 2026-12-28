@@ -1,5 +1,6 @@
 """All settings, read once from environment variables. See .env.example."""
 
+import re
 from ipaddress import IPv4Network, IPv6Network
 from typing import Annotated, Literal, Self
 
@@ -26,6 +27,10 @@ def _split(value: object) -> object:
     return value
 
 
+# postgresql://user:password@ and one more @, so the password goes on after the first one. Read as a
+# URL, the rest of it would become the host name, which is shown in errors.
+_AT_IN_PASSWORD = re.compile(r"[^:]+://[^:/]*:[^@]*@[^@]*@")
+
 StringTuple = Annotated[tuple[str, ...], NoDecode, BeforeValidator(_split)]
 
 
@@ -35,6 +40,8 @@ class Settings(BaseSettings):
     database_url: SecretStr
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     sql_echo: bool = False
+    # The page /docs. Its script comes from a public server, see SECURITY.md.
+    api_docs: bool = False
 
     # Names under which browsers and other services reach the API.
     allowed_hosts: StringTuple = ("localhost", "127.0.0.1", "::1", "backend")
@@ -69,6 +76,11 @@ class Settings(BaseSettings):
     @field_validator("database_url")
     @classmethod
     def _postgres_url(cls, value: SecretStr) -> SecretStr:
+        if _AT_IN_PASSWORD.match(value.get_secret_value()):
+            raise ValueError(
+                "has an @ in the password. With Compose, use only letters, digits, - and _ in "
+                "POSTGRES_PASSWORD. In a DATABASE_URL of your own, write it as %40"
+            )
         try:
             backend = make_url(value.get_secret_value()).get_backend_name()
         except (ArgumentError, ValueError):

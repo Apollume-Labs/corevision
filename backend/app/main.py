@@ -91,8 +91,7 @@ def create_app(
         description="Cameras, models and pipelines for real-time AI on live video.",
         version=__version__,
         lifespan=lifespan,
-        # They load scripts from another site, which could then do everything the user can.
-        docs_url=None,
+        docs_url="/docs" if settings.api_docs else None,
         redoc_url=None,
         responses={"4XX": {"model": ErrorResponse}, "5XX": {"model": ErrorResponse}},
     )

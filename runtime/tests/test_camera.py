@@ -1,6 +1,7 @@
 """The camera reader against real GStreamer and a real RTSP server."""
 
 import socket
+import socketserver
 import threading
 import time
 from collections.abc import Iterator
@@ -9,7 +10,7 @@ from typing import Any
 import pytest
 
 from nightglass_runtime.deepstream.stats import CameraStats
-from tests.gst import Gst, Server, until
+from tests.gst import Gst, Server, other_controls, own_certificate, until
 
 from nightglass_runtime.deepstream import camera  # isort: skip
 
@@ -21,6 +22,13 @@ JPEG = VIDEO + "! videoconvert ! video/x-raw,format=I420 ! jpegenc ! rtpjpegpay 
 @pytest.fixture(scope="module")
 def server() -> Iterator[Server]:
     server = Server()
+    yield server
+    server.close()
+
+
+@pytest.fixture(scope="module")
+def secure_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
+    server = Server(own_certificate(tmp_path_factory.mktemp("certificate")))
     yield server
     server.close()
 
@@ -107,6 +115,30 @@ def test_frames_arrive_with_rising_timestamps(server: Server, graph: FakeGraph) 
     assert graph.frames[-1] <= time.monotonic_ns()  # never from the future
 
 
+def test_a_camera_with_a_certificate_of_its_own_plays(
+    secure_server: Server, graph: FakeGraph
+) -> None:
+    secure_server.serve("secure", H264)
+    one = reader(graph, secure_server.url("secure"))
+    one.start()
+    assert until(lambda: len(graph.frames) > 5), one.reason
+
+
+@pytest.mark.parametrize(
+    ("url", "used"),
+    [
+        ("rtsps://user:p%40ss@cam/s?a=b", "rtsps://user:p%40ss@cam:322/s?a=b"),
+        ("rtsps://[fd00::1]/s", "rtsps://[fd00::1]:322/s"),
+        ("rtsps://[fd00::1]:7441/s", "rtsps://[fd00::1]:7441/s"),
+        ("rtsps://s/live", "rtsps://s:322/live"),
+        ("rtsps://cam:/s", "rtsps://cam:322/s"),
+        ("rtsp://cam/s", "rtsp://cam/s"),
+    ],
+)
+def test_the_port_is_the_one_that_was_checked(url: str, used: str) -> None:
+    assert camera.with_port(url) == used
+
+
 @pytest.mark.parametrize("connected", [False, True])
 def test_every_session_frees_its_pipeline(
     server: Server, graph: FakeGraph, monkeypatch: pytest.MonkeyPatch, connected: bool
@@ -136,6 +168,89 @@ def test_every_session_frees_its_pipeline(
         one._session()
     assert made[0] == 5
     assert until(lambda: freed[0] == 5, 5), f"{freed[0]} of 5 freed"
+
+
+@pytest.fixture(scope="module", params=["", "basic", "digest"])
+def camera_with_login(request: pytest.FixtureRequest) -> Iterator[Server]:
+    server = Server(login=request.param or None)
+    server.serve("s", H264)
+    yield server
+    server.close()
+
+
+@pytest.mark.parametrize(
+    ("session", "media"),
+    [
+        ("*", "stream=0"),
+        ("rtsp://{address}/s", "stream=0"),
+        ("rtsp://127.0.0.1/s", "stream=0"),  # without the port, or another one
+        ("rtsp://192.0.2.7:554/s/", "stream=0"),  # its address behind NAT
+        ("rtsp://camera.invalid/s", "rtsp://camera.invalid/s/stream=0"),
+        ("*", "rtsp://192.0.2.7:554/s/stream=0"),
+    ],
+)
+def test_a_camera_that_writes_its_address_in_another_way_plays(
+    camera_with_login: Server, graph: FakeGraph, session: str, media: str
+) -> None:
+    with other_controls(camera_with_login, session, media) as address:
+        one = reader(graph, f"rtsp://{camera_with_login.user}{address}/s")
+        one.start()
+        assert until(lambda: len(graph.frames) > 5, 8), one.reason
+        one._left_behind = camera.MAX_LEFT_BEHIND
+        one._problem = "the test is over"
+        assert until(lambda: not any(t.name == "camera-0" for t in threading.enumerate()))
+
+
+SDP = (
+    "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=control:*\r\n"
+    "m=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\na=control:one\r\n"
+)
+ANSWERS = {
+    "OPTIONS": "Public: DESCRIBE, SETUP, PLAY\r\n\r\n",
+    "DESCRIBE": f"Content-Type: application/sdp\r\nContent-Length: {len(SDP)}\r\n\r\n{SDP}",
+    "SETUP": "Session: 1\r\nTransport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n\r\n",
+}
+
+
+@pytest.mark.parametrize("at", ["OPTIONS", "DESCRIBE", "SETUP", "PLAY"])
+def test_a_camera_that_sends_on_to_another_address_is_not_followed(
+    graph: FakeGraph, monkeypatch: pytest.MonkeyPatch, at: str
+) -> None:
+    monkeypatch.setattr(camera, "OFFLINE_AFTER", 2.0)
+    received: list[bytes] = []
+    asked: list[str] = []
+
+    class Other(socketserver.StreamRequestHandler):
+        def handle(self) -> None:
+            received.extend(self.rfile)
+
+    class Camera(socketserver.StreamRequestHandler):
+        def handle(self) -> None:
+            while lines := list(iter(lambda: self.rfile.readline().strip(), b"")):
+                number = next(line for line in lines if line.startswith(b"CSeq")).decode()
+                method = lines[0].split()[0].decode()
+                asked.append(method)
+                status, rest = "200 OK", ANSWERS.get(method, "\r\n")
+                if method == at:
+                    status = "302 Moved"
+                    rest = f"Location: rtsp://127.0.0.1:{other.server_address[1]}/s\r\n\r\n"
+                self.wfile.write(f"RTSP/1.0 {status}\r\n{number}\r\n{rest}".encode())
+
+    local = ("127.0.0.1", 0)
+    with (
+        socketserver.ThreadingTCPServer(local, Other) as other,
+        socketserver.ThreadingTCPServer(local, Camera) as camera_,
+    ):
+        for one in (other, camera_):
+            threading.Thread(target=one.serve_forever, daemon=True).start()
+        reader_ = reader(graph, f"rtsp://user:p%40ss@127.0.0.1:{camera_.server_address[1]}/s")
+        reader_._session()
+        for one in (other, camera_):
+            one.shutdown()
+    assert at in asked
+    if at != "SETUP":  # there GStreamer does not follow
+        assert reader_.reason == "the camera sends on to another address"
+    assert received == []
 
 
 def test_an_unsupported_codec_has_its_own_reason(server: Server, graph: FakeGraph) -> None:

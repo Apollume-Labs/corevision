@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 from urllib.parse import urljoin
+from weakref import WeakValueDictionary
 
 import httpx
 from fastapi import APIRouter, Request, Response
@@ -31,6 +32,8 @@ router = APIRouter(prefix="/preview/{pipeline_id}", include_in_schema=False)
 MAX_OFFER = 64 * 1024
 MOST_VIEWERS, MOST_OWN_VIEWERS = 200, 20  # connections, all and of one login
 MOST_ANSWERS, MOST_OWN_ANSWERS = 80, 20  # requests to MediaMTX that are not over yet
+STILL_THERE_SECONDS = 2.0  # MediaMTX answers this at once
+ROOM_SECONDS = 5.0  # to end connections above the limit, with the wait for others who do the same
 ANSWER_SECONDS = 60.0  # also for who reads slowly, or not at all
 _ID = re.compile(r"[A-Za-z0-9_-]{8,100}")
 _FILE = re.compile(r"[A-Za-z0-9_-]{1,100}\.(m3u8|mp4|m4s|ts)")
@@ -53,6 +56,8 @@ class Previews:
         self._login = login
         self._viewers: dict[str, _Viewer] = {}
         self._answers: dict[asyncio.Timeout, Credential] = {}
+        # Only as long as somebody holds or awaits one of them.
+        self._making_room: WeakValueDictionary[Credential, asyncio.Lock] = WeakValueDictionary()
         # The second only ends connections. So nothing that others do can stand in the way of that.
         # HLS holds an answer back until there is something new. So no proxy is used.
         self.http, self.ending_http = (
@@ -81,22 +86,57 @@ class Previews:
                 del self._answers[limit]
 
     async def add(self, pipeline_id: int, address: str, credential: Credential) -> str:
-        """Returns the name of the connection."""
+        """Returns the name of the connection. Only inside `answering`."""
         name = address.rsplit("/", 1)[-1]
         if not _ID.fullmatch(name):
             raise BadGateway("preview_unavailable", "The media service gave an unknown answer.")
         self._viewers[name] = _Viewer(pipeline_id, address, credential)
-        open_ = Counter(viewer.credential for viewer in self._viewers.values())
-        whose = None
-        if open_[credential] > MOST_OWN_VIEWERS:
-            whose = credential
-        elif len(self._viewers) > MOST_VIEWERS:
-            whose = open_.most_common(1)[0][0]
-        if whose:
-            oldest = next(n for n, viewer in self._viewers.items() if viewer.credential == whose)
-            with contextlib.suppress(httpx.HTTPError):  # then the next one tries it again
-                await self.end(oldest)
+        lock = self._making_room.setdefault(credential, asyncio.Lock())
+        try:
+            async with asyncio.timeout(ROOM_SECONDS), lock:
+                await self._make_room(credential)
+        except (TimeoutError, httpx.HTTPError):
+            # The new one stays in the list, so it is ended later. The browser never hears of it.
+            raise BadGateway("preview_unavailable", "The media service does not answer.") from None
         return name
+
+    async def _make_room(self, credential: Credential) -> None:
+        """Ends connections until there are not too many."""
+        asked = set()
+        while whose := self._has_too_many(credential):
+            if whose not in asked:
+                asked.add(whose)
+                await self._forget_ended(whose)
+                continue
+            oldest = next(n for n, viewer in self._viewers.items() if viewer.credential == whose)
+            await self.end(oldest)
+            if oldest in self._viewers:
+                raise BadGateway("preview_unavailable", "The media service ends no connection.")
+
+    def _has_too_many(self, credential: Credential) -> Credential | None:
+        """The login that has to give up a connection, if there are too many."""
+        open_ = Counter(viewer.credential for viewer in self._viewers.values())
+        if open_[credential] > MOST_OWN_VIEWERS:
+            return credential
+        return open_.most_common(1)[0][0] if len(self._viewers) > MOST_VIEWERS else None
+
+    async def _forget_ended(self, credential: Credential) -> None:
+        """A page that was closed or loaded again does not say so, but MediaMTX notices."""
+        own = [name for name, viewer in self._viewers.items() if viewer.credential == credential]
+        there = await asyncio.gather(*(self._is_there(self._viewers[name].address) for name in own))
+        for name, is_there in zip(own, there, strict=True):
+            if not is_there:
+                self._viewers.pop(name, None)
+
+    async def _is_there(self, address: str) -> bool:
+        """Sends no new candidates, which changes nothing. Only 404 means that it has ended."""
+        kind = {"Content-Type": "application/trickle-ice-sdpfrag"}
+        try:
+            async with asyncio.timeout(STILL_THERE_SECONDS):
+                answer = await self.http.patch(address, headers=kind)
+        except (TimeoutError, httpx.HTTPError):
+            return True
+        return answer.status_code != 404
 
     def address(self, pipeline_id: int, name: str) -> str:
         viewer = self._viewers.get(name)
@@ -190,14 +230,20 @@ async def offer(
     pipeline_id: PathId, request: Request, services: ServicesDep, identity: IdentityDep
 ) -> Response:
     address = services.previews.whep(await run_in_threadpool(_port, services, pipeline_id))
-    answer = await _ask(services.previews, "POST", address, request, identity)
     headers = {}
-    if answer.status_code == 201:
-        connection = urljoin(address, answer.headers.get("location", ""))
-        if not connection.startswith(f"{address}/"):
-            raise BadGateway("preview_unavailable", "The media service gave an unknown answer.")
-        name = await services.previews.add(pipeline_id, connection, identity.credential)
-        headers["Location"] = f"/preview/{pipeline_id}/whep/{name}"
+    try:
+        async with services.previews.answering(identity.credential):
+            answer = await _send(services.previews, "POST", address, request)
+            if answer.status_code == 201:
+                place = urljoin(address, answer.headers.get("location", ""))
+                if not place.startswith(f"{address}/"):
+                    raise BadGateway(
+                        "preview_unavailable", "The media service gave an unknown answer."
+                    )
+                name = await services.previews.add(pipeline_id, place, identity.credential)
+                headers["Location"] = f"/preview/{pipeline_id}/whep/{name}"
+    except TimeoutError:
+        raise BadGateway("preview_unavailable", "The media service does not answer.") from None
     return _passed_on(answer, headers)
 
 

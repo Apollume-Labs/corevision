@@ -31,6 +31,9 @@ and RTSP is not published any more.
 - One JSON shape for every error, request ids, and JSON logs.
 - Page limits (`limit`, `offset`) on all lists, 100 items by default.
 - Settings from the environment, checked at startup.
+- The ports on this computer can be changed in `.env`: `PUBLISHED_DASHBOARD_PORT`, `PUBLISHED_POSTGRES_PORT`,
+  `PUBLISHED_TRITON_GRPC_PORT` and `PUBLISHED_TRITON_HTTP_PORT`.
+- The README says what to do when Nightglass does not start, and how large both NVIDIA images are.
 
 ### Changed
 
@@ -53,6 +56,15 @@ and RTSP is not published any more.
   volume keeps the password it was created with.
 - Triton starts only with `docker compose --profile gpu up`.
 - Every port is published on 127.0.0.1 only.
+- The page `/docs` is off unless `API_DOCS=true`, and `/redoc` is gone. `/openapi.json` stays.
+- An `@` in the database password is refused at startup. Before, a part of the password could get into the log.
+- Without Triton or the video runtime, the dashboard says that they need an NVIDIA graphics card and
+  `--profile gpu`. A refused setup code says that only the newest one counts.
+- Cameras with `rtsps://` and a self-signed certificate play. Before, they passed the connection check, but a pipeline
+  could not connect to them. Without a port in the address, a pipeline now uses 322, as the check does.
+- A pipeline does not follow a camera that sends on to another address, as the connection check does not either.
+- Loading the dashboard again many times no longer ends the live picture in another tab, unless it happens so fast
+  that the media service has not noticed yet that the earlier pictures were left.
 
 ### Security
 

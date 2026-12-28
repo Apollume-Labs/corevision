@@ -173,8 +173,11 @@ def test_foreign_hosts_and_origins_are_refused(client: TestClient) -> None:
         assert error_code(ask(Origin=origin), 403) == "origin_not_allowed"
     for headers in ({}, {"Origin": BASE_URL}, {"Host": "127.0.0.1:8000"}):
         assert error_code(ask(**headers), 404) == "camera_not_found"
-    same = ask(Host="localhost:8000", Origin="http://localhost:8000")
-    assert error_code(same, 404) == "camera_not_found"
+    for own in ("localhost:8000", "localhost:9000"):  # .env can choose the port
+        same = ask(Host=own, Origin=f"http://{own}")
+        assert error_code(same, 404) == "camera_not_found"
+    other = ask(Host="localhost:9000", Origin="http://localhost:8000")
+    assert error_code(other, 403) == "origin_not_allowed"
 
 
 def test_configured_origin_is_allowed(settings: Settings) -> None:

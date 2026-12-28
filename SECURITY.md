@@ -13,8 +13,11 @@ Only the latest version gets fixes.
   the login itself and the files of the dashboard, which hold no data, are open.
 - **Every port is published on 127.0.0.1 only.** Keep it so, and use a proxy with HTTPS for other
   computers: without HTTPS, others in the network could read the password, so the login is refused there.
-- **These have no login, or only a password in `.env`:** Triton on 8001 and 8002, PostgreSQL on 5432, and the
-  RTSP previews when `compose.rtsp.yml` is used. Programs on your computer can reach them.
+- **These have no login, or only a password in `.env`:** Triton on 8001 and 8002, PostgreSQL on 5432
+  (`.env` can change these numbers), and the RTSP previews when `compose.rtsp.yml` is used. Programs on your computer can reach them.
+- **The page `/docs` is off.** `API_DOCS=true` turns it on. It then loads its script from a public server,
+  cdn.jsdelivr.net, without a check of what arrives, and that script can do everything you can do while you are
+  logged in. Turn it on only while you need it. `/openapi.json` has the same content and loads nothing.
 - **Whoever controls the computer controls Nightglass**, and can make a new account from there.
 - **Browsers do not keep cookies of `localhost` apart by port.** Another program on this computer that you
   open in the same browser gets the cookie of Nightglass. Do not open ones there that you do not trust.
@@ -45,6 +48,9 @@ Only the latest version gets fixes.
     programs that listen on 127.0.0.1 on your computer.
 
   Set `CAMERA_ALLOWED_NETWORKS` to just your camera network to close these.
+- **A camera cannot send Nightglass on to another address.** The connection check refuses it. The video
+  runtime opens a connection to the new address, outside `CAMERA_ALLOWED_NETWORKS` too, but sends no
+  request there and closes it.
 - **Camera passwords are stored in clear text** in the database, because the cameras need them.
   They are masked in API responses, errors and logs, also when they are a parameter with a usual
   name such as `password=`, `pwd=` or `p=`. The stored password is never sent to another host or port
@@ -55,6 +61,8 @@ Only the latest version gets fixes.
   - a secret sent as the name of a JSON field, when it looks like a name. Only the sender sees it, in
     the error message, and it is not logged
 - **RTSP is not encrypted.** With `rtsps://` the connection is encrypted but the certificate is not
-  verified, as cameras use self-signed ones. The connection check prefers digest login, which does
-  not send the password; a camera that only offers basic login receives it.
+  verified, neither by the connection check nor by the video runtime, as cameras use self-signed ones. So
+  somebody who can change the traffic in your network can pretend to be the camera. **A false camera can
+  get the password:** it only has to ask for basic login, which sends it. Digest login does not send it, but
+  the camera chooses. Give cameras a password that you use nowhere else.
 - **`.env` holds the database password.** Git ignores it. Keep it private.

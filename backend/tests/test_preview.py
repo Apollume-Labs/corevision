@@ -1,8 +1,9 @@
 """The live picture through the backend, with a made-up MediaMTX."""
 
 import asyncio
+import gc
 import time
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from typing import Any
 
 import httpx
@@ -30,6 +31,7 @@ class Media:
         self.sent: list[httpx.Request] = []
         self.location = f"/live/8601/whep/{SECRET}"
         self.is_up = True
+        self.gone: set[str] = set()  # connections whose browser has left
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if not self.is_up:
@@ -42,6 +44,12 @@ class Media:
         if request.method == "GET":
             kind = {"Content-Type": "application/vnd.apple.mpegurl", "Set-Cookie": "a=b"}
             return httpx.Response(200, content=b"#EXTM3U", headers=kind)
+        if request.url.path.rpartition("/")[2] in self.gone:
+            return httpx.Response(404)
+        # Like MediaMTX, which checks this before it looks for the connection.
+        fragment = "application/trickle-ice-sdpfrag"
+        if request.method == "PATCH" and request.headers["Content-Type"] != fragment:
+            return httpx.Response(400)
         return httpx.Response(200 if request.method == "DELETE" else 204)
 
 
@@ -87,7 +95,8 @@ def test_a_connection_from_offer_to_end(viewer: TestClient, media: Media) -> Non
     sent = media.sent[0]
     assert (sent.content, sent.headers["Content-Type"]) == (b"offer", "application/sdp")
     assert "Authorization" not in sent.headers
-    more = viewer.patch(answer.headers["Location"], content=b"more", headers=OFFER)
+    fragment = READ | {"Content-Type": "application/trickle-ice-sdpfrag"}
+    more = viewer.patch(answer.headers["Location"], content=b"more", headers=fragment)
     assert more.status_code == 204
     # The same connection below another pipeline does not exist.
     assert viewer.delete(f"/preview/2/whep/{SECRET}", headers=READ).status_code == 404
@@ -146,17 +155,186 @@ def test_hls(viewer: TestClient, media: Media) -> None:
     assert "Cookie" not in media.sent[1].headers  # it would be one of somebody else
 
 
-def test_the_oldest_connection_of_the_same_login_ends(viewer: TestClient, media: Media) -> None:
-    def offer(secret: str, number: int) -> None:
-        media.location = f"/live/8601/whep/{secret}-connection-{number}"
-        headers = OFFER | {"Authorization": f"Bearer {secret}"}
-        assert viewer.post("/preview/1/whep", content=b"offer", headers=headers).status_code == 201
+def offer(viewer: TestClient, media: Media, secret: str, number: int) -> str:
+    name = f"{secret}-connection-{number}"
+    media.location = f"/live/8601/whep/{name}"
+    headers = OFFER | {"Authorization": f"Bearer {secret}"}
+    assert viewer.post("/preview/1/whep", content=b"offer", headers=headers).status_code == 201
+    return name
 
-    offer("control", 0)
+
+def ended(media: Media) -> list[str]:
+    return [address for method, address in media.asked if method == "DELETE"]
+
+
+def test_the_oldest_connection_of_the_same_login_ends(viewer: TestClient, media: Media) -> None:
+    offer(viewer, media, "control", 0)
     for number in range(preview.MOST_OWN_VIEWERS + 1):
-        offer("read", number)
-    ended = [address for method, address in media.asked if method == "DELETE"]
-    assert ended == [f"{INSIDE}/read-connection-0"]
+        offer(viewer, media, "read", number)
+    assert ended(media) == [f"{INSIDE}/read-connection-0"]
+
+
+def test_reloading_a_page_does_not_end_the_picture_in_another_tab(
+    viewer: TestClient, media: Media
+) -> None:
+    offer(viewer, media, "read", 0)  # goes on playing
+    for number in range(1, 3 * preview.MOST_OWN_VIEWERS):
+        media.gone.add(offer(viewer, media, "read", number))
+    assert ended(media) == []
+    assert len(previews_of(viewer.app)._viewers) <= preview.MOST_OWN_VIEWERS
+
+
+def test_connections_that_have_ended_make_room_for_everybody(
+    viewer: TestClient, media: Media, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(preview, "MOST_VIEWERS", 3)
+    offer(viewer, media, "read", 0)
+    media.gone.add(offer(viewer, media, "read", 1))
+    offer(viewer, media, "read", 2)
+    offer(viewer, media, "control", 0)
+    assert ended(media) == []
+    offer(viewer, media, "control", 1)
+    assert ended(media) == [f"{INSIDE}/read-connection-0"]
+
+
+@pytest.mark.parametrize("answer", [400, 500, None])
+def test_only_a_clear_answer_makes_a_connection_ended(
+    viewer: TestClient, media: Media, monkeypatch: pytest.MonkeyPatch, answer: int | None
+) -> None:
+    def unsure(request: httpx.Request) -> httpx.Response:
+        if request.method != "PATCH":
+            return media(request)
+        if answer is None:
+            raise httpx.ReadTimeout("slow")
+        return httpx.Response(answer)
+
+    transport = httpx.MockTransport(unsure)
+    monkeypatch.setattr(previews_of(viewer.app), "http", httpx.AsyncClient(transport=transport))
+    for number in range(preview.MOST_OWN_VIEWERS + 1):
+        offer(viewer, media, "read", number)
+    assert ended(media) == [f"{INSIDE}/read-connection-0"]
+
+
+class BusyMedia:
+    """Takes a moment for everything, or for ever, and knows which connections are there."""
+
+    def __init__(self) -> None:
+        self.there: set[str] = set()
+        self.asked: list[str] = []
+        self.made = 0
+        self.silent: set[str] = set()  # methods that get no answer
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.asked.append(request.method)
+        if request.method in self.silent:
+            await asyncio.sleep(3600)
+        await asyncio.sleep(0.01)
+        name = request.url.path.rpartition("/")[2]
+        if request.method == "POST":
+            self.made += 1
+            self.there.add(f"connection-{self.made}")
+            place = f"/live/8601/whep/connection-{self.made}"
+            return httpx.Response(201, headers={"Location": place})
+        if name not in self.there:
+            return httpx.Response(404)
+        if request.method == "DELETE":
+            self.there.remove(name)
+        return httpx.Response(200)
+
+
+Offers = Callable[[int], Awaitable[list[int]]]
+Scene = Callable[[preview.Previews, BusyMedia, Offers], Awaitable[None]]
+
+
+def play_busy(login: FakeLogin, monkeypatch: pytest.MonkeyPatch, scene: Scene) -> None:
+    monkeypatch.setattr(preview, "CHECK_SECONDS", 0.05)
+    monkeypatch.setattr(preview, "_port", lambda _, pipeline_id: 8600 + pipeline_id)
+    settings = Settings(database_url="postgresql://nobody@127.0.0.1:1/nothing")
+    app = create_app(settings, checks_login=login)
+    previews, media = previews_of(app), BusyMedia()
+    previews.http = httpx.AsyncClient(transport=httpx.MockTransport(media))
+    previews.ending_http = httpx.AsyncClient(transport=httpx.MockTransport(media))
+
+    async def main() -> None:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app), base_url=BASE_URL
+        ) as browser:
+
+            async def offers(number: int) -> list[int]:
+                wanted = (
+                    browser.post("/preview/1/whep", content=b"offer", headers=OFFER)
+                    for _ in range(number)
+                )
+                return [answer.status_code for answer in await asyncio.gather(*wanted)]
+
+            async with asyncio.timeout(30):
+                await scene(previews, media, offers)
+
+    asyncio.run(main())
+
+
+def test_offers_at_the_same_time_keep_the_limit(
+    login: FakeLogin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    most = preview.MOST_OWN_VIEWERS
+
+    async def scene(previews: preview.Previews, media: BusyMedia, offers: Offers) -> None:
+        for _ in range(5):
+            assert await offers(most) == [201] * most
+            assert len(previews._viewers) == len(media.there) == most
+        # The first one makes room for all that came with it. A round asks 2 * most at the most.
+        assert media.asked.count("PATCH") <= 4 * 3 * 2 * most
+        assert media.asked.count("DELETE") == 4 * most
+        assert not previews._making_room  # nothing stays in memory
+
+    play_busy(login, monkeypatch, scene)
+
+
+@pytest.mark.parametrize("silent", [{"PATCH"}, {"PATCH", "DELETE"}])
+def test_a_silent_service_does_not_hold_offers_for_long(
+    login: FakeLogin, monkeypatch: pytest.MonkeyPatch, silent: set[str]
+) -> None:
+    monkeypatch.setattr(preview, "STILL_THERE_SECONDS", 0.1)
+    monkeypatch.setattr(preview, "ROOM_SECONDS", 0.5)
+    most = preview.MOST_OWN_VIEWERS
+
+    async def scene(previews: preview.Previews, media: BusyMedia, offers: Offers) -> None:
+        await offers(most)
+        media.silent = silent
+        begun = time.monotonic()
+        # Without an answer to DELETE nothing can end. Then nobody gets one more.
+        assert await offers(most) == [502 if "DELETE" in silent else 201] * most
+        assert time.monotonic() - begun < 5
+        media.silent = set()
+        assert await offers(1) == [201]
+        assert len(previews._viewers) == len(media.there) == most
+        gc.collect()  # an error can hold on to it until then
+        assert not previews._making_room
+
+    play_busy(login, monkeypatch, scene)
+
+
+def test_a_logout_while_room_is_made(login: FakeLogin, monkeypatch: pytest.MonkeyPatch) -> None:
+    most = preview.MOST_OWN_VIEWERS
+
+    async def scene(previews: preview.Previews, media: BusyMedia, offers: Offers) -> None:
+        await offers(most)
+        media.silent = {"PATCH"}  # so that the logout comes in the middle
+        media.asked.clear()
+        waiting = asyncio.create_task(offers(5))
+        while "PATCH" not in media.asked:
+            await asyncio.sleep(0.01)
+        login.ended.add(Credential.of("token", "read"))
+        watching = asyncio.create_task(previews.run())
+        assert await waiting == [502] * 5
+        while previews._viewers:
+            await asyncio.sleep(0.01)
+        watching.cancel()
+        assert media.there == set()
+        gc.collect()  # an error can hold on to it until then
+        assert not previews._making_room
+
+    play_busy(login, monkeypatch, scene)
 
 
 def test_a_slow_reader_is_cut_off(

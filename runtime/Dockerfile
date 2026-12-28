@@ -2,10 +2,10 @@
 # registry (docs/THIRD_PARTY.md).
 # deepstream:9.1-triton-multiarch
 FROM nvcr.io/nvidia/deepstream@sha256:fd31f5b44ababdbdee8cd397a375e888191b49e402ac237254a4cdc239130f5b
-# FastAPI and pydantic are part of the base image.
+# FastAPI and pydantic are part of the base image. GStreamer needs glib-networking for rtsps cameras.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      python3-gi gir1.2-gstreamer-1.0 gir1.2-gst-rtsp-server-1.0 \
+      python3-gi gir1.2-gstreamer-1.0 gir1.2-gst-rtsp-server-1.0 glib-networking \
  && rm -rf /var/lib/apt/lists/* \
  && pip install --no-cache-dir --break-system-packages uvicorn==0.58.0
 WORKDIR /app

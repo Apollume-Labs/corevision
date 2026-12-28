@@ -105,6 +105,7 @@ export function modelStatus(status, current = true) {
 }
 
 const RESTART = "Restart Nightglass if this stays for more than 2 minutes.";
+const NEEDS_GPU = "Detection needs an NVIDIA graphics card and the start with --profile gpu.";
 const NO_DATABASE = `Cameras, models and pipelines cannot be read now. ${RESTART}`;
 
 // `ready` is the answer of /health/ready, `error` what it failed with, `reachable` whether the API
@@ -137,7 +138,7 @@ export function systemHealth({ ready = null, error = null, reachable = null }) {
   return [
     apiItem,
     part("Database", ready.database, NO_DATABASE),
-    part("Detection (Triton)", ready.triton, `Nothing can be detected without it. ${RESTART}`),
-    part("Video", ready.runtime, `Pipelines cannot run without it. ${RESTART}`),
+    part("Detection (Triton)", ready.triton, `Nothing can be detected without it. ${NEEDS_GPU} ${RESTART}`),
+    part("Video", ready.runtime, `Pipelines cannot run without it. ${NEEDS_GPU} ${RESTART}`),
   ];
 }
